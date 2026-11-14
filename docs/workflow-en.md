@@ -28,8 +28,8 @@ games, one with a pack script of its own and one with an editor's document,
 were built and run on the computer with nobody at it, and both were built for
 the CYD with ESP-IDF 6.0.1. The output quoted below comes from those runs,
 made on the engine's own board of the computer before the boards became
-jef-sure/boards', and from `examples/hello` on jef-sure/boards 0.0.5 (long
-paths shortened to `…`).
+jef-sure/boards', and from `examples/hello` on jef-sure/boards 0.0.5, the
+same again on 0.1.4 (long paths shortened to `…`).
 
 ## Contents
 
@@ -94,8 +94,8 @@ same is checked by nobody until it misbehaves.
                                                     mygame.pot ──────► translators ─► po/<lang>.po ─► the packer
                                                     mygame.sounds ───► (optional) the samples, apart
 
-  the firmware: idf.py build flash        (ESP-IDF, a board of jef-sure/boards)
-  the computer: idf.py --preset host build (its board host: the same main.c in a window of DGX)
+  the firmware: idf.py build flash                    (ESP-IDF, a board of jef-sure/boards)
+  the computer: idf.py --preset host_cyd_s028r build   (its board host_cyd_s028r: the same main.c in a window of DGX)
 ```
 
 The pack and the header always come together and always from the packer. The
@@ -562,7 +562,8 @@ $ cat main/assets/mygame.letters
 
 The pack has to follow its data without anyone remembering to run the pack
 script. In projects made this way the build runs it itself, the same for a
-board and for the computer (the board `host` is a build of ESP-IDF too).
+board and for the computer (the computer, the board `host_<board>`, is a
+build of ESP-IDF too).
 
 `main/CMakeLists.txt` runs the pack script while the build
 is configured (`execute_process`) and lists the data among the files whose
@@ -778,7 +779,7 @@ touch screen, the drivers of its sound. A game adds both:
 
 ```sh
 idf.py add-dependency "jef-sure/dgx-ge"
-idf.py add-dependency "jef-sure/boards>=0.0.5"
+idf.py add-dependency "jef-sure/boards^0.1.4"
 ```
 
 With no version the engine is the newest; `dependencies.lock.<board>` keeps
@@ -869,7 +870,7 @@ dgx_fonts_rules(../fonts.rules)
 ```yaml
 dependencies:
   jef-sure/dgx-ge: "*"
-  jef-sure/boards: ">=0.0.5"
+  jef-sure/boards: "^0.1.4"
 ```
 
 Why each piece:
@@ -917,7 +918,8 @@ not find `jef-sure__dgx-ge`.
 
 ### The computer
 
-The same `main.c` builds for Linux as the board `host` of jef-sure/boards:
+The same `main.c` builds for Linux as the computer of jef-sure/boards, the
+board `host_<board>` named for the board it shows:
 ESP-IDF builds the project for its `linux` target, a window of DGX shows the
 display of the board named, the mouse is a finger, the keys are buttons. All of it is in
 [host-en.md](host-en.md); the essentials are the board chosen, and two lines
@@ -929,15 +931,15 @@ python3 <boards>/tools/board_select.py host --as cyd_s028r .
 
 ```cmake
 # the computer: main and what it requires (not every component of ESP-IDF builds there); the computer's linker
-if(BOARD STREQUAL "host")
+if(BOARD MATCHES "^host_")
     set(COMPONENTS main)
     set(CMAKE_EXE_LINKER_FLAGS "-B/usr/bin/")
 endif()
 ```
 
 ```sh
-idf.py --preset host build
-./build/host/mygame.elf
+idf.py --preset host_cyd_s028r build
+./build/host_cyd_s028r/mygame.elf
 ```
 
 It builds in the same shell as the firmware, with ESP-IDF activated, and
@@ -949,8 +951,8 @@ needs SDL2 (`libsdl2-dev`).
 
 | You changed | Run | What it shows |
 | --- | --- | --- |
-| a picture, a script, a dialog, the document | the pack script, or just `idf.py --preset host build` | the packer's checks pass: names, colors, rules, the header |
-| anything | `idf.py --preset host build`, `./build/host/mygame.elf` | the game in a window, played by hand: the keys its buttons, the mouse a finger |
+| a picture, a script, a dialog, the document | the pack script, or just `idf.py --preset host_cyd_s028r build` | the packer's checks pass: names, colors, rules, the header |
+| anything | `idf.py --preset host_cyd_s028r build`, `./build/host_cyd_s028r/mygame.elf` | the game in a window, played by hand: the keys its buttons, the mouse a finger |
 | anything, before a commit | a run with nobody at the computer (below) | the game still does what it did: its log, its exit status, a picture |
 | something heavy (more actors, a larger scene, a new font) | `idf.py build flash monitor` | what only the board can tell: RAM free, the time of a frame |
 | a line of a dialog | `.pot` → `.po` → the pack | the translation is in, its letters in the fonts |
@@ -963,14 +965,15 @@ display at the end ([host-en.md, 7](host-en.md#7-with-nobody-at-the-computer)).
 
 ```text
 $ SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy DGX_HOST_SCRIPT=hops.script DGX_HOST_QUIT_MS=3500 \
-  DGX_HOST_SHOT=hello.ppm ./build/host/hello.elf
+  DGX_HOST_SHOT=hello.ppm ./build/host_jc8012p4a1c/hello.elf
 I (…) hello: hops 0
 I (…) hello: a frame of 320x200, x4, on a display of 1280x800 of host; sound, a pointer, buttons
 I (…) hello: hops 1
 I (…) hello: hops 2
 ```
 
-Run again, it starts at `hops 2`: NVS is kept in `build/host/flash.bin`. A
+Run again, it starts at `hops 2`: NVS is kept in
+`build/host_jc8012p4a1c/flash.bin`. A
 check is such a run and a look at what it left (the log, the picture, what
 it kept), in a script of the project. On the engine's own board of the
 computer, before jef-sure/boards, the game of 2.1, the right arrow held for

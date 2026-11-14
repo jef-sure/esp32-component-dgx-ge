@@ -80,7 +80,7 @@
         │              │               │
         ├──────────────┼───────────────┤
         ▼              ▼               ▼
-  прошивка (idf.py, плата jef-sure/boards):  компьютер (idf.py --preset host):
+  прошивка (idf.py, плата jef-sure/boards):  компьютер (idf.py --preset host_<плата>):
   EMBED_FILES, dgx_ge_params_of_pack,        та же сборка ESP-IDF, цель linux,
   dgx_ge_fonts → DGX делает шрифты           → DGX делает те же шрифты
         │                                          │
@@ -897,7 +897,7 @@ mygame/
 ├── CMakeLists.txt            проект ESP-IDF: настройки платы, где движок
 ├── CMakePresets.json         по пресету на плату, сборка в build/<плата> (board_select.py)
 ├── sdkconfig.defaults.cyd_s028r   настройки платы: чип, память, флеш, выбор платы (board_select.py)
-├── sdkconfig.defaults.host   компьютер, показывающий дисплей CYD (board_select.py)
+├── sdkconfig.defaults.host_cyd_s028r   компьютер, показывающий дисплей CYD (board_select.py)
 ├── sdkconfig.defaults        своя часть настроек игры
 ├── fonts.rules               правила выбора шрифтов (если игра их заказывает)
 ├── tools/make_pack.py        скрипт пакета
@@ -918,7 +918,7 @@ mygame/
 
    ```sh
    idf.py add-dependency "jef-sure/dgx-ge"
-   idf.py add-dependency "jef-sure/boards>=0.0.5"
+   idf.py add-dependency "jef-sure/boards^0.1.4"
    ```
 
    Без версии движок берётся новейший, а `dependencies.lock.<плата>` держит
@@ -944,7 +944,9 @@ mygame/
    дисплея и PSRAM включает уже сам jef-sure/boards, а виртуальные экраны
    DGX — движок ([2.17](overview-ru.md#217-плата)). И пресет в
    `CMakePresets.json`, который собирает плату в `build/<плата>` со своим
-   `sdkconfig`. Первая названная плата — текущая; `board_select.py
+   `sdkconfig`, `sdkconfig.<плата>` рядом с её умолчаниями. Компьютер,
+   показывающий CYD, — плата `host_cyd_s028r`. Первая названная плата —
+   текущая (`host --as` делает текущим компьютер); `board_select.py
    --current <плата> .` делает текущей другую.
 3. **`CMakeLists.txt` проекта** берёт настройки платы и говорит, где
    движок. Движок — свойство сборки, а не переменная: так его видит и
@@ -964,7 +966,7 @@ mygame/
    	set(GAME_ENGINE ${CMAKE_CURRENT_LIST_DIR}/managed_components/jef-sure__dgx-ge)
    endif()
    # компьютер: только main и то, что он требует (не всё в ESP-IDF собирается для linux); компоновщик компьютера
-   if(BOARD STREQUAL "host")
+   if(BOARD MATCHES "^host_")
    	set(COMPONENTS main)
    	set(CMAKE_EXE_LINKER_FLAGS "-B/usr/bin/")
    endif()
@@ -997,7 +999,7 @@ mygame/
    ```yaml
    dependencies:
      jef-sure/dgx-ge: "*"
-     jef-sure/boards: ">=0.0.5"
+     jef-sure/boards: "^0.1.4"
    ```
 5. **Сборка и прошивка** (ESP-IDF 6 читает пресеты):
 
@@ -1032,14 +1034,14 @@ hello.bin binary size 0x5bc50 bytes. Smallest app partition is 0x100000 bytes. 0
 
 Всё о сборке на компьютере — что поставить, как компьютер изображает
 плату, чего у него пока нет — в [host-ru.md](host-ru.md). Главное:
-компьютер — плата `host` из jef-sure/boards, и собирает его та же сборка
+компьютер — плата `host_<плата>` из jef-sure/boards, и собирает его та же сборка
 ESP-IDF, для цели `linux`, в той же оболочке с активированным ESP-IDF. Ему
 нужны выбор платы (`board_select.py host --as <плата> .`, шаг 2) и две
 строки в `CMakeLists.txt` проекта (шаг 3). Дальше:
 
 ```sh
-idf.py --preset host build
-./build/host/mygame.elf
+idf.py --preset host_cyd_s028r build
+./build/host_cyd_s028r/mygame.elf
 ```
 
 Окно DGX показывает дисплей названной платы, мышь в нём — палец. Шрифты
@@ -1054,7 +1056,7 @@ idf.py --preset host build
    редактора — что угодно из раздела 1.
 2. **Пакет.** Сборки делают его сами (раздел 4). Ошибка упаковщика видна
    сразу, с файлом и строкой (раздел 2.5).
-3. **Компьютер.** `idf.py --preset host build` и `./build/host/mygame.elf`
+3. **Компьютер.** `idf.py --preset host_cyd_s028r build` и `./build/host_cyd_s028r/mygame.elf`
    — посмотреть и поиграть: клавиши — кнопки, мышь — палец. Без человека —
    для проверки перед коммитом или для картинки — игру прогоняют
    драйверами SDL `dummy`, по сценарию клавиш и мыши, с концом через
@@ -1065,7 +1067,7 @@ idf.py --preset host build
 
    ```
    $ SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy DGX_HOST_SCRIPT=hops.script DGX_HOST_QUIT_MS=3500 \
-     DGX_HOST_SHOT=hello.ppm ./build/host/hello.elf
+     DGX_HOST_SHOT=hello.ppm ./build/host_jc8012p4a1c/hello.elf
    I (…) hello: hops 0
    I (…) hello: a frame of 320x200, x4, on a display of 1280x800 of host; sound, a pointer, buttons
    I (…) hello: hops 1
@@ -1073,7 +1075,7 @@ idf.py --preset host build
    ```
 
    Запущенный снова, он начинает с `hops 2`: NVS хранится в
-   `build/host/flash.bin`. На собственной плате компьютера в движке, до
+   `build/host_jc8012p4a1c/flash.bin`. На собственной плате компьютера в движке, до
    jef-sure/boards, `mygame` со сценарием «A в 1200 мс, A в 1500 мс»
    писала:
 
@@ -1219,8 +1221,11 @@ allow "DejaVu Sans" 8..
 (разделы 4, 6, 7) проверена на `examples/hello` и на игре, которую из него
 сделал `tools/dgx_ge_new.py`: для компьютера и CYD ESP-IDF 6.0.1 и 5.5.5,
 для 4.3″, 7″ и 10″ — 6.0.1, на jef-sure/boards 0.0.4, `examples/hello` —
-ещё раз на 0.0.5 (сценарий и NVS компьютера из раздела 7 — оттуда); на
-самих платах они не запускались. Пример с
+ещё раз на 0.0.5 (сценарий и NVS компьютера из раздела 7 — оттуда). На
+jef-sure/boards 0.1.4 с DGX 0.11.0 и DGX-DI 0.1.6 (ESP-IDF 6.0.1)
+`examples/hello` снова собран для четырёх плат и компьютера, а игра из
+`tools/dgx_ge_new.py` — для компьютера и CYD; сценарий раздела 7 дал те же
+прыжки. На самих платах они не запускались. Пример с
 переводом (`MYGAME_LANG=ru idf.py reconfigure build`) после этого не
 прогонялся.
 

@@ -1,5 +1,45 @@
 # Changes
 
+## 0.6.0 - 2026-11-14
+
+The components of today: DGX 0.11.0, DGX-DI 0.1.6, jef-sure/boards 0.1.4.
+A minor version, as the minor versions of DGX and of the boards went up: a
+game on DGX 0.10 or on jef-sure/boards 0.0.x stays on 0.5.0.
+
+- **Changed (breaking): DGX `^0.11.0`** (was `^0.10.10`). jef-sure/boards
+  0.1.4 and DGX-DI 0.1.6 take `^0.11.0`, and the engine's `^0.10.10` let no
+  game have both. The engine calls nothing 0.11 changed (the constructors of
+  the displays with a backlight, reading a display back through its window):
+  the host tests pass on DGX 0.11.0 and DGX-DI 0.1.6 as they were.
+- **`examples/hello` on jef-sure/boards `^0.1.4`** (was `>=0.0.5`). Its
+  computer is `host_jc8012p4a1c`, named for the board it shows, as
+  `board_select.py --again .` of 0.1.4 renamed it: `idf.py --preset
+  host_jc8012p4a1c build`, `build/host_jc8012p4a1c/hello.elf`, NVS in its
+  `flash.bin`. Its `CMakeLists.txt` takes the computer by
+  `if(BOARD MATCHES "^host_")` and has the checks of boards' own project: a
+  configuration of another target, no board while the presets are there.
+  The `sdkconfig` of each board lies beside its defaults,
+  `sdkconfig.<board>`; `.gitignore` keeps it out, with `.boards/` and
+  `.cache/`. Built for the four boards and the computer with ESP-IDF 6.0.1,
+  no warning of the compiler; on the computer the script of host-en.md,
+  section 7, gave hops 0 to 2 and 2 to 4, and a tap at the middle of the
+  picture, `mouse down 399 640`, a hop. Not run on a board.
+- **`tools/dgx_ge_new.py`:** a game gets the `CMakeLists.txt` of boards 0.1
+  (`host_<board>`, the same checks), a `.gitignore` with
+  `sdkconfig.<board>`, `.boards/` and `.cache/`, and a README that names
+  its computer. The example's `sdkconfig.<board>` and `.boards/` are not
+  taken. An example whose computer is still `host` (boards 0.0.x) stops it
+  with what to run. A game made from hello built for the computer and the
+  CYD, and played the script.
+- **Docs:** the computer is `host_<board>` in host-*, workflow-*,
+  overview-* and the README, and a game adds jef-sure/boards `^0.1.4`.
+  host-* section 4 says how a project of boards 0.0.x moves over, section
+  10 what `board_select.py` says until it has.
+- **`docs/host-*`:** the mouse of `DGX_HOST_SCRIPT` is at a pixel of the
+  glass upright, before the window turns it as the board is held, and how a
+  point of the picture the window shows is found there (the 10″ and the CYD
+  are held at 270, the 4.3″ and the 7″ at 0).
+
 ## 0.5.0 - 2026-11-06
 
 The boards are jef-sure/boards': the engine has none of its own, and a game

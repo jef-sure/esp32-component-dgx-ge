@@ -67,7 +67,7 @@ the touch as its pointer, the pad and the keyboard on the display
 (`dgx_ge_input_di.h`), the sound and the pace of its loop
 (`dgx_ge_freertos.h`).
 
-One of the boards is the computer itself, the board `host` of jef-sure/boards:
+One of the boards is the computer itself, the board `host_<board>` of jef-sure/boards:
 the linux target of ESP-IDF, the game's own `main.c` in a window of DGX as
 large as the display of the board it shows, the mouse a finger, the keys
 buttons, the computer's sound, NVS in a file kept beside the program. The example `examples/hello`, a game made in my editor
@@ -122,7 +122,7 @@ DGX comes along by itself, DGX-DI with a board that has touch:
 
 ```sh
 idf.py add-dependency "jef-sure/dgx-ge"
-idf.py add-dependency "jef-sure/boards>=0.0.5"
+idf.py add-dependency "jef-sure/boards^0.1.4"
 ```
 
 With no version it takes the newest, and `dependencies.lock` beside the
@@ -211,7 +211,7 @@ In English and in Russian:
 - [docs/workflow-en.md](docs/workflow-en.md) ([по-русски](docs/workflow-ru.md)):
   the way of a game from its data, whatever made them, to the board;
 - [docs/host-en.md](docs/host-en.md) ([по-русски](docs/host-ru.md)):
-  a game built and run on the computer, the board `host` of jef-sure/boards.
+  a game built and run on the computer, the board `host_<board>` of jef-sure/boards.
 
 The API itself is described in the headers, `include/*.h`.
 

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
 A new game of DGX-GE: a project of its own in a folder anywhere, made from an example and tied to nothing around it.
-It builds for the boards of jef-sure/boards and for the computer (idf.py, the board host) as it is, and is the game's
-to change from there.
+It builds for the boards of jef-sure/boards and for the computer (idf.py, the board host_<board>) as it is, and is the
+game's to change from there.
 
     python3 tools/dgx_ge_new.py <folder> [--from <example>] [--name <name>] [--engine registry|local|<folder>]
 
@@ -10,7 +10,7 @@ The example (--from): hello, the engine's (the default); snake, tetris or pacman
 (dgx-ge-editor: $DGX_GE_EDITOR, else its checkout beside the engine's folder); or the folder of another game laid out
 as they are, as the editor's workflow.md says a game is: its data in game_data/ (the document <name>.json, the
 pictures of each kind, <KIND>.anim, dialogs/, sounds/, music/), its code in main/, the packer over the data in
-tools/pack.py, its boards as board_select.py of jef-sure/boards wrote them (sdkconfig.defaults.<board>,
+tools/pack.py, its boards as board_select.py of jef-sure/boards 0.1 wrote them (sdkconfig.defaults.<board>,
 CMakePresets.json). The game's name (--name, else the folder's): its project, its program, its pack and the prefix of
 the pack's names in C (HELLO_BOT_EVENT_HOP of hello becomes MYGAME_BOT_EVENT_HOP), its NVS namespace; a C name in lower
 case, 15 letters at most (NVS's limit).
@@ -29,8 +29,8 @@ board_select.py --current <board> .).
 
 What is taken from the example: main/ (the C, main/CMakeLists.txt, main/idf_component.yml), the game's sdkconfig
 defaults and its boards' (sdkconfig.defaults.<board>, CMakePresets.json), its data (game_data/, the document renamed
-with the game) and its packer (tools/pack.py); what the builds leave (build/, managed_components/, sdkconfig, the
-locks, the pack in main/assets/) is not. Made anew: the project's CMakeLists.txt, .gitignore, a README, .clangd and
+with the game) and its packer (tools/pack.py); what the builds leave (build/, managed_components/, the sdkconfig of each
+board, sdkconfig.<board>, and board_select.py's .boards/, the locks, the pack in main/assets/) is not. Made anew: the project's CMakeLists.txt, .gitignore, a README, .clangd and
 .vscode/settings.json (clangd of ESP-IDF over the build's compile_commands.json; when ESP-IDF is here). Each place the
 example is tied to where it lies is changed by a rule here; if the example no longer has that place, this stops and
 says which: the example has changed and this script with it.
@@ -52,7 +52,7 @@ EDITOR_GAMES = ("snake", "tetris", "pacman")
 PACK_INPUTS = ["game_data/*.json", "game_data/*/*.png", "game_data/*.anim", "game_data/dialogs/*.dlg",
                "game_data/sounds/*.wav", "game_data/music/*.mml"]
 # what the builds leave and what is made anew here: never taken from the example
-SKIP_DIRS = {".git", ".vscode", "__pycache__", "managed_components", "nvs", "build"}
+SKIP_DIRS = {".git", ".vscode", ".cache", ".boards", "__pycache__", "managed_components", "nvs", "build"}
 SKIP_FILES = {"sdkconfig", "sdkconfig.old", "CMakeLists.txt", "Makefile", ".gitignore", ".clangd"}
 TOUCH_FW = "main/jc8012p4a1c_touch.fw"
 
@@ -124,6 +124,8 @@ def example_files(src):
             continue
         if len(parts) == 1 and (f in SKIP_FILES or f.startswith(("README", "dependencies.lock"))):
             continue
+        if len(parts) == 1 and f.startswith("sdkconfig.") and not f.startswith("sdkconfig.defaults"):
+            continue  # sdkconfig.<board>, the configuration a build of the board made (jef-sure/boards 0.1.1)
         if f.startswith("main/assets/"):
             continue  # the pack: the builds make it
         keep.append(f)
@@ -148,6 +150,10 @@ def boards_of(src):
     if not boards or not os.path.isfile(presets):
         raise Stop(f"{src}: no boards of jef-sure/boards (sdkconfig.defaults.<board> and CMakePresets.json, written by its "
                    "board_select.py)")
+    if "host" in boards:
+        # boards 0.0.x named the computer host; 0.1 names it host_<board>, and the CMakeLists.txt made here takes only that
+        raise Stop(f"{src}/sdkconfig.defaults.host: the computer as jef-sure/boards 0.0.x named it; in the example, with "
+                   "jef-sure/boards ^0.1.4 in its main/idf_component.yml, run its tools/board_select.py --again . first")
     current = json.loads(read(presets)).get("vendor", {}).get("jef-sure/boards", {}).get("follows")
     if current in boards:
         boards.remove(current)
@@ -198,16 +204,19 @@ def main_cmake(text, old, new):
     return rename(text, old, new)
 
 
+def is_host(board):
+    """The computer showing a board, as jef-sure/boards 0.1 names it: host_<board>."""
+    return board.startswith("host_")
+
+
 def top_cmake(name, boards):
-    host = "host" in boards
     lines = [f"# {name} for a board of jef-sure/boards, or for the computer. The boards are chosen once, by tools/board_select.py",
              "# of jef-sure/boards, which wrote sdkconfig.defaults.<board> here and CMakePresets.json, whose preset builds a",
-             "# board in build/<board> (ESP-IDF 6 reads the presets; ESP-IDF 5: idf.py -B build/<board>",
-             "# -D SDKCONFIG=build/<board>/sdkconfig -D BOARD=<board> build):",
+             "# board in build/<board> with its sdkconfig.<board> here (ESP-IDF 6 reads the presets; ESP-IDF 5: idf.py -B",
+             "# build/<board> -D SDKCONFIG=sdkconfig.<board> -D BOARD=<board> build):",
              f"#   idf.py build                            the current board, {boards[0]}"]
-    lines += [f"#   idf.py --preset {b} build" for b in boards[1:] if b != "host"]
-    if host:
-        lines.append(f"#   idf.py --preset host build              the computer: build/host/{name}.elf")
+    lines += [f"#   idf.py --preset {b} build" for b in boards[1:] if not is_host(b)]
+    lines += [f"#   idf.py --preset {b} build    the computer: build/{b}/{name}.elf" for b in boards[1:] if is_host(b)]
     lines += ["# Its sdkconfig: the board's settings, then the game's own (sdkconfig.defaults), a later file over an earlier.",
               "cmake_minimum_required(VERSION 3.22)",
               "",
@@ -218,7 +227,19 @@ def top_cmake(name, boards):
               "\tif(NOT EXISTS ${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults.${BOARD})",
               '\t\tmessage(FATAL_ERROR "no sdkconfig.defaults.${BOARD} here: run board_select.py ${BOARD} . of jef-sure/boards")',
               "\tendif()",
+              "\t# the file of the board names its target; set-target asks another into the build directory of this board",
+              '\tfile(STRINGS ${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults.${BOARD} _boards_target REGEX "^CONFIG_IDF_TARGET=")',
+              '\tstring(REGEX REPLACE "^CONFIG_IDF_TARGET=\\"(.*)\\"$" "\\\\1" _boards_target "${_boards_target}")',
+              "\tif(IDF_TARGET AND _boards_target AND NOT IDF_TARGET STREQUAL _boards_target)",
+              '\t\tmessage(FATAL_ERROR "${BOARD} is built for ${_boards_target}, and this configuration is for ${IDF_TARGET}: a board "',
+              '\t\t                    "builds by its own preset, idf.py --preset <board> build. set-target, or -D BOARD with the "',
+              '\t\t                    "preset of another board, chooses no board.")',
+              "\tendif()",
               '\tset(SDKCONFIG_DEFAULTS "sdkconfig.defaults.${BOARD};sdkconfig.defaults")',
+              "elseif(NOT BOARD AND NOT SDKCONFIG)",
+              "\t# no board: its sdkconfig stays in build/, as idf.py checks the target of <project>/sdkconfig while a board has no",
+              "\t# build",
+              "\tset(SDKCONFIG ${CMAKE_BINARY_DIR}/sdkconfig)",
               "endif()",
               "",
               "# The engine, for main/CMakeLists.txt (its touch, its packer): a checkout linked as components/jef-sure__dgx-ge,",
@@ -228,14 +249,28 @@ def top_cmake(name, boards):
               "\tset(engine ${CMAKE_CURRENT_LIST_DIR}/managed_components/jef-sure__dgx-ge)",
               "endif()",
               "",
-              "# the computer (BOARD=host, the linux target of ESP-IDF): main and what it requires, the drivers of a chip are not",
-              "# there",
-              'if(BOARD STREQUAL "host")',
+              "# the computer (BOARD=host_<board>, the linux target of ESP-IDF): main and what it requires, the drivers of a chip",
+              "# are not there",
+              'if(BOARD MATCHES "^host_")',
               "\tset(COMPONENTS main)",
               "\t# in a shell of ESP-IDF the linker of a chip comes first in PATH: the compiler of the computer looks in /usr/bin first",
               '\tset(CMAKE_EXE_LINKER_FLAGS "-B/usr/bin/")',
               "endif()",
               "",
+              "# cmake run outside ESP-IDF, as CMake Tools of VS Code is before the project's first configuration by idf.py",
+              "if(NOT DEFINED ENV{IDF_PATH})",
+              '\tmessage(FATAL_ERROR "IDF_PATH is not set: configure the project once with idf.py reconfigure in a terminal of ESP-IDF")',
+              "endif()",
+              "# no BOARD while the presets of board_select.py are here: cmake run with no preset would build none of the boards,",
+              "# or fail at the compiler of the computer",
+              "if(NOT BOARD AND NOT SDKCONFIG_DEFAULTS AND EXISTS ${CMAKE_CURRENT_LIST_DIR}/CMakePresets.json)",
+              "\tfile(READ ${CMAKE_CURRENT_LIST_DIR}/CMakePresets.json _boards_presets)",
+              '\tif(_boards_presets MATCHES "\\"jef-sure/boards\\"")',
+              '\t\tmessage(FATAL_ERROR "no board chosen: this configuration has no BOARD. On ESP-IDF 6 idf.py build builds the "',
+              '\t\t                    "current board and idf.py --preset <board> build another; on ESP-IDF 5 idf.py -B "',
+              '\t\t                    "build/<board> -D SDKCONFIG=sdkconfig.<board> -D BOARD=<board> build.")',
+              "\tendif()",
+              "endif()",
               "include($ENV{IDF_PATH}/tools/cmake/project.cmake)",
               "# each board has its lock of the components beside the project: dependencies.lock.<board>",
               "if(BOARD)",
@@ -277,7 +312,10 @@ def gitignore(has_fw_board):
     lines = ["# made by the builds, each board in build/<board> (the locks of the components too: they record where a "
              "checkout of the",
              "# engine lies)"]
-    lines += ["build/", "managed_components/", "sdkconfig", "sdkconfig.old", "main/assets/", "dependencies.lock*",
+    lines += ["build/", "managed_components/", "main/assets/", "dependencies.lock*",
+              "# the sdkconfig of each board, sdkconfig.<board>, beside its defaults, and what board_select.py keeps of it",
+              "sdkconfig", "sdkconfig.*", "!sdkconfig.defaults", "!sdkconfig.defaults.*", ".boards/",
+              "# the clangd index", ".cache/",
               "# a checkout of the engine on this machine, in place of the registry's (README)",
               "components/jef-sure__dgx-ge",
               "# VS Code's settings: paths of this machine",
@@ -290,7 +328,7 @@ def gitignore(has_fw_board):
 def readme(name, src_label, version, mode, engine_rel, boards):
     current = boards[0]
     board_cmds = [f"idf.py build flash monitor                  # the current board, {current}"]
-    board_cmds += [f"idf.py --preset {b} build flash monitor" for b in boards[1:] if b != "host"]
+    board_cmds += [f"idf.py --preset {b} build flash monitor" for b in boards[1:] if not is_host(b)]
     what = [("`main/main.c`", "what the data cannot say"),
             ("`game_data/`", f"the data: the folder the sprite editor ([dgx-ge-editor](https://github.com/jef-sure/dgx-ge-editor)) "
              f"keeps, `{name}.json`, the pictures, `*.anim`, `dialogs/`, `sounds/`, `music/`"),
@@ -322,19 +360,24 @@ def readme(name, src_label, version, mode, engine_rel, boards):
                          "make `main/jc8012p4a1c_touch.fw` from the board's package with DGX-DI's "
                          "`tools/gsl_firmware.py` (jef-sure/boards: `docs/en/touch-firmware.md`).") + "\n"
     host = ""
-    if "host" in boards:
+    hosts = [b for b in boards if is_host(b)]
+    if hosts:
+        computer = hosts[0]
         host = f"""
 ## On the computer
 
-The board `host` of jef-sure/boards: the linux target of ESP-IDF, the display a window of DGX as large as the board
-it shows (`sdkconfig.defaults.host`), the mouse its finger, the keys its buttons, the sound the computer's, NVS in
-`build/host/flash.bin`. Needs SDL2 (`libsdl2-dev`). With nobody at it: `DGX_HOST_SCRIPT`, `DGX_HOST_QUIT_MS`,
-`DGX_HOST_SHOT` (the engine's `docs/host-en.md`, section 7).
+The board `{computer}` of jef-sure/boards: the linux target of ESP-IDF, the display a window of DGX as large as the
+board it shows (`sdkconfig.defaults.{computer}`), the mouse its finger, the keys its buttons, the sound the computer's,
+NVS in `build/{computer}/flash.bin`. Needs SDL2 (`libsdl2-dev`). With nobody at it: `DGX_HOST_SCRIPT`,
+`DGX_HOST_QUIT_MS`, `DGX_HOST_SHOT` (the engine's `docs/host-en.md`, section 7).
 
 ```sh
-idf.py --preset host build
-./build/host/{name}.elf
+idf.py --preset {computer} build
+./build/{computer}/{name}.elf
 ```
+
+Another board in the window: `python3 managed_components/jef-sure__boards/tools/board_select.py host --as <board> .`,
+the computer `host_<board>`.
 """
     rows = "\n".join(f"| {a} | {b} |" for a, b in what)
     return f"""# {name}
@@ -473,8 +516,9 @@ def make_project(args):
     print("Then, in a shell with ESP-IDF:")
     print(f"  cd {os.path.relpath(dst) if not os.path.relpath(dst).startswith('../..') else dst}")
     print(f"  idf.py build                 # the firmware of {boards[0]}; the engine, the boards and what they need downloaded")
-    if "host" in boards:
-        print(f"  idf.py --preset host build && ./build/host/{name}.elf     # the game on the computer")
+    for b in boards:
+        if is_host(b):
+            print(f"  idf.py --preset {b} build && ./build/{b}/{name}.elf     # the game on the computer")
 
 
 def main(argv):

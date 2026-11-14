@@ -1723,12 +1723,12 @@ has: the display as a screen of DGX, the touch as DGX-DI's pointer,
 calibrated, the sound, the buttons. A game asks for them by kind
 (`boards.h`, `boards_dgx.h`, `boards_dgx_di.h`), never by the name of a
 board, so one `main.c` builds for every board, and for the computer, the
-board `host` ([host-en.md](host-en.md)). The game takes both components in
+board `host_<board>` ([host-en.md](host-en.md)). The game takes both components in
 its `main`:
 
 ```sh
 idf.py add-dependency "jef-sure/dgx-ge"
-idf.py add-dependency "jef-sure/boards>=0.0.5"
+idf.py add-dependency "jef-sure/boards^0.1.4"
 ```
 
 The boards of a project are chosen once, by `tools/board_select.py` of
@@ -1848,7 +1848,7 @@ same on every board and on the computer.
 
 **What the game keeps over a restart.** A number or two (the best score, a
 count) go into NVS. On the computer it is ESP-IDF's own NVS, on a flash
-kept in `build/host/flash.bin` between runs ([host-en.md](host-en.md),
+kept in `build/host_<board>/flash.bin` between runs ([host-en.md](host-en.md),
 section 5). The game's component needs
 `nvs_flash` among its requirements.
 
@@ -1934,12 +1934,12 @@ always gives up at least one tick.
 
 A game can be built for the computer without changing its code: the same
 `main.c`, the same pack, the same fonts, with the computer in place of a
-board. jef-sure/boards has a board for that, `host`: ESP-IDF builds the
+board. jef-sure/boards has a board for that, `host_<board>`: ESP-IDF builds the
 project for its `linux` target, a window of DGX shows a board's display,
 the mouse is a finger, the sound goes through SDL. It needs Linux, SDL2 for
 development and two lines in the project's `CMakeLists.txt`; the example
-`examples/hello` builds for it as for its boards (`idf.py --preset host
-build`). The same build runs a game with nobody at the computer, for a
+`examples/hello` builds for it as for its boards (`idf.py --preset
+host_jc8012p4a1c build`). The same build runs a game with nobody at the computer, for a
 check before a commit or a picture for the docs.
 
 All of it, from what to install to what goes wrong, is in its own
@@ -2013,7 +2013,7 @@ document, [workflow-en.md](workflow-en.md). In short:
    displays) and give the screen to the engine (`dgx_ge_frame_fit`, or
    `dgx_ge_frame_create` at a place of your own).
 6. Build and flash: `idf.py build flash monitor`; for the computer, `idf.py
-   --preset host build` and `./build/host/<project>.elf`.
+   --preset host_<board> build` and `./build/host_<board>/<project>.elf`.
 7. Start with one actor on an empty scene. Then add a set, then a second
    actor, then collisions. Every step can be checked on the computer.
 

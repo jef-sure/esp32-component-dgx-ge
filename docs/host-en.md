@@ -1,26 +1,27 @@
-# A game on the computer: the board `host`
+# A game on the computer: the board `host_<board>`
 
 [По-русски](host-ru.md)
 
 A game of DGX-GE is firmware for a board with an ESP32, but it doesn't have
 to start there. One of the boards of
 [jef-sure/boards](https://github.com/jef-sure/esp32-component-boards) is the
-computer: the board `host`. The game's own project, with its `main.c`, its
-pack and its fonts, is built by ESP-IDF for its `linux` target, and a window
-of DGX shows the display of the board the game is meant for. The mouse in
-that window is a finger, the keys are buttons, the sound comes out of the
-speakers, and what the game keeps in NVS stays from one run to the next.
-Nothing in the game changes for this. The same `app_main` runs, with the computer in
-place of the board.
+computer: the board `host_<board>`, named for the board it shows. The game's
+own project, with its `main.c`, its pack and its fonts, is built by ESP-IDF
+for its `linux` target, and a window of DGX shows the display of the board
+the game is meant for. The mouse in that window is a finger, the keys are
+buttons, the sound comes out of the speakers, and what the game keeps in NVS
+stays from one run to the next. Nothing in the game changes for this. The
+same `app_main` runs, with the computer in place of the board.
 
 Up to DGX-GE 0.4.0 the engine had a computer board of its own,
 `boards/host`, built by `make` with the engine's `host.mk`. It went away
-with the engine's other boards (CHANGES). The board `host` of jef-sure/boards
-builds the firmware's project itself, so there is no Makefile and there are
-no stand-ins for ESP-IDF to keep in step. Since jef-sure/boards 0.0.5 and
-DGX 0.10.11 it has what the engine's host had: the keys, a script of keys
-and the mouse for a run with nobody at the computer, NVS kept. Typing on the
-keyboard on the display with the computer's keys it has not yet (section 8).
+with the engine's other boards (CHANGES). The computer of jef-sure/boards,
+the board `host_<board>` named for the board it shows, builds the firmware's
+project itself, so there is no Makefile and there are no stand-ins for
+ESP-IDF to keep in step. Since jef-sure/boards 0.0.5 and DGX 0.10.11 it has
+what the engine's host had: the keys, a script of keys and the mouse for a
+run with nobody at the computer, NVS kept. Typing on the keyboard on the
+display with the computer's keys it has not yet (section 8).
 
 ## Contents
 
@@ -45,7 +46,7 @@ the sound, and asks for the parts by kind, never by the name of a board.
 ESP-IDF has a target for the computer, `linux`: the same project builds as
 a program of the computer, with FreeRTOS (its tasks are threads there), the
 log, the clock, NVS and the heap. What it doesn't have is the chip's
-drivers. The board `host` fills that gap with the computer's own:
+drivers. The computer of jef-sure/boards fills that gap with its own:
 
 - the display is a window of DGX (`dgx_host_screen_init`): a panel behind a
   bus, as on the board shown, whose pixels go into the glass of the window
@@ -83,17 +84,18 @@ chip would take to draw them (section 8).
 | Where | What it is |
 | --- | --- |
 | `src/board_host.c` of jef-sure/boards | the board: the window, the mouse, the keys, the sound |
-| `sdkconfig.defaults.host` of the project | the board chosen (`CONFIG_BOARD_SELECT_HOST`), the display shown, its bus and its buttons, the stack of `app_main`: written by `board_select.py host --as <board> .` |
-| `build/host/flash.bin` | the flash of the program, NVS on it, kept between runs |
-| `CMakePresets.json` of the project | the preset `host`, building in `build/host` |
+| `sdkconfig.defaults.host_<board>` of the project | the board chosen (`CONFIG_BOARD_SELECT_HOST`), the display shown, its bus, its touch and its buttons, the stack of `app_main`: written by `board_select.py host --as <board> .` |
+| `sdkconfig.host_<board>` of the project | the computer's `sdkconfig`, made by its first build from the files of defaults |
+| `build/host_<board>/flash.bin` | the flash of the program, NVS on it, kept between runs |
+| `CMakePresets.json` of the project | the preset `host_<board>`, building in `build/host_<board>` |
 | `CMakeLists.txt` of the project | two lines for the computer (section 4) |
 | `host/window/` of DGX | the window, the wire's count, the memory's count |
 
 ## 2. What to install
 
 On Debian or Ubuntu, beside ESP-IDF 5.5 or later (its `linux` target comes
-with it; jef-sure/boards needs 5.5), with jef-sure/boards 0.0.5 or later,
-which takes DGX 0.10.11 and DGX-DI 0.1.5:
+with it; jef-sure/boards needs 5.5), with jef-sure/boards 0.1.4 or later
+(`^0.1.4`), which takes DGX 0.11.0 and DGX-DI 0.1.6:
 
 ```sh
 sudo apt install build-essential libsdl2-dev pkg-config python3-pil
@@ -125,12 +127,13 @@ and for the computer (its [README](../examples/hello/README.md)).
 
 ```sh
 cd esp32-component-dgx-ge/examples/hello
-idf.py --preset host build
-./build/host/hello.elf
+idf.py --preset host_jc8012p4a1c build
+./build/host_jc8012p4a1c/hello.elf
 ```
 
-ESP-IDF 5 doesn't read the presets: `idf.py -B build/host -D
-SDKCONFIG=build/host/sdkconfig -D BOARD=host build`. The first build
+ESP-IDF 5 doesn't read the presets: `idf.py -B build/host_jc8012p4a1c -D
+SDKCONFIG=sdkconfig.host_jc8012p4a1c -D BOARD=host_jc8012p4a1c build`. The
+first build
 downloads jef-sure/boards, DGX and DGX-DI into `managed_components/` and
 takes about a minute; then only what changed is built again.
 
@@ -158,8 +161,8 @@ I DGX HOST: memory: 79768 bytes held now, 79848 at most at once, the largest blo
 ```
 
 The 10″'s display is on MIPI-DSI, so there is no wire to count. The hops are
-kept in NVS, in `build/host/flash.bin`: the next run starts with the count
-this one left. Delete the file to start from zero.
+kept in NVS, in `build/host_jc8012p4a1c/flash.bin`: the next run starts with
+the count this one left. Delete the file to start from zero.
 
 **Another board's display.** `board_select.py` of jef-sure/boards names the
 board shown; the CYD's is 320x240 pixels, 58x43 mm, on SPI at 40 MHz, whose
@@ -167,12 +170,14 @@ wire the window counts:
 
 ```sh
 python3 managed_components/jef-sure__boards/tools/board_select.py host --as cyd_s028r .
-rm build/host/sdkconfig
-idf.py --preset host build
+idf.py --preset host_cyd_s028r build
+./build/host_cyd_s028r/hello.elf
 ```
 
-ESP-IDF reads the defaults only into a new `sdkconfig`, so the one made
-before has to go.
+That is another computer, `host_cyd_s028r`, beside the 10″'s: a file of
+defaults, a preset, a lock and a build directory of its own, so both build
+and run side by side. It becomes the current board, the one `idf.py build`
+builds; `board_select.py --current cyd_s028r .` gives the CYD back.
 
 **Changing the data.** Open `game_data/` in the editor, or change
 `BOT.anim` as text. The build makes the pack again whenever anything in
@@ -191,22 +196,30 @@ named by `--as`:
 python3 <boards>/tools/board_select.py host --as jc8012p4a1c .
 ```
 
-It writes `sdkconfig.defaults.host`: the target `linux`, the board,
-the display's size, and `CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384` (a word of
-a stack is 8 bytes on the computer, so 128 KB: the task that makes the
-window needs 48 KB of it left for SDL). It adds the preset `host` to
-`CMakePresets.json`.
+It writes `sdkconfig.defaults.host_jc8012p4a1c`: the target `linux`, the
+board, the display's size, and `CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384` (a
+word of a stack is 8 bytes on the computer, so 128 KB: the task that makes
+the window needs 48 KB of it left for SDL). It adds the preset
+`host_jc8012p4a1c` to `CMakePresets.json` and makes it the current board,
+and makes the board `jc8012p4a1c` too when the project hasn't got it.
 
 Two lines in the project's `CMakeLists.txt`, before `project.cmake`, with
 the block that reads `sdkconfig.defaults.${BOARD}` (as `examples/hello`
 has it):
 
 ```cmake
-if(BOARD STREQUAL "host")
+if(BOARD MATCHES "^host_")
 	set(COMPONENTS main)
 	set(CMAKE_EXE_LINKER_FLAGS "-B/usr/bin/")
 endif()
 ```
+
+A project made on jef-sure/boards 0.0.x named the computer `host`, and its
+`CMakeLists.txt` takes it by `if(BOARD STREQUAL "host")`. With
+jef-sure/boards `^0.1.4` in `main/idf_component.yml`, change that line to
+the one above, then `board_select.py --again .` renames the computer's files
+to `host_<board>` (`build/host` can go, and with it its `flash.bin`).
+`board_select.py` refuses the computer until the line is changed.
 
 `COMPONENTS main` builds `main` and what it requires, nothing else: not
 every component of ESP-IDF builds for the `linux` target, and without it
@@ -230,7 +243,7 @@ the computer has not answers `false` there as it does on a board without it.
 | `board_touch_start`, `board_dgx_di_pointer` | the mouse, a finger of DGX-DI while its left button is held on the window, in pixels of the glass, with no calibration; it turns with the display |
 | `board_button_count`, `_name`, `_find`, `_at` | keys: the board's own buttons first, then those of a gamepad it has not (below) |
 | `board_sound_init`, `board_sound_start` | SDL's audio: 22050 Hz, mono, 16 bits; a task of FreeRTOS, `sound`, asks the source |
-| NVS | ESP-IDF's own, on a flash kept in `build/host/flash.bin` |
+| NVS | ESP-IDF's own, on a flash kept in `build/host_<board>/flash.bin` |
 | `heap_caps_*`, `esp_timer_get_time` | DGX's window answers them: the memory it counts, the computer's clock |
 
 **The display and the wire.** The game draws on the screen of DGX as on the
@@ -273,9 +286,9 @@ percent of full scale, is the one the person chose last
 (the 10″'s 50), else 0, and then the game chooses: `hello` gives 32 of 255.
 
 **NVS.** ESP-IDF's own NVS, on a flash it emulates in a file:
-`build/host/flash.bin`, kept between runs while the partition table of the
-build is the one it was made with. The calls and their errors are NVS's
-own, so a game's code for it is checked as it is.
+`build/host_<board>/flash.bin`, kept between runs while the partition table
+of the build is the one it was made with. The calls and their errors are
+NVS's own, so a game's code for it is checked as it is.
 
 **The end of the program.** Closing the window ends it with status 0, after
 DGX's report. So does `DGX_HOST_QUIT_MS` (section 7).
@@ -327,8 +340,17 @@ DGX's window reads five variables of the environment, and SDL two of its own:
 The script is a line a step: the time in milliseconds after the window was
 made, then a key down or up by the name SDL gives it, or the mouse down,
 moved or up at a pixel of the glass upright. A line comes no earlier than
-the one above it; `#` begins a comment. `hello` walking right for a second,
-then hopping twice:
+the one above it; `#` begins a comment.
+
+The glass upright is the panel's, before the window turns it as the board is
+held, not the picture the window shows. On the 10″, held lying
+(`CONFIG_BOARD_HOST_TURN=270` in `sdkconfig.defaults.host_jc8012p4a1c`), the
+glass is 800x1280 and a point (X, Y) of the 1280x800 picture is x = 799 − Y,
+y = X on it: the middle of the picture, (640, 400), is `mouse down 399 640`.
+With the glass W x H upright: at a turn of 90, x = Y, y = H − 1 − X; at 180,
+x = W − 1 − X, y = H − 1 − Y; at 0, as shown. The CYD is held at 270 too
+(its glass 240x320: x = 239 − Y, y = X); the 4.3″ and the 7″ at 0. `hello`
+walking right for a second, then hopping twice:
 
 ```text
 # walk right a second, then two hops with A (Space)
@@ -342,7 +364,7 @@ then hopping twice:
 
 ```sh
 SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy DGX_HOST_SCRIPT=hops.script DGX_HOST_QUIT_MS=3500 \
-    DGX_HOST_SHOT=hello.ppm ./build/host/hello.elf
+    DGX_HOST_SHOT=hello.ppm ./build/host_jc8012p4a1c/hello.elf
 python3 -c "from PIL import Image; Image.open('hello.ppm').save('hello.png')"
 ```
 
@@ -370,7 +392,7 @@ A check is a run followed by a look at what the game left: its log, its
 picture, what it kept in NVS. The exit status says less than it seems: a
 game whose `app_main` gave up still ends with 0 at `DGX_HOST_QUIT_MS`, as the
 window stays until then; a script that is wrong ends it with 1. Delete
-`build/host/flash.bin` first for a check that starts from nothing.
+`build/host_jc8012p4a1c/flash.bin` first for a check that starts from nothing.
 
 ## 8. What the computer cannot tell, and what it has not yet
 
@@ -385,7 +407,7 @@ It can't tell whether the game keeps up on the board:
 - **The board's hardware**: everything under `CONFIG_IDF_TARGET_LINUX`, the
   task watchdog, the board's sound chip.
 
-What the engine's own host had, and the board `host` of jef-sure/boards has
+What the engine's own host had, and the computer of jef-sure/boards has
 not yet: **typing** into the keyboard on the display from the computer's
 keys (`dgx_ge_keyboard_type`). The keys are buttons only.
 
@@ -411,33 +433,38 @@ mixer while the game plays.
 
 **CMake finds the C compiler broken**, with `ld: unrecognised emulation
 mode: elf_x86_64` in its output. The project's `CMakeLists.txt` lacks
-`-B/usr/bin/` for the board `host` (section 4), and the computer's compiler
+`-B/usr/bin/` for the computer (section 4), and the computer's compiler
 took the chip's `ld` from the `PATH`.
 
 **`Failed to resolve component` or `component … not registered`** for a
 component of the chip (`esp_hal_…`, `esp_driver_…`). The project lacks
-`set(COMPONENTS main)` for the board `host` (section 4), or `main` requires
+`set(COMPONENTS main)` for the computer (section 4), or `main` requires
 a component of the chip on the computer too (section 6).
 
-**`no sdkconfig.defaults.host here: run board_select.py host . of
-jef-sure/boards`.** The project's boards don't have the computer:
-`board_select.py host --as <board> .`.
+**`no sdkconfig.defaults.host_<board> here: run board_select.py
+host_<board> . of jef-sure/boards`.** The project's boards don't have that
+computer: `board_select.py host --as <board> .`.
 
 **`the linux target is the board host, a window of the computer: choose it
 with board_select.py host --as <board> .`** The project was set to the
 `linux` target by hand (`idf.py set-target linux`) and has no
-`sdkconfig.defaults.host`.
+`sdkconfig.defaults.host_<board>`.
 
-**`the board host was asked for, but the configuration chose …`.** The
-`sdkconfig` in `build/host` was made for another board, or the build was
-started without its preset. Remove `build/host/sdkconfig` and build with
-`idf.py --preset host build` (ESP-IDF 5: the command of section 3).
+**`the board host_<board> was asked for, but the configuration chose …`.**
+The project's `sdkconfig.host_<board>` was made for another board, or the
+build was started without its preset. Remove it and build with
+`idf.py --preset host_<board> build` (ESP-IDF 5: the command of section 3).
+
+**`…/CMakeLists.txt: the computer is host_<board> since jef-sure/boards
+0.1.0: replace if(BOARD STREQUAL "host") by if(BOARD MATCHES "^host_")
+there, then run this again`**, from `board_select.py`. A project of
+jef-sure/boards 0.0.x: section 4 says the rest.
 
 **`the task that makes the windows has … bytes of stack left, SDL needs
 …`**, then the game's own "no display". `app_main`'s stack is too small:
-`CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384`, as `board_select.py` writes it. An
-`sdkconfig` made before `sdkconfig.defaults.host` keeps the old value:
-remove it.
+`CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384`, as `board_select.py` writes it. A
+`sdkconfig.host_<board>` made before `sdkconfig.defaults.host_<board>` keeps
+the old value: remove it.
 
 **The window is frozen.** The game's loop doesn't call `vTaskDelay`. That's
 where the window is shown and its events read, so nothing is drawn and
@@ -458,9 +485,9 @@ window can't read: a key SDL doesn't know by that name, a time earlier than
 the line above, a mouse step out of order. The program ends at once, with
 status 1 (section 7).
 
-**The count, or what the game keeps, starts from zero.** The partition
-table of the build changed, so `build/host/flash.bin` was made anew; or the
-file was deleted.
+**The count, or what the game keeps, starts from zero.** The partition table
+of the build changed, so `build/host_<board>/flash.bin` was made anew; or
+the file was deleted.
 
 ---
 
@@ -469,5 +496,5 @@ in section 2.17, fonts in 2.12, input in 2.14, saving in 2.15, sound in
 2.16. The animation language is described in [animation-en.md](animation-en.md).
 The example has its own [README](../examples/hello/README.md), and the
 engine's [README](../README.md) is where to start. jef-sure/boards has the
-board `host` in its own docs, and DGX the window ("An effect on the
+computer in its own docs, and DGX the window ("An effect on the
 computer" of its README).

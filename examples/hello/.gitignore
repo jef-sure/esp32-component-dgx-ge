@@ -1,8 +1,14 @@
 # made by the builds (the pack too: from game_data/), each board in build/<board>
 build/
 managed_components/
+# the sdkconfig of each board, sdkconfig.<board>, lies here beside its defaults (jef-sure/boards 0.1.1), made by its build
 sdkconfig
-sdkconfig.old
+sdkconfig.*
+!sdkconfig.defaults
+!sdkconfig.defaults.*
+# what board_select.py keeps of each sdkconfig, and the clangd index of an editor
+.boards/
+.cache/
 dependencies.lock*
 main/assets/
 # the 10"'s touch panel's firmware: the game's own, never given away (README)

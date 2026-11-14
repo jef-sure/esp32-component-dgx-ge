@@ -6,7 +6,7 @@ the hops, and the count is kept over a restart.
 
 The same `main/main.c` builds for every board of
 [jef-sure/boards](https://github.com/jef-sure/esp32-component-boards) and for
-the computer, its board `host`. It talks to the hardware only through
+the computer, its board `host_jc8012p4a1c`. It talks to the hardware only through
 `boards.h`, and asks for the parts by kind: the display, the touch, the
 sound, the board's button. The boards of this example, as `board_select.py`
 of jef-sure/boards chose them: the CYD (`cyd_s028r`, the current one), the
@@ -31,6 +31,7 @@ says a game is: open `game_data/` in the editor to change them.
 | `tools/pack.py` | the engine's packer over `game_data/`: `main/assets/hello.pack` and `hello_pack.h` (the build runs it) |
 | `CMakeLists.txt`, `main/CMakeLists.txt`, `main/idf_component.yml`, `sdkconfig.defaults` | the build, for a board and for the computer |
 | `sdkconfig.defaults.<board>`, `CMakePresets.json` | the boards, as `board_select.py` wrote them: not to edit, run it again |
+| `sdkconfig.<board>` | the `sdkconfig` of each board, made by its first build beside its defaults (git ignores it) |
 
 ## On a board
 
@@ -43,7 +44,7 @@ idf.py --preset jc8012p4a1c build flash monitor   # the 10"; jc1060p470c, the 7"
 ```
 
 ESP-IDF 5 does not read them:
-`idf.py -B build/<board> -D SDKCONFIG=build/<board>/sdkconfig -D BOARD=<board> build`.
+`idf.py -B build/<board> -D SDKCONFIG=sdkconfig.<board> -D BOARD=<board> build`.
 
 The touch, where the board has one, is the pointer: a tap hops, and the pad
 on the display (DGX-DI's) gives the arrows where the board has none of its
@@ -61,15 +62,15 @@ Another board: `python3 <boards>/tools/board_select.py <board> .`, where
 
 ## On the computer
 
-The board `host` of jef-sure/boards: the linux target of ESP-IDF, the display
+The board `host_jc8012p4a1c` of jef-sure/boards: the linux target of ESP-IDF, the display
 a window of DGX as large as the 10"'s (1280x800, the game's 320x200 four
 times larger), the mouse a finger on it, the keys its buttons, the
 computer's sound. Needs SDL2 (`libsdl2-dev`) and the system's python3 with
 Pillow for the pack.
 
 ```sh
-idf.py --preset host build
-./build/host/hello.elf
+idf.py --preset host_jc8012p4a1c build
+./build/host_jc8012p4a1c/hello.elf
 ```
 
 | Key | Button |
@@ -78,9 +79,10 @@ idf.py --preset host build
 | Space, J (A); K, Backspace (B); B (the board's BOOT) | hop |
 | the mouse | a finger: a click hops |
 
-The count is kept in `build/host/flash.bin`; delete it to start from zero.
-The window shows another board after `board_select.py host --as <board> .`
-and `rm build/host/sdkconfig` (`cyd_s028r`: 320x240).
+The count is kept in `build/host_jc8012p4a1c/flash.bin`; delete it to start
+from zero. Another board in the window is another computer beside this one:
+`board_select.py host --as cyd_s028r .` makes `host_cyd_s028r` (320x240) and
+makes it current, `idf.py --preset host_cyd_s028r build` builds it.
 
 With nobody at the computer: `DGX_HOST_SCRIPT` plays a file of keys and the
 mouse, `DGX_HOST_QUIT_MS` ends the program, `DGX_HOST_SHOT` keeps the
@@ -89,7 +91,7 @@ window's last picture (the engine's `docs/host-en.md`, section 7):
 ```sh
 printf '300 key down Right\n1300 key up Right\n1600 key down Space\n1650 key up Space\n' > hop.script
 SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy DGX_HOST_SCRIPT=hop.script DGX_HOST_QUIT_MS=2500 \
-    DGX_HOST_SHOT=hello.ppm ./build/host/hello.elf
+    DGX_HOST_SHOT=hello.ppm ./build/host_jc8012p4a1c/hello.elf
 ```
 
 ## The pack again

@@ -2,24 +2,25 @@
 
 [English version](host-en.md)
 
-Игру на DGX-GE можно собрать и запустить на обычном компьютере, не меняя
-её кода: тот же `main.c`, тот же пакет ресурсов, те же шрифты, только
-вместо платы с ESP32 — компьютер. Для этого среди плат
+Игру на DGX-GE можно собрать и запустить на обычном компьютере, не меняя её
+кода: тот же `main.c`, тот же пакет ресурсов, те же шрифты, только вместо
+платы с ESP32 — компьютер. Для этого среди плат
 [jef-sure/boards](https://github.com/jef-sure/esp32-component-boards) есть
-плата `host`. Проект игры собирает сам ESP-IDF, для своей цели `linux`, а
-дисплей платы показывает окно DGX. Мышь в окне служит пальцем, клавиши —
-кнопками, звук идёт в колонки компьютера, а то, что игра хранит в NVS,
-остаётся до следующего запуска. Так игру делают и проверяют, пока платы нет под рукой,
-и так её показывают тем, у кого платы нет вовсе.
+плата `host_<плата>`, названная по плате, которую показывает. Проект игры
+собирает сам ESP-IDF, для своей цели `linux`, а дисплей платы показывает
+окно DGX. Мышь в окне служит пальцем, клавиши — кнопками, звук идёт в
+колонки компьютера, а то, что игра хранит в NVS, остаётся до следующего
+запуска. Так игру делают и проверяют, пока платы нет под рукой, и так её
+показывают тем, у кого платы нет вовсе.
 
 До DGX-GE 0.4.0 у движка была своя плата компьютера, `boards/host`: её
 собирал `make` через `host.mk` движка. Она ушла вместе с остальными платами
-движка (CHANGES). Плата `host` из jef-sure/boards собирает сам проект
-прошивки, поэтому ни Makefile, ни заглушек ESP-IDF, которые надо держать в
-согласии с ним, больше нет. С jef-sure/boards 0.0.5 и DGX 0.10.11 у неё
-есть то, что было у старой: клавиши, сценарий клавиш и мыши для запуска
-без человека, NVS, которое живёт дольше одного запуска. Набора на
-клавиатуре дисплея клавишами компьютера пока нет (раздел 8).
+движка (CHANGES). Компьютер из jef-sure/boards, плата `host_<плата>`,
+собирает сам проект прошивки, поэтому ни Makefile, ни заглушек ESP-IDF,
+которые надо держать в согласии с ним, больше нет. С jef-sure/boards 0.0.5 и
+DGX 0.10.11 у него есть то, что было у старой платы: клавиши, сценарий клавиш и
+мыши для запуска без человека, NVS, которое живёт дольше одного запуска.
+Набора на клавиатуре дисплея клавишами компьютера пока нет (раздел 8).
 
 Как устроен сам движок, рассказано в [обзоре](overview-ru.md), о платах —
 в его разделе [2.17](overview-ru.md#217-плата), о скриптах анимации — в
@@ -47,7 +48,7 @@
 роду, никогда по имени платы. У ESP-IDF есть цель для компьютера, `linux`:
 тот же проект собирается программой компьютера, с FreeRTOS (её задачи там —
 потоки), логом, часами, NVS и кучей. Нет там только драйверов чипа. Этот
-пробел плата `host` закрывает своим:
+пробел компьютер из jef-sure/boards закрывает своим:
 
 - дисплей — окно DGX (`dgx_host_screen_init`): панель за шиной, как у
   показанной платы, только пиксели вместо провода попадают в стекло окна,
@@ -84,17 +85,18 @@ QSPI (CYD, 4.3″; у дисплея на MIPI-DSI провода, которы�
 | Где | Что это |
 | --- | --- |
 | `src/board_host.c` в jef-sure/boards | плата: окно, мышь, клавиши, звук |
-| `sdkconfig.defaults.host` проекта | выбранная плата (`CONFIG_BOARD_SELECT_HOST`), показанный дисплей, его шина и кнопки, стек `app_main`; пишет его `board_select.py host --as <плата> .` |
-| `build/host/flash.bin` | флеш программы, а на нём NVS; хранится между запусками |
-| `CMakePresets.json` проекта | пресет `host`, сборка в `build/host` |
+| `sdkconfig.defaults.host_<плата>` проекта | выбранная плата (`CONFIG_BOARD_SELECT_HOST`), показанный дисплей, его шина, касание и кнопки, стек `app_main`; пишет его `board_select.py host --as <плата> .` |
+| `sdkconfig.host_<плата>` проекта | `sdkconfig` компьютера, его делает первая сборка из файлов умолчаний |
+| `build/host_<плата>/flash.bin` | флеш программы, а на нём NVS; хранится между запусками |
+| `CMakePresets.json` проекта | пресет `host_<плата>`, сборка в `build/host_<плата>` |
 | `CMakeLists.txt` проекта | две строки для компьютера (раздел 4) |
 | `host/window/` в DGX | окно, счёт провода, счёт памяти |
 
 ## 2. Что поставить
 
 В Debian или Ubuntu, кроме ESP-IDF 5.5 и новее (цель `linux` идёт с ним,
-а jef-sure/boards нужен 5.5), с jef-sure/boards 0.0.5 и новее, который
-берёт DGX 0.10.11 и DGX-DI 0.1.5:
+а jef-sure/boards нужен 5.5), с jef-sure/boards 0.1.4 и новее (`^0.1.4`),
+который берёт DGX 0.11.0 и DGX-DI 0.1.6:
 
 ```sh
 sudo apt install build-essential libsdl2-dev pkg-config python3-pil
@@ -125,12 +127,13 @@ sudo apt install build-essential libsdl2-dev pkg-config python3-pil
 
 ```sh
 cd esp32-component-dgx-ge/examples/hello
-idf.py --preset host build
-./build/host/hello.elf
+idf.py --preset host_jc8012p4a1c build
+./build/host_jc8012p4a1c/hello.elf
 ```
 
-ESP-IDF 5 пресетов не читает: `idf.py -B build/host -D
-SDKCONFIG=build/host/sdkconfig -D BOARD=host build`. Первая сборка скачивает
+ESP-IDF 5 пресетов не читает: `idf.py -B build/host_jc8012p4a1c -D
+SDKCONFIG=sdkconfig.host_jc8012p4a1c -D BOARD=host_jc8012p4a1c build`.
+Первая сборка скачивает
 jef-sure/boards, DGX и DGX-DI в `managed_components/` и идёт около минуты;
 потом пересобирается только изменённое.
 
@@ -158,8 +161,9 @@ I DGX HOST: memory: 79768 bytes held now, 79848 at most at once, the largest blo
 ```
 
 Дисплей 10″ — на MIPI-DSI, провода, который стоит считать, нет. Прыжки
-хранятся в NVS, в `build/host/flash.bin`: следующий запуск начинает со
-счёта, на котором кончил этот. Удалите файл, чтобы начать с нуля.
+хранятся в NVS, в `build/host_jc8012p4a1c/flash.bin`: следующий запуск
+начинает со счёта, на котором кончил этот. Удалите файл, чтобы начать с
+нуля.
 
 **Дисплей другой платы.** Какую плату показывать, говорит `board_select.py`
 из jef-sure/boards; у CYD дисплей 320x240 пикселей, 58x43 мм, на SPI в 40
@@ -167,12 +171,15 @@ I DGX HOST: memory: 79768 bytes held now, 79848 at most at once, the largest blo
 
 ```sh
 python3 managed_components/jef-sure__boards/tools/board_select.py host --as cyd_s028r .
-rm build/host/sdkconfig
-idf.py --preset host build
+idf.py --preset host_cyd_s028r build
+./build/host_cyd_s028r/hello.elf
 ```
 
-Умолчания ESP-IDF читает только в новый `sdkconfig`, поэтому прежний надо
-убрать.
+Это другой компьютер, `host_cyd_s028r`, рядом с компьютером 10″: у него
+свои файл умолчаний, пресет, замок компонентов и каталог сборки, так что оба
+собираются и запускаются бок о бок. Он становится текущей платой, той, что
+собирает `idf.py build`; `board_select.py --current cyd_s028r .` возвращает
+CYD.
 
 **Данные поменялись.** Откройте `game_data/` в редакторе или поправьте
 `BOT.anim` как текст. Сборка сама делает пакет заново, когда что-то в
@@ -191,20 +198,30 @@ idf.py --preset host build
 python3 <boards>/tools/board_select.py host --as jc8012p4a1c .
 ```
 
-Он пишет `sdkconfig.defaults.host`: цель `linux`, плату, размер дисплея и
-`CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384` (слово стека на компьютере — 8
-байт, значит, 128 КБ: задаче, которая создаёт окно, нужно 48 КБ свободного
-стека для SDL). И добавляет пресет `host` в `CMakePresets.json`.
+Он пишет `sdkconfig.defaults.host_jc8012p4a1c`: цель `linux`, плату, размер
+дисплея и `CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384` (слово стека на
+компьютере — 8 байт, значит, 128 КБ: задаче, которая создаёт окно, нужно
+48 КБ свободного стека для SDL). Добавляет пресет `host_jc8012p4a1c` в
+`CMakePresets.json` и делает его текущей платой, а если в проекте нет
+самой платы `jc8012p4a1c`, делает и её.
 
 Две строки в `CMakeLists.txt` проекта, до `project.cmake`, вместе с блоком,
 который читает `sdkconfig.defaults.${BOARD}` (как в `examples/hello`):
 
 ```cmake
-if(BOARD STREQUAL "host")
+if(BOARD MATCHES "^host_")
 	set(COMPONENTS main)
 	set(CMAKE_EXE_LINKER_FLAGS "-B/usr/bin/")
 endif()
 ```
+
+Проект, сделанный на jef-sure/boards 0.0.x, звал компьютер `host`, и его
+`CMakeLists.txt` берёт его по `if(BOARD STREQUAL "host")`. С
+jef-sure/boards `^0.1.4` в `main/idf_component.yml` замените эту строку
+на ту, что выше, потом `board_select.py --again .` переименует файлы
+компьютера в `host_<плата>` (`build/host` можно убрать, а с ним и его
+`flash.bin`). Пока строка не заменена, `board_select.py` компьютер не
+делает.
 
 `COMPONENTS main` собирает `main` и то, что он требует, и больше ничего:
 не всякий компонент ESP-IDF собирается для цели `linux`, и без этой строки
@@ -228,7 +245,7 @@ endif()
 | `board_touch_start`, `board_dgx_di_pointer` | мышь, палец DGX-DI, пока её левая кнопка зажата на окне, в пикселях стекла, без калибровки; поворачивается вместе с дисплеем |
 | `board_button_count`, `_name`, `_find`, `_at` | клавиши: сначала кнопки самой платы, потом кнопки геймпада, которых у неё нет (ниже) |
 | `board_sound_init`, `board_sound_start` | аудио SDL: 22050 Гц, моно, 16 бит; источник спрашивает задача FreeRTOS `sound` |
-| NVS | собственное NVS ESP-IDF, на флеше, который хранится в `build/host/flash.bin` |
+| NVS | собственное NVS ESP-IDF, на флеше, который хранится в `build/host_<плата>/flash.bin` |
 | `heap_caps_*`, `esp_timer_get_time` | отвечает окно DGX: память, которую оно считает, и часы компьютера |
 
 **Дисплей и провод.** Игра рисует на экране DGX, как на дисплее платы, и
@@ -271,7 +288,7 @@ endif()
 тогда выбирает игра: `hello` даёт 32 из 255.
 
 **NVS.** Собственное NVS ESP-IDF, на флеше, который он изображает файлом:
-`build/host/flash.bin`, хранится между запусками, пока таблица разделов
+`build/host_<плата>/flash.bin`, хранится между запусками, пока таблица разделов
 сборки та же, с которой он сделан. Вызовы и их ошибки — самого NVS, так что
 код игры для него проверяется как есть.
 
@@ -325,8 +342,17 @@ idf_component_register(SRCS "main.c" PRIV_REQUIRES nvs_flash esp_timer ${chip_re
 Сценарий — строка на шаг: время в миллисекундах после создания окна, потом
 клавиша вниз или вверх по имени, которое ей даёт SDL, или мышь вниз, сдвиг
 или вверх в пикселе стекла стоймя. Строка приходит не раньше той, что над
-ней; `#` начинает комментарий. `hello` идёт вправо секунду, потом прыгает
-дважды:
+ней; `#` начинает комментарий.
+
+Стекло стоймя — это стекло панели до того, как окно повернуло его так, как
+держат плату, а не картинка в окне. У 10″, который держат лёжа
+(`CONFIG_BOARD_HOST_TURN=270` в `sdkconfig.defaults.host_jc8012p4a1c`),
+стекло — 800x1280, и точка (X, Y) картинки 1280x800 на нём — x = 799 − Y, y
+= X: середина картинки, (640, 400), — это `mouse down 399 640`. Для стекла W
+x H стоймя: при повороте 90 x = Y, y = H − 1 − X; при 180 x = W − 1 − X, y =
+H − 1 − Y; при 0 — как видно. CYD тоже держат с поворотом 270 (его стекло
+240x320: x = 239 − Y, y = X), 4.3″ и 7″ — с поворотом 0. `hello` идёт вправо
+секунду, потом прыгает дважды:
 
 ```text
 # walk right a second, then two hops with A (Space)
@@ -340,7 +366,7 @@ idf_component_register(SRCS "main.c" PRIV_REQUIRES nvs_flash esp_timer ${chip_re
 
 ```sh
 SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy DGX_HOST_SCRIPT=hops.script DGX_HOST_QUIT_MS=3500 \
-    DGX_HOST_SHOT=hello.ppm ./build/host/hello.elf
+    DGX_HOST_SHOT=hello.ppm ./build/host_jc8012p4a1c/hello.elf
 python3 -c "from PIL import Image; Image.open('hello.ppm').save('hello.png')"
 ```
 
@@ -369,7 +395,7 @@ I DGX HOST: memory: 5320 bytes held now, 7096 at most at once, the largest block
 то, что она сохранила в NVS. Код выхода говорит меньше, чем кажется: игра,
 чей `app_main` сдался, всё равно кончается с 0 по `DGX_HOST_QUIT_MS`, ведь
 окно остаётся до тех пор; неверный сценарий кончает её с 1. Для проверки
-с нуля сначала удалите `build/host/flash.bin`.
+с нуля сначала удалите `build/host_jc8012p4a1c/flash.bin`.
 
 ## 8. Чего компьютер не покажет и чего у него пока нет
 
@@ -384,7 +410,7 @@ I DGX HOST: memory: 5320 bytes held now, 7096 at most at once, the largest block
 - **Железо платы**: всё под `CONFIG_IDF_TARGET_LINUX`, сторож задач,
   звуковой чип платы.
 
-Что было у собственной платы компьютера движка и чего у платы `host` из
+Что было у собственной платы компьютера движка и чего у компьютера из
 jef-sure/boards пока нет: **набора** на клавиатуре дисплея клавишами
 компьютера (`dgx_ge_keyboard_type`). Клавиши — только кнопки.
 
@@ -408,32 +434,37 @@ DGX они находят среди managed components проекта, в ко�
 
 **CMake считает компилятор C сломанным**, и в его выводе `ld: unrecognised
 emulation mode: elf_x86_64`. В `CMakeLists.txt` проекта нет `-B/usr/bin/`
-для платы `host` (раздел 4), и компилятор компьютера взял из `PATH` `ld`
+для компьютера (раздел 4), и компилятор компьютера взял из `PATH` `ld`
 чипа.
 
 **`Failed to resolve component` или `component … not registered`** про
 компонент чипа (`esp_hal_…`, `esp_driver_…`). В проекте нет
-`set(COMPONENTS main)` для платы `host` (раздел 4), или `main` требует
+`set(COMPONENTS main)` для компьютера (раздел 4), или `main` требует
 компонент чипа и на компьютере (раздел 6).
 
-**`no sdkconfig.defaults.host here: run board_select.py host . of
-jef-sure/boards`.** Среди плат проекта нет компьютера:
-`board_select.py host --as <плата> .`.
+**`no sdkconfig.defaults.host_<board> here: run board_select.py
+host_<board> . of jef-sure/boards`.** Среди плат проекта нет такого
+компьютера: `board_select.py host --as <плата> .`.
 
 **`the linux target is the board host, a window of the computer: choose it
 with board_select.py host --as <board> .`** Цель `linux` поставлена руками
-(`idf.py set-target linux`), а `sdkconfig.defaults.host` у проекта нет.
+(`idf.py set-target linux`), а `sdkconfig.defaults.host_<плата>` у проекта нет.
 
-**`the board host was asked for, but the configuration chose …`.**
-`sdkconfig` в `build/host` сделан для другой платы, или сборка запущена без
-своего пресета. Уберите `build/host/sdkconfig` и собирайте `idf.py --preset
-host build` (ESP-IDF 5: команда из раздела 3).
+**`the board host_<board> was asked for, but the configuration chose …`.**
+`sdkconfig.host_<плата>` проекта сделан для другой платы, или сборка
+запущена без своего пресета. Уберите его и собирайте `idf.py --preset
+host_<плата> build` (ESP-IDF 5: команда из раздела 3).
+
+**`…/CMakeLists.txt: the computer is host_<board> since jef-sure/boards
+0.1.0: replace if(BOARD STREQUAL "host") by if(BOARD MATCHES "^host_")
+there, then run this again`**, от `board_select.py`. Проект
+jef-sure/boards 0.0.x: остальное сказано в разделе 4.
 
 **`the task that makes the windows has … bytes of stack left, SDL needs
 …`**, а за ним «no display» самой игры. Стек `app_main` мал:
 `CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384`, как пишет `board_select.py`.
-`sdkconfig`, сделанный раньше `sdkconfig.defaults.host`, держит старое
-значение: уберите его.
+`sdkconfig.host_<плата>`, сделанный раньше `sdkconfig.defaults.host_<плата>`,
+держит старое значение: уберите его.
 
 **Окно замерло.** Цикл игры не зовёт `vTaskDelay`. Только там окно
 показывается и читает события, так что ничего не рисуется, и закрыть его
@@ -455,7 +486,8 @@ names are SDL's, as Left, Space, A, Left Shift`. В сценарии шаг, к�
 с кодом 1 (раздел 7).
 
 **Счёт, или то, что игра хранит, начинается с нуля.** Таблица разделов
-сборки поменялась, и `build/host/flash.bin` сделан заново; или файл удалён.
+сборки поменялась, и `build/host_<плата>/flash.bin` сделан заново; или файл
+удалён.
 
 ---
 
@@ -463,6 +495,6 @@ names are SDL's, as Left, Space, A, Left Shift`. В сценарии шаг, к�
 шрифты в 2.12, ввод в 2.14, сохранение в 2.15, звук в 2.16. Язык анимаций
 описан в [animation-ru.md](animation-ru.md). У примера свой
 [README](../examples/hello/README.md), а начинать стоит с
-[README](../README.md) движка. О плате `host` есть и в документации
+[README](../README.md) движка. О компьютере есть и в документации
 jef-sure/boards, а об окне — в DGX (раздел «An effect on the computer» его
 README).
