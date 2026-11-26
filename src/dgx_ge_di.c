@@ -37,7 +37,7 @@ uint32_t dgx_ge_pad_buttons(void)
     return 0;
 }
 
-bool dgx_ge_keyboard_open(dgx_screen_t *display, const uint8_t *layout, size_t size, dgx_font_t *font, dgx_ge_rect_t field, dgx_ge_rect_t *band)
+bool dgx_ge_keyboard_open(dgx_screen_t *display, const uint8_t *layout, size_t size, const dgx_font_t *font, dgx_ge_rect_t field, dgx_ge_rect_t *band)
 {
     return false;
 }
@@ -130,7 +130,7 @@ static struct {
     uint8_t           count;
 } *keyboard;
 
-bool dgx_ge_keyboard_open(dgx_screen_t *display, const uint8_t *layout, size_t size, dgx_font_t *font, dgx_ge_rect_t field, dgx_ge_rect_t *band)
+bool dgx_ge_keyboard_open(dgx_screen_t *display, const uint8_t *layout, size_t size, const dgx_font_t *font, dgx_ge_rect_t field, dgx_ge_rect_t *band)
 {
     dgx_ge_keyboard_close();
     if (!pointer || !(keyboard = calloc(1, sizeof *keyboard))) return false;

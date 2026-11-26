@@ -153,7 +153,7 @@ def boards_of(src):
     if "host" in boards:
         # boards 0.0.x named the computer host; 0.1 names it host_<board>, and the CMakeLists.txt made here takes only that
         raise Stop(f"{src}/sdkconfig.defaults.host: the computer as jef-sure/boards 0.0.x named it; in the example, with "
-                   "jef-sure/boards ^0.1.4 in its main/idf_component.yml, run its tools/board_select.py --again . first")
+                   "jef-sure/boards ^0.2.3 in its main/idf_component.yml, run its tools/board_select.py --again . first")
     current = json.loads(read(presets)).get("vendor", {}).get("jef-sure/boards", {}).get("follows")
     if current in boards:
         boards.remove(current)

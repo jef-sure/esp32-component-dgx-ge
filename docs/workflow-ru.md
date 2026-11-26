@@ -712,7 +712,7 @@ extern const uint8_t mygame_pack_start[] asm("_binary_mygame_pack_start");
 extern const uint8_t mygame_pack_end[] asm("_binary_mygame_pack_end");
 
 enum { FRAME_W = 160, FRAME_H = 100, GROUND_Y = FRAME_H - 4 };
-enum { LAYER_BACK, LAYER_ACTORS, LAYER_TALK, LAYERS };
+enum { LAYER_BACK, LAYER_ACTORS, LAYERS }; /* разговор — не слой сцены: дерево dgx-ui поверх кадра */
 
 static dgx_ge_pack_t pack;
 static uint8_t       maps[MYGAME_SET_COLOR_COUNT];   /* цвета всех наборов: номера в кадре, по байту на цвет */
@@ -740,7 +740,6 @@ void app_main(void)
     dgx_ge_frame_t *frame = dgx_ge_frame_fit(board_dgx_screen(&display), FRAME_W, FRAME_H, 0, bus && bus->bus_type == DGX_BUS_DSI ? 128 * 1024 : 0);
     dgx_ge_scene_t *scene = frame ? dgx_ge_scene_create(frame, LAYERS, 4, 4) : NULL;
     if (!scene) return;
-    dgx_ge_scene_layer_pixels(scene, LAYER_TALK, true);                     /* разговор — в пикселях дисплея */
 
     /* цвета всех наборов кадру; бумага (номер 0) — небо, первый цвет набора UI */
     dgx_ge_frame_pack_colors(frame, &pack, maps, sizeof maps, map_of);
@@ -765,9 +764,9 @@ void app_main(void)
     ...
 
     /* диалог: строки, стили, шрифты игры по именам заголовка */
-    static dgx_font_t *fonts[MYGAME_FONT_COUNT];
-    static bool        made[MYGAME_FONT_COUNT];
-#define FONT_OF(N, n) fonts[MYGAME_FONT_##N] = dgx_font_##n(), made[MYGAME_FONT_##N] = DGX_FONT_##N##_MADE && frame->scale == DGX_FONTS_SCALE;
+    static const dgx_font_t *fonts[MYGAME_FONT_COUNT];
+    static bool              made[MYGAME_FONT_COUNT];
+#define FONT_OF(N, n) fonts[MYGAME_FONT_##N] = &dgx_font_##n, made[MYGAME_FONT_##N] = DGX_FONT_##N##_MADE && frame->scale == DGX_FONTS_SCALE;
     MYGAME_FONTS(FONT_OF)
 #undef FONT_OF
     blob = dgx_ge_pack_blob(&pack, MYGAME_BLOB_STRINGS, &size);
@@ -776,7 +775,7 @@ void app_main(void)
     dgx_ge_dialog_open(&hello, blob, size);
     blob = dgx_ge_pack_blob(&pack, MYGAME_BLOB_STYLES, &size);
     dgx_ge_talk_view_init(&view, blob, blob ? size : 0, frame, fonts, MYGAME_FONT_COUNT);
-    dgx_ge_talk_view_pixels(&view, true, made);
+    dgx_ge_talk_view_fonts(&view, made);                                 /* сделанные под масштаб платы — как есть */
     dgx_ge_actor_t *const cast[1] = {&hero};
     /* время разговора и время мира здесь одно: мир ничто не останавливает */
     dgx_ge_talk_start(&talk, &hello, &(dgx_ge_cast_t){.roles = cast}, MYGAME_STYLE_TALK, now, now, say, NULL);
@@ -800,7 +799,7 @@ void app_main(void)
         dgx_ge_scene_actors_begin(scene);                                   /* что видно в этом кадре */
         static dgx_image_t picture;                                         /* герой: его картинка сейчас */
         dgx_ge_scene_show_actor(scene, &hero, LAYER_ACTORS, &pack, map_of, &picture);
-        dgx_ge_talk_view_show(&view, &talk, scene, LAYER_TALK);
+        dgx_ge_talk_view_show(&view, &talk, scene);                         /* дерево разговора поверх кадра, пока он идёт */
         dgx_ge_scene_render(scene);                                         /* нарисовать изменённое и отправить */
 
         dgx_ge_pace(t0, 20000);                                             /* шаг цикла не чаще 20 мс, и хотя бы тик другим задачам */
@@ -918,7 +917,7 @@ mygame/
 
    ```sh
    idf.py add-dependency "jef-sure/dgx-ge"
-   idf.py add-dependency "jef-sure/boards^0.1.4"
+   idf.py add-dependency "jef-sure/boards^0.2.3"
    ```
 
    Без версии движок берётся новейший, а `dependencies.lock.<плата>` держит
@@ -999,7 +998,7 @@ mygame/
    ```yaml
    dependencies:
      jef-sure/dgx-ge: "*"
-     jef-sure/boards: "^0.1.4"
+     jef-sure/boards: "^0.2.3"
    ```
 5. **Сборка и прошивка** (ESP-IDF 6 читает пресеты):
 
@@ -1227,7 +1226,10 @@ jef-sure/boards 0.1.4 с DGX 0.11.0 и DGX-DI 0.1.6 (ESP-IDF 6.0.1)
 `tools/dgx_ge_new.py` — для компьютера и CYD; сценарий раздела 7 дал те же
 прыжки. На самих платах они не запускались. Пример с
 переводом (`MYGAME_LANG=ru idf.py reconfigure build`) после этого не
-прогонялся.
+прогонялся. На jef-sure/boards 0.2.3 с DGX 0.12.8, dgx-ui 0.1.1 и DGX-DI
+0.2.0 (ESP-IDF 6.0.1) `examples/hello` собран для четырёх плат и
+компьютера; на платах не запускался, игра из `tools/dgx_ge_new.py` не
+собиралась.
 
 - Первая — по входу 2.1: скрипт пакета из раздела 2.1 (три картинки,
   анимация с параметром, диалог со стилем и запрошенным шрифтом, звук,

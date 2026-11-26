@@ -23,7 +23,7 @@
 #include "dgx_ge_scene.h"
 #include "dgx_ge_show.h"
 #include "dgx_ge_world.h"
-#include "drivers/vscreen.h"
+#include "dgx_vscreen.h"
 #include "orient_pack.h"
 
 static uint8_t *read_file(const char *path, size_t *size)

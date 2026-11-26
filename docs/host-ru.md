@@ -95,8 +95,8 @@ QSPI (CYD, 4.3″; у дисплея на MIPI-DSI провода, которы�
 ## 2. Что поставить
 
 В Debian или Ubuntu, кроме ESP-IDF 5.5 и новее (цель `linux` идёт с ним,
-а jef-sure/boards нужен 5.5), с jef-sure/boards 0.1.4 и новее (`^0.1.4`),
-который берёт DGX 0.11.0 и DGX-DI 0.1.6:
+а jef-sure/boards нужен 5.5), с jef-sure/boards 0.2.3 и новее (`^0.2.3`),
+который с движком берёт DGX 0.12.8 и DGX-DI 0.2.0:
 
 ```sh
 sudo apt install build-essential libsdl2-dev pkg-config python3-pil
@@ -217,7 +217,7 @@ endif()
 
 Проект, сделанный на jef-sure/boards 0.0.x, звал компьютер `host`, и его
 `CMakeLists.txt` берёт его по `if(BOARD STREQUAL "host")`. С
-jef-sure/boards `^0.1.4` в `main/idf_component.yml` замените эту строку
+jef-sure/boards `^0.2.3` в `main/idf_component.yml` замените эту строку
 на ту, что выше, потом `board_select.py --again .` переименует файлы
 компьютера в `host_<плата>` (`build/host` можно убрать, а с ним и его
 `flash.bin`). Пока строка не заменена, `board_select.py` компьютер не

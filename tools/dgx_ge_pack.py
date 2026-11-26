@@ -1948,7 +1948,7 @@ class Pack:
         after, or by the game itself.
         """
         if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
-            raise ValueError(f"font {name}: a C identifier (DGX names the font dgx_font_{name}())")
+            raise ValueError(f"font {name}: a C identifier (DGX names the font dgx_font_{name})")
         if name not in self.fonts:
             self.fonts.append(name)
         how = {k: v for k, v in (("points", points), ("mono", mono), ("family", family), ("postscript", postscript), ("source", source),
@@ -2005,10 +2005,11 @@ class Pack:
         How a dialog in this style looks (see include/dgx_ge_talk_view.h). Fields, all may be left out:
           frame "fill" | "picture" | "none"; picture (a picture of the pack), insets [l, t, r, b];
           place [x, y, w, h] (x, y below 0: from the right, the bottom; w, h 0 or below: the frame's size less so much);
-          padding [l, t, r, b]; font (a name of the game's fonts); scale [max, min]; important (bool);
+          padding [l, t, r, b]; font (a name of the game's fonts); scale [max, min] (a handwritten font: the heights of a
+          line in points, the largest the text goes into; a font of pixels is drawn at its own size); important (bool);
           scroll_ms, wait_ms; fill, border, text, bar, name_color: colors (r, g, b); border_width;
           appear "now" | "letters", letter_ms (a letter every so many ms); show_name (the name of the one speaking above the line);
-          pen "soft" | "hard" (a handwritten font: soft, in 8 bits a point; a font of pixels is 1 bit whatever it says);
+          pen "soft" | "hard" (a handwritten font: soft, its edges mixed with what lies under it; a font of pixels as it is);
           portrait "left" | "right" | "none", portrait_width (the room for it: the text narrower by so much and the left padding);
           align "left" | "middle" | "right" (each line of the text in its field).
         A frame of a picture: its insets cut it into nine pictures (corners, edges, the middle; <STYLE>_FRAME_0..8, row
@@ -2228,7 +2229,7 @@ class Pack:
             lines.append(f"#define {self.prefix}_STYLE_{name_of(s)} {i}")
         for i, s in enumerate(self.fonts):
             lines.append(f"#define {self.prefix}_FONT_{name_of(s)} {i}")
-        if self.fonts:  # the fonts by name in the order of the table: X(NAME, name) each, for a table of dgx_font_<name>() by name
+        if self.fonts:  # the fonts by name in the order of the table: X(NAME, name) each, for a table of &dgx_font_<name> by name
             lines.append(f"#define {self.prefix}_FONTS(X) " + " ".join(f"X({name_of(s)}, {s})" for s in self.fonts))
         if self.fonts:
             lines.append(f"#define {self.prefix}_FONT_COUNT {len(self.fonts)}")  # the game's fonts by these numbers: so many

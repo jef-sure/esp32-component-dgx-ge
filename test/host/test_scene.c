@@ -10,7 +10,7 @@
 #include "check.h"
 #include "dgx_ge_scene.h"
 #include "dgx_draw.h"
-#include "drivers/vscreen.h"
+#include "dgx_vscreen.h"
 
 #define W 32
 #define H 16

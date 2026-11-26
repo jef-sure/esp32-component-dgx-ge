@@ -16,9 +16,10 @@ from dgx_ge_text import layout  # noqa: E402
 FONTS = {"terminus": read_font(os.path.join(DGX, "src", "fonts", "TerminusTTFMedium12.c")),
          "droid": read_font(os.path.join(DGX, "src", "fonts", "DroidSansRegular9.c"))}  # monospace, and proportional
 failed = []
-# as dgx_fonts.py build writes a font into the game's dgx_fonts.c: bitmaps, glyphs, glyph_ranges named after the font
+# as dgx_fonts.py build writes a font into the game's dgx_fonts.c: bitmaps, glyphs, glyph_ranges named after the font,
+# the fields of the font that take them (.glyphs, .glyph_ranges) as they are
 with open(os.path.join(DGX, "src", "fonts", "TerminusTTFMedium12.c"), encoding="utf-8") as f:
-    made = re.sub(r"\b(bitmaps|glyphs|glyph_ranges)\b", r"TerminusTTFMedium12_\1", f.read())
+    made = re.sub(r"(?<!\.)\b(bitmaps|glyphs|glyph_ranges)\b", r"TerminusTTFMedium12_\1", f.read())
 build = os.path.join(os.path.dirname(os.path.abspath(__file__)), "build")
 os.makedirs(build, exist_ok=True)
 with open(os.path.join(build, "made_font.c"), "w", encoding="utf-8") as f:

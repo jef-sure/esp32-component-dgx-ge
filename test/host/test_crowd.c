@@ -6,7 +6,7 @@
 
 #include "check.h"
 #include "dgx_ge_crowd.h"
-#include "drivers/vscreen.h"
+#include "dgx_vscreen.h"
 #include "test_pack.h"
 
 static uint8_t *read_file(const char *path, size_t *size)

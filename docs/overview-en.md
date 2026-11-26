@@ -1140,7 +1140,11 @@ script left it.
   its world passes the same moment twice.
 - The **talk view** (`dgx_ge_talk_view.h`) is how a dialog looks: its place
   on the screen, border, font, colors, a portrait of the speaker, letters
-  appearing one by one. Such a set is called a **style**. A style is not
+  appearing one by one. Such a set is called a **style**. The view draws it by
+  [dgx-ui](https://github.com/jef-sure/esp32-component-dgx-ui): a tree of its
+  widgets over the frame (`dgx_ge_frame_ui`), in pixels of the display, a
+  point of the style the frame's scale of pixels, the game's picture under it
+  going on as it does; every talk, one that pauses the game or not. A style is not
   code but data: the pack's build script describes it, and a dialog names it
   with the line `style talk`. For example:
 
@@ -1151,14 +1155,21 @@ script left it.
   ```
 
   All the fields of a style are listed at `Pack.add_style` in
-  `tools/dgx_ge_pack.py`. When there are more answers than lines in the
-  box, a scroll bar with a knob appears on the right; the list is scrolled
-  with a swipe, by dragging the knob, or with a tap on the bar: by an end, a
-  line; above or below the knob, a page. An answer too long for one line
-  wraps onto the next ones: the highlight covers all of them, the list
-  scrolls until the whole answer is in view, and a tap on any of its lines
-  picks it. Lines and answers have no length limit of their own; the view
-  keeps the text it lays out on the heap only while it is shown.
+  `tools/dgx_ge_pack.py`. Each answer is a row of its own: its text, wrapped
+  into as many lines as it takes, the highlight under all of them, its
+  control or field at the right. When the answers do not fit in the box, a
+  scroll bar with a knob appears on the right; they are scrolled by the keys
+  (the chosen one brought into view), by dragging them or the knob, or with
+  a tap on the bar: by an end, a step; above or below the knob, a page. The
+  chosen answer goes along, so it is always seen. A tap on an answer's text
+  picks and takes it. Lines and answers have no length limit of their own.
+
+  Fonts are not made larger: a font the build made for the board
+  (`Pack.add_font`, `dgx_ge_fonts`) is drawn as it is. A font taken as it is
+  for a frame of points, a pixel font of the game's years, is drawn a pixel of
+  it a point of the frame, crisp; the game says which fonts were made for the
+  display (`dgx_ge_talk_view_fonts`). A handwritten font is written at the
+  heights of the style's scale, in points, the largest the text goes into.
 - An **input field** is a dialog answer that edits a text of the game:
   `"Name" field name`. The packer declares the field (`Pack.add_field("name",
   16, keyboard=<layout>.json)`); the text itself belongs to the game, which
@@ -1166,7 +1177,7 @@ script left it.
   that line starts editing. Characters come from a keyboard one at a time
   (`dgx_ge_talk_view_type`): DGX-DI's on-screen keyboard or a real one.
   U+0008 erases, U+000A is done, U+001B cancels. While the field is edited,
-  a `_` caret blinks after the text. `dgx_ge_talk_view_editing` says where
+  a caret blinks after the text. `dgx_ge_talk_view_editing` says where
   the field is on the screen, so the game can put the keyboard out of its
   way. Whatever can be typed has to be in the font: mark that font with
   `Pack.add_font(..., typed=True)` and it gets the layout's letters as well.
@@ -1179,8 +1190,12 @@ script left it.
   rules file and renders it at the right size for the board, including four
   times larger for a big display; the host makes the same fonts from the
   same file (`dgx_fonts.py build`). The game's font table goes by name: the
-  pack header gives `<PREFIX>_FONTS(X)`, and a DGX font is called
-  `dgx_font_<name>()`. A request is of three kinds:
+  pack header gives `<PREFIX>_FONTS(X)`, and a DGX font is the constant
+  `dgx_font_<name>`, given as `&dgx_font_<name>` (DGX 0.12). A font file of
+  C that the game keeps itself, made by font2c before DGX 0.12.1, does not
+  build with DGX 0.12.1: `python3 <dgx>/font2c/dgx_fonts.py upgrade
+  <file>.c` rewrites it in place, its font a constant. A request is of three
+  kinds:
 
   ```python
   # made from a font of the computer: 12 points of the frame, monospaced
@@ -1362,15 +1377,12 @@ if (input.pressed & DGX_GE_KEY_ACTION) dgx_ge_talk_view_event(&view, &talk, DGX_
 dgx_ge_talk_view_pointer(&view, &talk, &input.pointer, now_ms, world_ms);   /* a touch on a line or an answer */
 ```
 
-Menus made of **widgets** (`dgx_ge_widgets.h`) work the same way:
-
-- `dgx_ge_widgets_key(tree, event)` moves the focus and presses;
-- `dgx_ge_widgets_pointer(tree, &input.pointer)` finds the widget under the
-  finger.
-
-Widgets are a thin layer for menus and settings: a button, a list, a
-switch, a slider, text, a picture, and a container (`DGX_GE_WIDGET_BOX`)
-that sets the widgets inside it in a column or a row.
+Menus and settings of the game's own are made of the widgets of
+[dgx-ui](https://github.com/jef-sure/esp32-component-dgx-ui), which the
+talks are drawn by: a tree of the game's given to the frame
+(`dgx_ge_frame_ui`) while no talk is shown (the frame holds one tree), and
+given the keys (`dgx_ui_key`) and the finger (`dgx_ui_pointer`) the same
+way. The engine has no widgets of its own.
 
 #### Buttons and the hero
 
@@ -1728,7 +1740,7 @@ its `main`:
 
 ```sh
 idf.py add-dependency "jef-sure/dgx-ge"
-idf.py add-dependency "jef-sure/boards^0.1.4"
+idf.py add-dependency "jef-sure/boards^0.2.3"
 ```
 
 The boards of a project are chosen once, by `tools/board_select.py` of
@@ -2026,7 +2038,7 @@ document, [workflow-en.md](workflow-en.md). In short:
 | `tools/dgx_ge_dialog.py` | the dialog language |
 | `tools/dgx_ge_graph.py` | the scene graph |
 | `tools/dgx_ge_explain.py` | retells scripts in words, and shows where an answer of the game would be lost |
-| `font2c/dgx_fonts.py` of DGX | fonts: which face the rules will pick (`pick`, `list`), a font as JSON for editors (`json`); the fonts themselves are made by the build from the requests |
+| `font2c/dgx_fonts.py` of DGX | fonts: which face the rules will pick (`pick`, `list`), a font as JSON for editors (`json`), a font file of C made before DGX 0.12.1 rewritten (`upgrade`); the fonts themselves are made by the build from the requests |
 | `tools/dgx_ge_text.py` | text layout as the engine does it, for the editor; the font as `dgx_fonts.py json` of DGX reads it |
 | sprite editor | a separate program, [dgx-ge-editor](https://github.com/jef-sure/dgx-ge-editor): pictures, masks, animations, the state machine, scenes, dialogs, with a live preview in motion. The pack reads its files through `Pack.add_sprites`: sets, masks, animations, tilesets, styles, dialogs, scenes, the scene graph and the game's data (constants, timers, sounds, shows, crops, chases) |
 

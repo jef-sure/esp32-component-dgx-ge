@@ -12,7 +12,9 @@ extern "C" {
 #include "dgx_ge_pack.h"
 #include "dgx_ge_scene.h"
 #include "dgx_ge_text.h"
-#include "dgx_ge_widgets.h"
+#include "dgx_ui.h"
+#include "dgx_ui_paint.h"
+#include "dgx_ui_text.h"
 
 /*
  * How a talk is shown: by a style, data of the pack (the blob "STYLES":
@@ -28,18 +30,33 @@ extern "C" {
  * when the dialog gives it no time, and whether lines are important unless
  * the dialog says.
  *
- * The view keeps two fields of text (the line, the answers) and lays them in
- * the style of the talk as it goes; it gives the talk its time (seen whole:
- * an important line scrolled to its end) and puts the frame, the text and
- * the bar into a layer of the scene. The answers are a line each, a long one
- * wrapped into more: the bar is under all of its lines, the lines seen follow
- * it until it is seen whole, a tap on any of them is that answer, its control
- * or field at the right of its first line.
+ * The view is a tree of dgx-ui (jef-sure/dgx-ui) over the frame
+ * (dgx_ge_frame_ui), in pixels of the display, a point of the style the
+ * frame's scale of pixels: the frame of the style, the portrait, the name, the
+ * line said (word by word in its lines; letter by letter, scrolled when it is
+ * important and long) or the answers in a box that scrolls. The view gives the
+ * talk its time: a line is seen whole once its letters all came and an
+ * important one scrolled to its end. An answer is a row of its own: its text,
+ * wrapped into as many lines as it takes, on the bar of the style when it is
+ * the one chosen, and at its right its control (the picture of its value) or
+ * its field; a tap on the text chooses and takes it, on the control works it,
+ * on the field edits it. The box scrolls by the keys (the chosen answer
+ * brought into view), by a finger dragging the answers or its bar (the chosen
+ * answer goes along, to the edge the answers came from, so it is always seen).
+ *
+ * Fonts are not made larger: the line and the answers are in the game's font
+ * at the size it was made at (a font the build made for the board's scale,
+ * dgx_ge_fonts, is right on its display). A font the game took as it is, made
+ * for a frame of points (a pixel font of the game's years), is drawn a point a
+ * pixel of it: unit x unit pixels a pixel, crisp (dgx_ge_talk_view_fonts). A
+ * handwritten font is written at a height the style says in points, scale max
+ * down to scale min, point by point, the first the text goes into; the name
+ * and the answers at scale min.
  *
  * A style, 48 bytes: frame u8 (0 none, 1 fill, 2 picture), appear u8 (0 at
  * once, 1 letter by letter; bit 7: a soft pen — with a handwritten font the
- * line and the answers in a box of amounts of ink, 8 bits a point, drawn in
- * 15 shades from the fill to the text; a font of pixels stays 1 bit),
+ * line and the answers written by a soft pen into a canvas of amounts of ink;
+ * a font of pixels as it is),
  * picture u16,
  * insets l t r b (u8 each), x y w h (i16 each; x, y below 0: from the right,
  * the bottom), padding l t r b, font u8, scale max u8, scale min u8,
@@ -55,13 +72,12 @@ extern "C" {
 #define DGX_GE_STYLES_MAGIC   0x54534744u /* "DGST" */
 #define DGX_GE_STYLES_VERSION 1u
 
-#ifndef DGX_GE_TALK_VIEW_CONTROLS
-#define DGX_GE_TALK_VIEW_CONTROLS 6 /* controls shown at once, a picture each: lines of answers seen */
-#endif
-#define DGX_GE_TALK_VIEW_FIELDS 2 /* lines with a field shown at once, a box of text each (made while fields are seen) */
 #ifndef DGX_GE_FIELD_BYTES
 #define DGX_GE_FIELD_BYTES 32 /* a field edited holds so many bytes at most, its 0 too (of a larger one, so much is typed) */
 #endif
+
+/* Widgets of a view in its own array: the frame, the portrait, the name, the line, the box of answers; the rows of the answers go in blocks of dgx-ui past it. */
+#define DGX_GE_TALK_VIEW_NODES 8
 
 typedef struct {
     uint8_t  frame;
@@ -90,96 +106,99 @@ void dgx_ge_style_default(dgx_ge_style_t *style);
  */
 void dgx_ge_style_of(const uint8_t *styles, size_t size, int number, dgx_ge_style_t *style);
 
-/*
- * The fields of the answers seen (the game's texts, dgx_ge_talk_field): a box of text each, at the right of its line, the
- * line it shows (-1 none); the one edited, its text as typed, edit_len bytes, then the caret '_' while it blinks on.
- * Made when a field is first seen: a game without fields keeps none of it.
- */
-typedef struct {
-    dgx_ge_textbox_t *boxes[DGX_GE_TALK_VIEW_FIELDS];
-    int8_t            rows[DGX_GE_TALK_VIEW_FIELDS];
-    char              edit[DGX_GE_FIELD_BYTES + 1];
-    uint8_t           edit_len;
-    bool              caret;
-    uint32_t          blink_ms; /* when the caret last came or went */
-} dgx_ge_talk_fields_t;
+/* An answer shown: its row, its text, its control or field, the widgets of them and their numbers in the tree. */
+struct dgx_ge_talk_answer {
+    dgx_ui_widget_t  row, text, control;
+    dgx_ui_textbox_t box, field_box;
+    char             field[DGX_GE_FIELD_BYTES];     /* a field's text as it is shown and typed, its 0 too */
+    dgx_ui_picture_t picture;                       /* a control's picture, as its value is */
+    dgx_image_t      image;
+    int              image_id;                      /* the picture of the pack shown, -1 none */
+    int32_t          value;                         /* a control's value as the talk has it */
+    int16_t          w_row, w_text, w_control;      /* the widgets' numbers, -1 none */
+    bool             is_field;
+};
 
 typedef struct {
-    const uint8_t       *styles; /* the blob of styles of the pack, NULL none: the default */
-    size_t               styles_size;
-    dgx_ge_frame_t      *frame; /* its colors: those of a style are added to it */
-    dgx_font_t *const   *fonts; /* the game's fonts, by number */
-    int                  font_count;
-    dgx_ge_style_t       style;
-    int                  style_number; /* -1 none yet */
-    uint8_t              colors[6];    /* fill, border, text, bar, name, the track of the scroll bar (a field's border): indices of the frame */
-    dgx_ge_text_style_t  text_style, answer_style, field_style;
-    dgx_ge_textbox_t     line, answers, name; /* the line said, the answers (on the canvas of the line), the name of the one saying it */
-    char                *all;                 /* the answers, a line each, as they are laid (as long as they are), NULL none */
-    char                *said;                /* a line of numbers as it is shown, as long as it is (the others are read where they lie), NULL none */
-    uint32_t             said_number;         /* its number: another (the same line said again) is laid anew */
-    uint8_t              ink[DGX_GE_TEXT_INK]; /* a soft pen: the amounts of ink 1.. as indices of the frame */
-    int                  name_string;          /* the name shown, -1 none */
-    /*
-     * What answers to a pointer (dgx_ge_widgets.h): the line as a button (a tap goes on), the answers as a list
-     * (a tap picks and takes), a control of an answer as a button over its picture (a tap works it); hit only, the
-     * view draws as it does. The talk, for the callbacks while the pointer is told (at its moments, the talk's and
-     * the world's, as the pointer came).
-     */
-    dgx_ge_widgets_t     widgets;
-    dgx_ge_widget_t      widget_store[2 * DGX_GE_TALK_VIEW_CONTROLS + 4]; /* the line, the list, a control each and a row to swipe a slider, the scroll bar */
-    dgx_ge_talk_t       *talk;
-    bool                 pixels;               /* laid in pixels of the display (its layer is one in pixels): the frame's scale its unit */
-    const bool          *fonts_made;           /* by font: made for the display's scale (drawn as it is, not times the unit); NULL: none */
-    uint8_t              unit;                 /* pixels of the display a point of the style, as the style was taken */
-    dgx_ge_rect_t        box;          /* the frame on the screen */
-    const dgx_ge_dialog_t *dialog;     /* the talk as shown: its dialog, state, step, how many answers */
-    uint8_t              state;
-    uint16_t             at;
-    uint8_t              shown;
-    uint8_t              pick;
-    /* the pictures of the controls of the answers seen (by their line, -1 none); the pack and the maps of colors they are drawn by */
-    const dgx_ge_pack_t  *pack;
-    const uint8_t *const *maps;
-    int16_t               control_ids[DGX_GE_TALK_VIEW_CONTROLS];
-    dgx_image_t           control_images[DGX_GE_TALK_VIEW_CONTROLS];
-    uint8_t               changes, choices; /* the talk's, when they were taken */
-    dgx_image_t          *frame_pieces; /* a frame of a picture: its nine pictures (taken with the style), NULL none */
-    dgx_image_t           arrows[2];    /* the scroll bar's arrows, up and down: 1 bit, made for the style's unit (NULL data none) */
-    int16_t               face_id;      /* the portrait shown, -1 none */
-    dgx_image_t           face;
-    dgx_ge_talk_fields_t *fields;  /* the fields of the answers seen, NULL none seen yet (made then, given back with the style) */
-    bool                  editing; /* one of them edited */
+    const uint8_t           *styles; /* the blob of styles of the pack, NULL none: the default */
+    size_t                   styles_size;
+    dgx_ge_frame_t          *frame;      /* its colors: those of a style are added to it; the tree lies over it */
+    const dgx_font_t *const *fonts;      /* the game's fonts, by number */
+    int                      font_count;
+    const bool              *fonts_made; /* by font: made for the display (drawn as it is); NULL or false: a pixel a point */
+    const dgx_ge_pack_t     *pack;       /* the pictures: the frame's nine, the portraits, the controls; NULL none */
+    const uint8_t *const    *maps;       /* by set of the pack, its colors as indices of the frame */
+    dgx_ge_style_t           style;
+    int                      style_number; /* -1 none yet */
+    uint8_t                  colors[6];    /* fill, border, text, bar, name, the track of the scroll bar: indices of the frame */
+    /* the tree and how it is drawn: its paint's table is the frame's palette, set by the frame */
+    dgx_ui_t                 ui;
+    dgx_ui_node_t            nodes[DGX_GE_TALK_VIEW_NODES];
+    dgx_ui_paint_t           paint;
+    bool                     shown;   /* the tree given to the frame */
+    int16_t                  w_name, w_line, w_answers; /* the widgets' numbers, -1 none */
+    /* the style as widgets: their looks and the parameters of the looks */
+    dgx_ui_widget_t          root, face, name, line, answers;
+    dgx_ui_look_t            root_look, face_look, name_look, line_look, answers_look, row_look, chosen_look, text_look, control_look, field_look;
+    dgx_ui_frame_look_t      frame_params;
+    dgx_ui_nine_look_t       nine_params;
+    dgx_ui_picture_t         pieces[9];
+    dgx_image_t              piece_images[9];
+    dgx_ui_text_look_t       name_params, text_params;
+    dgx_ui_picture_look_t    picture_params;
+    dgx_ui_scroll_look_t     scroll_params;
+    dgx_ui_input_look_t      field_params;
+    dgx_ui_font_variant_t   *variants; /* the style's font: its sizes, the largest first (a handwritten one by points) */
+    int                      variant_count;
+    dgx_ui_text_style_t      line_style, small_style; /* the line: every size; the name and the answers: the least */
+    dgx_ui_textbox_t         name_box, line_box;
+    dgx_ui_picture_t         face_picture;
+    dgx_image_t              face_image;
+    int16_t                  face_id;        /* the portrait shown, -1 none */
+    int                      name_string;    /* the name shown, -1 none */
+    int32_t                  scroll;         /* the box of answers: its offset, pixels */
+    char                    *said;           /* a line of numbers as it is shown, as long as it is, NULL none */
+    uint32_t                 said_number;    /* its numbers: another (the same line said again) is laid anew */
+    /* the answers shown: a row each, as many as the choice has */
+    struct dgx_ge_talk_answer *rows;
+    int                      row_count;
+    /* the talk as shown: its dialog, state, step, how many answers, the one chosen, its changes and choices */
+    const dgx_ge_dialog_t   *dialog;
+    uint8_t                  state;
+    uint16_t                 at;
+    uint8_t                  shown_answers;
+    uint8_t                  pick;
+    uint8_t                  changes, choices;
+    bool                     editing;   /* a field edited */
+    dgx_ge_talk_t           *talk;      /* while the tree tells what a finger did: the talk, and its moments */
+    uint32_t                 now_ms, world_ms;
 } dgx_ge_talk_view_t;
 
-/* A view of the styles of a pack (its blob STYLES, NULL none) drawing into a frame, with the game's fonts. */
-void dgx_ge_talk_view_init(dgx_ge_talk_view_t *view, const uint8_t *styles, size_t styles_size, dgx_ge_frame_t *frame, dgx_font_t *const *fonts,
-                           int font_count);
+/* A view of the styles of a pack (its blob STYLES, NULL none) drawn over a frame, with the game's fonts. */
+void dgx_ge_talk_view_init(dgx_ge_talk_view_t *view, const uint8_t *styles, size_t styles_size, dgx_ge_frame_t *frame,
+                           const dgx_font_t *const *fonts, int font_count);
 void dgx_ge_talk_view_free(dgx_ge_talk_view_t *view);
 
-/* The pictures of controls: the pack and, by set of the pack, the maps of its colors into the frame (as a grid has them); none: controls are not drawn. */
+/* The pictures of controls, portraits and frames: the pack and, by set of the pack, the maps of its colors into the frame (as a grid has them); none: they are not drawn. */
 void dgx_ge_talk_view_pictures(dgx_ge_talk_view_t *view, const dgx_ge_pack_t *pack, const uint8_t *const *maps);
 
 /*
- * Shown in pixels of the display: the layer it is shown on is one in pixels (dgx_ge_scene_layer_pixels), and the
- * style is laid with the frame's scale as its unit (a point of the style so many pixels), the text drawn at the
- * display's own resolution: a soft pen as smooth as the display; a font of pixels as large as the style says in
- * points, times the unit, unless that font was made for the display's scale already (fonts_made, a flag a font of
- * the game's table: DGX made it at points x scale from the game's requests, dgx_ge_fonts) — then as it is. Pictures (a frame of nine pictures, a
- * portrait, controls) are not scaled: a frame of pictures is drawn as a border instead. Taken anew when the frame's
- * scale changes.
+ * Which fonts of the game's table were made for the display (a flag a font: DGX made it at points x scale from the
+ * game's requests, dgx_ge_fonts, and the frame's scale is that one): drawn as they are; the others a pixel of them a
+ * point, unit x unit pixels. NULL: none made, every font a pixel a point.
  */
-void dgx_ge_talk_view_pixels(dgx_ge_talk_view_t *view, bool pixels, const bool *fonts_made);
+void dgx_ge_talk_view_fonts(dgx_ge_talk_view_t *view, const bool *fonts_made);
 
 /*
  * The talk moved on to now as it is shown: its line or answers laid anew
- * when they change (strings in the language of the pack), a long important
- * line scrolled, the talk given its time. Two moments, as every call that
- * moves a talk on takes (dgx_ge_dialog.h): now_ms the talk's own time (real
- * time: its letters, scrolling, lines with a time go on by it), world_ms the
- * world's (what the talk does to the world lands there; a dialog that pauses
- * the game: where the world stands). A game that never stops its world gives
- * the same moment twice. False when the view could not lay it (no memory).
+ * when they change (strings in the language of the pack), the talk given its
+ * time, the tree's changes marked for the frame (dgx_ge_frame_ui_changes).
+ * Two moments, as every call that moves a talk on takes (dgx_ge_dialog.h):
+ * now_ms the talk's own time (real time: its letters, scrolling, lines with
+ * a time go on by it), world_ms the world's (what the talk does to the world
+ * lands there; a dialog that pauses the game: where the world stands). A
+ * game that never stops its world gives the same moment twice. False when
+ * the view could not lay it (no memory).
  */
 bool dgx_ge_talk_view_play(dgx_ge_talk_view_t *view, dgx_ge_talk_t *talk, const dgx_ge_strings_t *strings, uint32_t now_ms, uint32_t world_ms);
 
@@ -192,7 +211,7 @@ bool dgx_ge_talk_view_play(dgx_ge_talk_view_t *view, dgx_ge_talk_t *talk, const 
  */
 void dgx_ge_talk_view_event(dgx_ge_talk_view_t *view, dgx_ge_talk_t *talk, dgx_ge_ui_t event, uint32_t now_ms, uint32_t world_ms);
 
-/* The pointer as it is now (pixels of the display): a tap on the line goes on, on an answer picks and takes it, on a control works it; true when taken. */
+/* The pointer as it is now (pixels of the display): a tap on the line goes on, on an answer picks and takes it, on a control works it, a drag scrolls the answers; true when taken. */
 bool dgx_ge_talk_view_pointer(dgx_ge_talk_view_t *view, dgx_ge_talk_t *talk, const dgx_ge_pointer_t *pointer, uint32_t now_ms, uint32_t world_ms);
 
 /*
@@ -211,11 +230,11 @@ void dgx_ge_talk_view_type(dgx_ge_talk_view_t *view, dgx_ge_talk_t *talk, uint32
 bool dgx_ge_talk_view_editing(const dgx_ge_talk_view_t *view, const dgx_ge_talk_t *talk, dgx_ge_rect_t *field);
 
 /*
- * The talk into a layer of the scene: its frame, the name of the one speaking, the text, the bar under the answer
- * chosen, the pictures of controls at the right of their lines, the fields there (a frame, their text, the caret of the
- * one edited). Nothing when it is over.
+ * The talk over the scene: its tree given to the scene's frame while the talk is on (taken away when it is over), the
+ * band of a keyboard on the display left to it (the frame's cover). Called every frame of the game before the scene is
+ * drawn, as the actors are given.
  */
-void dgx_ge_talk_view_show(const dgx_ge_talk_view_t *view, const dgx_ge_talk_t *talk, dgx_ge_scene_t *scene, uint8_t layer);
+void dgx_ge_talk_view_show(dgx_ge_talk_view_t *view, const dgx_ge_talk_t *talk, dgx_ge_scene_t *scene);
 
 #ifdef __cplusplus
 }

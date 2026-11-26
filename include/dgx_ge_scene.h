@@ -97,10 +97,10 @@ static inline void dgx_ge_scene_layer(dgx_ge_scene_t *scene, int layer, int fact
 void dgx_ge_scene_reset(dgx_ge_scene_t *scene, uint8_t paper);
 
 /*
- * A layer in pixels of the display, not points of the scene: the interface (text, a dialog), drawn at the display's
- * own resolution whatever the frame's scale (dgx_ge_frame_scale), over everything of the frame. Its actors go to the
- * frame as overlays (dgx_ge_frame_overlay): x, y and clip in pixels of the display; no window, no factor, no open
- * space, no children. Pictures are not scaled: text is laid for the display (dgx_ge_talk_view_pixels).
+ * A layer in pixels of the display, not points of the scene: drawn at the display's own resolution whatever the
+ * frame's scale (dgx_ge_frame_scale), over everything of the frame but a tree of dgx-ui (a talk: dgx_ge_frame_ui).
+ * Its actors go to the frame as overlays (dgx_ge_frame_overlay): x, y and clip in pixels of the display; no window, no
+ * factor, no open space, no children; a picture at its item's scale.
  */
 static inline void dgx_ge_scene_layer_pixels(dgx_ge_scene_t *scene, int layer, bool pixels)
 {

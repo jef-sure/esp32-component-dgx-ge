@@ -1,7 +1,8 @@
 /*
  * The frame's marks against a full redraw: random series of changes of the set, actors, overlays and moves of the
  * window, drawn by the marks into one display and drawn whole every time into another; the two displays, and the two
- * frames, the same after every frame of the series. At every scale, blocks, smoothed and SFX.
+ * frames, the same after every frame of the series. At every scale, blocks, smoothed and SFX. A tree of dgx-ui over
+ * the frame too (dgx_ge_frame_ui): its changes told by its painter and composed into the bands they meet.
  */
 #include <stdio.h>
 #include <string.h>
@@ -9,7 +10,10 @@
 #include "check.h"
 #include "dgx_draw.h"
 #include "dgx_ge_scene.h"
-#include "drivers/vscreen.h"
+#include "dgx_ui_paint.h"
+#include "dgx_ui_text.h"
+#include "dgx_vscreen.h"
+#include "fonts/GLCD5x7.h"
 
 #define W      24
 #define H      16
@@ -21,7 +25,8 @@
 
 /* what a series may do: the kinds of change, alone and together, to tell which one leaves old pixels */
 /* EARLY: now and then the window moved before the changes of its frame, else after; UPSIDE: now and then turned over */
-enum { CHANGE = 1, SCROLL = 2, OVERLAY = 4, EARLY = 8, UPSIDE = 16 };
+/* TREE: a tree of dgx-ui over the frame, its text changed, moved, taken away and given again now and then */
+enum { CHANGE = 1, SCROLL = 2, OVERLAY = 4, EARLY = 8, UPSIDE = 16, TREE = 32 };
 
 static uint32_t dice;
 static int roll(int n)
@@ -53,10 +58,22 @@ static dgx_ge_item_t a_change(void)
     return item;
 }
 
+/* the tree: a frame of a border (its default look: fill 2, border 3) and a line of text in it */
+static const dgx_ui_font_variant_t glcd[]   = {{.font = &GLCD5x7}};
+static const dgx_ui_text_style_t   in_glcd  = {.fonts = glcd, .count = 1};
+static const char *const           words[] = {"A", "Hi", "On", "Go!", ""};
+
 typedef struct {
-    dgx_screen_t   *display;
-    dgx_ge_frame_t *frame;
-    dgx_ge_scene_t *scene;
+    dgx_screen_t     *display;
+    dgx_ge_frame_t   *frame;
+    dgx_ge_scene_t   *scene;
+    dgx_ui_t          ui;
+    dgx_ui_node_t     nodes[4];
+    dgx_ui_paint_t    paint;
+    dgx_ui_textbox_t  box;
+    char              text[8];
+    dgx_ui_widget_t   root, label;
+    bool              shown;
 } side_t;
 
 static bool side_make(side_t *s, int n, int how)
@@ -70,11 +87,21 @@ static bool side_make(side_t *s, int n, int how)
     dgx_ge_scene_layer_pixels(s->scene, 2, true);
     dgx_ge_scene_add(s->scene, &(dgx_ge_item_t){.image = &noise, .map = map3});
     for (int i = 0; i < CHANGES; ++i) dgx_ge_scene_add(s->scene, &(dgx_ge_item_t){.layer = 0});
-    return true;
+    /* the tree, a point of it n pixels as the frame's: given to the frame when a series shows it */
+    memset(&s->paint, 0, sizeof s->paint);
+    dgx_ui_init(&s->ui, s->nodes, 4, n);
+    dgx_ui_textbox_init(&s->box, s->text, sizeof s->text, 1, &in_glcd);
+    s->root  = (dgx_ui_widget_t){.kind = DGX_UI_FRAME, .pad = 1};
+    s->label = (dgx_ui_widget_t){.kind = DGX_UI_LABEL, .flags = DGX_UI_STRETCH, .text = &s->box};
+    s->shown = false;
+    return dgx_ui_add(&s->ui, -1, &s->root) == 0 && dgx_ui_add(&s->ui, 0, &s->label) == 1;
 }
 
 static void side_free(side_t *s)
 {
+    dgx_ge_frame_ui(s->frame, NULL, NULL);
+    dgx_ui_paint_free(&s->paint);
+    dgx_ui_free(&s->ui);
     dgx_ge_scene_destroy(&s->scene);
     dgx_ge_frame_destroy(&s->frame);
     dgx_screen_destroy(&s->display);
@@ -99,6 +126,8 @@ static int series(int n, int how, int kinds, uint32_t seed, uint32_t *sent, uint
     dice = seed;
     dgx_ge_item_t actors[4], overlays[2];
     int           actor_count = 0, overlay_count = 0;
+    bool          tree = false;
+    dgx_ui_rect_t root = {0};
     for (int step = 0; step < STEPS; ++step) {
         /* what this frame does, by dice, the same on both sides */
         int nx = wx, ny = wy;
@@ -120,7 +149,19 @@ static int series(int n, int how, int kinds, uint32_t seed, uint32_t *sent, uint
             overlay_count = roll(3);
             for (int i = 0; i < overlay_count; ++i) overlays[i] = fill(roll(n * W), roll(n * H), 1 + roll(3 * n), 1 + roll(3 * n), 2, 1 + roll(5));
         }
+        /* the tree: shown or not, now and then elsewhere (partly off the frame too), its text another */
+        const bool give = (kinds & TREE) && (step == 0 || roll(6) == 0), move = (kinds & TREE) && roll(5) == 0;
+        if (give) tree = roll(4) != 0;
+        if (give || move) root = dgx_ui_rect(roll(n * W) - 2, roll(n * H) - 2, n * 6 + roll(n * 14), n * 9 + roll(n * 6));
+        const char *word = (kinds & TREE) && roll(3) == 0 ? words[roll(5)] : NULL;
         for (side_t *s = &marks; s; s = s == &marks ? &whole : NULL) {
+            if (give && tree != s->shown) {
+                CHECK(dgx_ge_frame_ui(s->frame, tree ? &s->ui : NULL, tree ? &s->paint : NULL));
+                s->shown = tree;
+            }
+            if (give || move) dgx_ui_set_root(&s->ui, root.x, root.y, root.w, root.h);
+            if (word) dgx_ui_text_set(&s->ui, 1, word);
+            dgx_ge_frame_ui_changes(s->frame, (uint32_t)step * 40u);
             if (turn) dgx_ge_frame_upside_down(s->frame, !s->frame->upside);
             if (early) dgx_ge_scene_window(s->scene, nx, ny);
             for (int i = 0; i < change_count; ++i) dgx_ge_scene_change(s->scene, handles[i], &changed[i]);
@@ -184,6 +225,9 @@ int main(void)
         {SCROLL | OVERLAY, "scrolls under overlays"},
         {CHANGE | SCROLL | EARLY, "changes after the window moved"},
         {CHANGE | SCROLL | OVERLAY | EARLY | UPSIDE, "all of it, turned over now and then"},
+        {CHANGE | TREE, "changes under a tree of dgx-ui"},
+        {CHANGE | SCROLL | OVERLAY | TREE, "a tree of dgx-ui over scrolls and overlays"},
+        {CHANGE | SCROLL | OVERLAY | EARLY | UPSIDE | TREE, "all of it with a tree, turned over now and then"},
     };
     for (int p = 0; p < (int)(sizeof plans / sizeof plans[0]); ++p)
         for (int n = 1; n <= 4; ++n)

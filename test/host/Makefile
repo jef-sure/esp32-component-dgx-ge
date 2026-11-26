@@ -12,7 +12,7 @@ CFLAGS  += -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare
 PYTHON  ?= python3
 BUILD   := build
 
-TESTS := test_pack test_scene test_frame test_anim test_mask test_tiles test_world test_save test_widgets test_shots test_pockets test_cells test_graph test_timers test_show test_chase test_walk test_walk_bind test_dialog test_text test_label test_sound test_mixer test_music test_music_chip test_synth test_synth_chip test_synth_default test_talk_view test_crowd test_input test_layout test_hits test_now test_now_2 test_glue test_freertos test_freertos_mute test_game_vars test_orient
+TESTS := test_pack test_scene test_frame test_anim test_mask test_tiles test_world test_save test_shots test_pockets test_cells test_graph test_timers test_show test_chase test_walk test_walk_bind test_dialog test_text test_label test_sound test_mixer test_music test_music_chip test_synth test_synth_chip test_synth_default test_talk_view test_crowd test_input test_layout test_hits test_now test_now_2 test_glue test_freertos test_freertos_mute test_game_vars test_orient
 
 # what of DGX the engine stands on, as DGX gives it for a computer (DGX 0.8: host/dgx_host.mk, its sources by group, the
 # stubs of ESP-IDF); its fonts each test names
@@ -38,10 +38,28 @@ CHIP_CPPFLAGS = $(NONE_CPPFLAGS) -DDGX_GE_SYNTH_CHIP=1
 DI      ?= $(firstword $(wildcard $(ROOT)/../../managed_components/jef-sure__dgx-di) $(wildcard $(ROOT)/../jef-sure__dgx-di) $(wildcard $(ROOT)/../dgx-di) $(wildcard $(ROOT)/../esp32-component-dgx-di))
 DI_SRCS := $(if $(DI),$(DI)/src/dgx_di_touch.c)
 DI_FLAGS := $(if $(DI),-I$(DI)/include)
-ENGINE_SRCS := $(addprefix $(ROOT)/src/, dgx_ge_image.c dgx_ge_frame.c dgx_ge_scene.c)
+# dgx-ui, the talks' widgets, as DGX is found: the managed component of the project the engine sits in, else a
+# checkout next to the engine's (../esp32-component-dgx-ui); DGX_UI=<path> takes another copy. Built once into a
+# library of the tests' flags, which every test links after the engine's sources (the frame composes its trees)
+DGX_UI  ?= $(firstword $(wildcard $(ROOT)/../../managed_components/jef-sure__dgx-ui) $(ROOT)/../esp32-component-dgx-ui)
+include $(DGX_UI)/host/dgx_ui_host.mk
+CPPFLAGS += $(DGX_UI_HOST_CPPFLAGS)
+UI_OBJS := $(patsubst $(DGX_UI_ROOT)/src/%.c,$(BUILD)/dgx_ui/%.o,$(DGX_UI_HOST_SRCS))
+UI_LIB  := $(BUILD)/libdgx_ui.a
+ENGINE_SRCS := $(addprefix $(ROOT)/src/, dgx_ge_image.c dgx_ge_frame.c dgx_ge_scene.c) $(UI_LIB)
 HEADERS := $(wildcard $(ROOT)/include/*.h) $(wildcard $(ROOT)/src/*.h) check.h
 
 all: $(addprefix run-, $(TESTS)) run-rules run-sprites run-scenes run-explain run-dialog-rules run-text-layout run-pack-rules run-palettes run-music-rules run-now-rules run-game-vars run-orient-rules
+
+$(BUILD)/dgx_ui/%.o: $(DGX_UI_ROOT)/src/%.c | $(BUILD)
+	@mkdir -p $(dir $@)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
+
+$(UI_LIB): $(UI_OBJS)
+	$(AR) rcs $@ $^
+
+# every test links it after the engine's sources: made before any of them, whatever the rule of each names
+$(addprefix $(BUILD)/,$(TESTS)): $(UI_LIB)
 
 run-rules:
 	$(PYTHON) -I test_anim_rules.py
@@ -112,9 +130,6 @@ run-test_label: $(BUILD)/test_label
 run-test_input: $(BUILD)/test_input
 	./$(BUILD)/test_input
 
-run-test_widgets: $(BUILD)/test_widgets
-	./$(BUILD)/test_widgets
-
 run-test_sound: $(BUILD)/test_sound
 	./$(BUILD)/test_sound
 
@@ -183,7 +198,7 @@ $(BUILD)/test_scene: test_scene.c $(ENGINE_SRCS) $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) test_scene.c $(ENGINE_SRCS) $(DGX_SRCS) -lm -o $@
 
 $(BUILD)/test_frame: test_frame.c $(ENGINE_SRCS) $(HEADERS) | $(BUILD)
-	$(CC) $(CPPFLAGS) $(CFLAGS) test_frame.c $(ENGINE_SRCS) $(DGX_SRCS) -lm -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) test_frame.c $(ENGINE_SRCS) $(DGX_SRCS) $(DGX)/src/fonts/GLCD5x7.c -lm -o $@
 
 # the scripts: what draws from pockets and lays into the world goes with them
 ANIM_SRCS := $(ROOT)/src/dgx_ge_anim.c $(ROOT)/src/dgx_ge_mask.c $(ROOT)/src/dgx_ge_pockets.c $(ROOT)/src/dgx_ge_world.c $(ROOT)/src/dgx_ge_cells.c $(ROOT)/src/dgx_ge_links.c $(ROOT)/src/dgx_ge_graph.c $(ROOT)/src/dgx_ge_game.c $(ROOT)/src/dgx_ge_timers.c $(ROOT)/src/dgx_ge_save.c
@@ -346,17 +361,14 @@ $(BUILD)/test_input: test_input.c $(ROOT)/src/dgx_ge_input.c $(DI_SRCS) $(HEADER
 $(BUILD)/test_label: test_label.c $(ROOT)/src/dgx_ge_label.c $(ROOT)/src/dgx_ge_text.c $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) test_label.c $(ROOT)/src/dgx_ge_label.c $(ROOT)/src/dgx_ge_text.c $(ENGINE_SRCS) $(DGX_SRCS) $(DGX)/src/fonts/TerminusTTFMedium12.c -lm -o $@
 
-$(BUILD)/test_widgets: test_widgets.c $(ROOT)/src/dgx_ge_widgets.c $(ROOT)/src/dgx_ge_text.c $(ROOT)/src/dgx_ge_input.c $(HEADERS) | $(BUILD)
-	$(CC) $(CPPFLAGS) $(CFLAGS) test_widgets.c $(ROOT)/src/dgx_ge_widgets.c $(ROOT)/src/dgx_ge_text.c $(ROOT)/src/dgx_ge_input.c $(ENGINE_SRCS) $(DGX_SRCS) $(DGX)/src/fonts/TerminusTTFMedium12.c -lm -o $@
-
 $(BUILD)/test_text: test_text.c $(ROOT)/src/dgx_ge_text.c $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) test_text.c $(ROOT)/src/dgx_ge_text.c $(DGX_SRCS) $(DGX)/src/fonts/TerminusTTFMedium12.c $(DGX)/src/fonts/font0ss.c -lm -o $@
 
 $(BUILD)/text_lay: text_lay.c $(ROOT)/src/dgx_ge_text.c $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) text_lay.c $(ROOT)/src/dgx_ge_text.c $(DGX_SRCS) $(DGX)/src/fonts/TerminusTTFMedium12.c $(DGX)/src/fonts/DroidSansRegular9.c -lm -o $@
 
-$(BUILD)/test_talk_view: test_talk_view.c $(ROOT)/src/dgx_ge_widgets.c $(ROOT)/src/dgx_ge_input.c $(ROOT)/src/dgx_ge_talk_view.c $(ROOT)/src/dgx_ge_text.c $(ROOT)/src/dgx_ge_dialog.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
-	$(CC) $(CPPFLAGS) $(CFLAGS) test_talk_view.c $(ROOT)/src/dgx_ge_widgets.c $(ROOT)/src/dgx_ge_input.c $(ROOT)/src/dgx_ge_talk_view.c $(ROOT)/src/dgx_ge_text.c $(ROOT)/src/dgx_ge_dialog.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(ENGINE_SRCS) $(DGX_SRCS) $(DGX)/src/fonts/TerminusTTFMedium12.c $(DGX)/src/fonts/font0ss.c -lm -o $@
+$(BUILD)/test_talk_view: test_talk_view.c $(ROOT)/src/dgx_ge_input.c $(ROOT)/src/dgx_ge_talk_view.c $(ROOT)/src/dgx_ge_text.c $(ROOT)/src/dgx_ge_dialog.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) test_talk_view.c $(ROOT)/src/dgx_ge_input.c $(ROOT)/src/dgx_ge_talk_view.c $(ROOT)/src/dgx_ge_text.c $(ROOT)/src/dgx_ge_dialog.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(ENGINE_SRCS) $(DGX_SRCS) $(DGX)/src/fonts/TerminusTTFMedium12.c $(DGX)/src/fonts/font0ss.c -lm -o $@
 
 # none said: FM alone, as a build of a game that does not call dgx_ge_synths
 $(BUILD)/test_synth_default: test_synth_default.c $(ROOT)/include/dgx_ge_synth.h | $(BUILD)

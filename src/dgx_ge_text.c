@@ -4,7 +4,7 @@
 
 #include "dgx_ge_text.h"
 #include "dgx_hw_font.h"
-#include "drivers/vscreen.h"
+#include "dgx_vscreen.h"
 
 #define LINE_BYTES 160 /* a line of text drawn at once, bytes */
 static const char ELLIPSIS[] = "...";
@@ -87,13 +87,13 @@ static bool handwritten(const dgx_font_t *font)
 
 int dgx_ge_text_line(const dgx_font_t *font, int scale)
 {
-    return handwritten(font) ? scale : font->yAdvance * scale;
+    return handwritten(font) ? scale : font->y_advance * scale;
 }
 
 /* A handwritten font: points a cell of its grid when a line is so many points high; the pen, points thick. */
 static float cell_of(const dgx_font_t *font, int scale)
 {
-    return (float)scale / (float)font->yAdvance;
+    return (float)scale / (float)font->y_advance;
 }
 
 /* as thick as the line is high, a sixteenth of it (1 below 24, 2 at least from 24: a thin line stays readable), however large the display */
@@ -103,7 +103,7 @@ static int pen_of(int scale)
 }
 
 /* Where a handwritten line begins, so the leftmost of its pen is at 0: points; and how wide it is. */
-static int hw_left(const char *line, dgx_font_t *font, int scale, int *width)
+static int hw_left(const char *line, const dgx_font_t *font, int scale, int *width)
 {
     int l, t, r, b;
     const float cell = cell_of(font, scale);
@@ -117,7 +117,7 @@ static int hw_left(const char *line, dgx_font_t *font, int scale, int *width)
 }
 
 /* How wide so many bytes of a text are in a font at a scale. */
-static int width_of(const char *s, int n, dgx_font_t *font, int scale)
+static int width_of(const char *s, int n, const dgx_font_t *font, int scale)
 {
     char line[LINE_BYTES + 1];
     if (n > LINE_BYTES) n = LINE_BYTES;
@@ -129,24 +129,29 @@ static int width_of(const char *s, int n, dgx_font_t *font, int scale)
         hw_left(line, font, scale, &width);
         return width;
     }
-    int16_t corner, height;
-    return dgx_font_string_bounds(line, font, &corner, &height) * scale;
+    return dgx_font_bounds(&(dgx_font_context_t){.font = font, .scale = scale}, line, NULL, NULL);
 }
 
 /* A line of a handwritten font written at a line k of the box, from x on: all of it, or (appearing) as far as so many of its letters of so many. */
 static void hw_line(dgx_ge_textbox_t *box, const char *s, int k, int letters, int all, int from)
 {
-    dgx_font_t *font = box->style->font;
-    const float cell = cell_of(font, box->scale);
-    const int   x = from + hw_left(s, font, box->scale, NULL), y = k * box->scale + (int)lroundf((float)-font->yOffsetLowest * cell);
-    const int pen = pen_of(box->scale) | (box->bits == 8 ? DGX_PEN_SOFT : 0); /* soft where the box holds amounts of ink */
+    const dgx_font_t *font = box->style->font;
+    const float       cell = cell_of(font, box->scale);
+    const int x = from + hw_left(s, font, box->scale, NULL), y = k * box->scale + (int)lroundf((float)-font->y_offset_lowest * cell);
+    /* the pen soft where the box holds amounts of ink */
+    const dgx_hw_context_t pen = {.scr     = box->canvas,
+                                  .font    = font,
+                                  .scale_x = cell,
+                                  .width   = pen_of(box->scale) | (box->bits == 8 ? DGX_PEN_SOFT : 0),
+                                  .color   = ink_of(box),
+                                  .joined  = true};
     if (letters >= all) {
-        dgx_hw_draw_text(box->canvas, x, y, font, s, cell, pen, ink_of(box), true);
+        dgx_hw_draw(&pen, x, y, s);
         return;
     }
     /* the pen as far as the letters come: their share of the effort of the line */
     dgx_hw_writing_t writing;
-    dgx_hw_writing_begin(&writing, box->canvas, x, y, font, s, cell, pen, ink_of(box), true, NULL);
+    dgx_hw_writing_begin_with(&writing, &pen, x, y, s);
     dgx_hw_writing_draw_to(&writing, dgx_hw_text_effort(font, s, true, NULL) * (float)letters / (float)(all > 0 ? all : 1));
 }
 
@@ -159,7 +164,7 @@ static int next_char(const char *s, int i)
 }
 
 /* A text into lines as wide as the box at a scale: word by word, a word wider than a line by characters. How many lines; more than the box has: as many as it has. */
-static int lay(dgx_ge_textbox_t *box, const char *text, dgx_font_t *font, int scale)
+static int lay(dgx_ge_textbox_t *box, const char *text, const dgx_font_t *font, int scale)
 {
     int n = 0, i = 0;
     const int len = (int)strlen(text);
@@ -198,8 +203,8 @@ static int lay(dgx_ge_textbox_t *box, const char *text, dgx_font_t *font, int sc
 static void draw(dgx_ge_textbox_t *box)
 {
     if (!box->style || !box->canvas) return;
-    dgx_font_t *font  = box->style->font;
-    const int   line  = dgx_ge_text_line(font, box->scale), above = -font->yOffsetLowest * box->scale;
+    const dgx_font_t *font = box->style->font;
+    const int         line = dgx_ge_text_line(font, box->scale), above = -font->y_offset_lowest * box->scale;
     memset((uint8_t *)box->image.data, 0, (size_t)box->width * box->bits / 8 * box->height);
     int letters = box->letters; /* those before the top line count too: they appeared before it went up */
     for (int l = 0; l < box->top && l < box->lines && letters != 0xFFFF; ++l)
@@ -243,7 +248,7 @@ static void draw(dgx_ge_textbox_t *box)
             while (s[i] && letters > 0) i = next_char(s, i), --letters;
             if (letters <= 0) s[i] = 0;
         }
-        dgx_font_string_utf8_screen(box->canvas, (int16_t)from, (int16_t)(k * line + above), s, ink_of(box), DgxOutputNormal, box->scale, font, NULL, NULL);
+        dgx_font_draw(&(dgx_font_context_t){.scr = box->canvas, .font = font, .color = ink_of(box), .scale = box->scale}, from, k * line + above, s);
         if (box->letters != 0xFFFF && letters <= 0) break;
     }
 }

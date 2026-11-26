@@ -3,7 +3,7 @@
 
 #include "check.h"
 #include "dgx_ge_label.h"
-#include "drivers/vscreen.h"
+#include "dgx_vscreen.h"
 #include "fonts/TerminusTTFMedium12.h"
 
 static int points(const dgx_ge_textbox_t *b)
@@ -21,7 +21,7 @@ int main(void)
     dgx_ge_scene_t *scene   = dgx_ge_scene_create(frame, 2, 4, 4);
     dgx_ge_label_t  score;
     CHECK(display && frame && scene);
-    CHECK(dgx_ge_label_init(&score, frame, TerminusTTFMedium12(), 16, 8, 64, 13, DGX_GE_ALIGN_RIGHT, 1, 7));
+    CHECK(dgx_ge_label_init(&score, frame, &TerminusTTFMedium12, 16, 8, 64, 13, DGX_GE_ALIGN_RIGHT, 1, 7));
     dgx_ge_frame_present(frame);
     CHECK(frame->dirty_count == 0 && points(&score.box) == 0);
 

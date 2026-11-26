@@ -326,7 +326,7 @@ void dgx_ge_scene_draw(dgx_ge_scene_t *scene)
     const int n = start[scene->layer_count];
 
     /* every changed place from the paper up; DGX marks what it draws in the buffer, as one batch */
-    dgx_screen_progress_up(frame->buffer);
+    dgx_screen_batch_begin(frame->buffer);
     dgx_ge_canvas_t canvas = frame->canvas;
     for (int d = 0; d < frame->dirty_count; ++d) {
         const dgx_ge_rect_t place = frame->dirty[d];
@@ -343,7 +343,7 @@ void dgx_ge_scene_draw(dgx_ge_scene_t *scene)
                              dgx_ge_rect_intersect(clip, place));
         }
     }
-    dgx_screen_progress_down(frame->buffer);
+    dgx_screen_batch_end(frame->buffer);
 }
 
 /* a / b rounded down, b > 0 */

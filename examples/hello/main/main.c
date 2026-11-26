@@ -182,7 +182,7 @@ void app_main(void)
 
     /* the label, and the count it shows */
     hops_load();
-    dgx_ge_label_init(&label, frame, TerminusTTFMedium12(), 8, 6, 120, 14, DGX_GE_ALIGN_LEFT, LAYER_ACTORS, map_of[HELLO_SET_UI][1]);
+    dgx_ge_label_init(&label, frame, &TerminusTTFMedium12, 8, 6, 120, 14, DGX_GE_ALIGN_LEFT, LAYER_ACTORS, map_of[HELLO_SET_UI][1]);
     hops_show();
 
     /* the robot, standing in the middle */

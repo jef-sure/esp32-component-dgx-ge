@@ -13,7 +13,7 @@
 #include "dgx_ge_cells.h"
 #include "dgx_ge_layout.h"
 #include "dgx_ge_links.h"
-#include "drivers/vscreen.h"
+#include "dgx_vscreen.h"
 #include "layout_pack.h"
 
 static uint8_t *read_file(const char *path, size_t *size)

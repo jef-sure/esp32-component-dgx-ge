@@ -29,7 +29,10 @@ were built and run on the computer with nobody at it, and both were built for
 the CYD with ESP-IDF 6.0.1. The output quoted below comes from those runs,
 made on the engine's own board of the computer before the boards became
 jef-sure/boards', and from `examples/hello` on jef-sure/boards 0.0.5, the
-same again on 0.1.4 (long paths shortened to `…`).
+same again on 0.1.4 (long paths shortened to `…`). On
+jef-sure/boards 0.2.3 with DGX 0.12.8, dgx-ui 0.1.1 and DGX-DI 0.2.0
+(ESP-IDF 6.0.1) `examples/hello` was built for the four boards and the
+computer, and not run on the boards.
 
 ## Contents
 
@@ -57,7 +60,7 @@ same again on 0.1.4 (long paths shortened to `…`).
 | scenes | layers, pictures on them, actors, zones, entries, grids of tiles | a blob `SCENE_<NAME>` a scene | `dgx_ge_layout.h` |
 | the scene graph and maps | which scene leads where; a map's rules (a script); its links (a plate opens a gate) | blobs `<GRAPH>`, `<GRAPH>_<MAP>_RULES`, `<GRAPH>_<MAP>_LINKS` | `dgx_ge_graph.h`, `dgx_ge_links.h` |
 | dialogs and translations | `.dlg` texts; `.po` files of the language chosen | a blob a dialog, the strings in one blob `STRINGS` | `dgx_ge_dialog.h`, `dgx_ge_talk_view.h` |
-| styles, fonts | how a dialog looks; which fonts the game needs | a blob `STYLES`; the font requests in a file beside the pack | `dgx_ge_talk_view.h`; DGX's `dgx_font_<name>()` |
+| styles, fonts | how a dialog looks; which fonts the game needs | a blob `STYLES`; the font requests in a file beside the pack | `dgx_ge_talk_view.h`; DGX's `&dgx_font_<name>` |
 | the game's numbers | constants, variables, timers, sounds, shows, chases, crops, crowds, text fields | blobs `GAME`, `VARIABLES`, `TIMERS`, `SOUNDS`, `CHASE`, one a show, one a crowd; crops are pictures | `dgx_ge_game.h`, `dgx_ge_timers.h`, `dgx_ge_mixer.h`, `dgx_ge_show.h`, `dgx_ge_chase.h`, `dgx_ge_crowd.h` |
 | raw blobs | bytes only the game makes sense of | a blob | `dgx_ge_pack_blob` |
 
@@ -695,7 +698,7 @@ void app_main(void)
     board_display_t display;
     if (!board_display_init(&display)) return;
     if (!dgx_ge_pack_open(&pack, pack_start, (size_t)(pack_end - pack_start))) return;
-    /* … the frame (dgx_ge_frame_fit on board_dgx_screen(&display)), the scene of 3 layers, every set's colors into the
+    /* … the frame (dgx_ge_frame_fit on board_dgx_screen(&display)), the scene of 2 layers (the talk is no layer: a tree of dgx-ui over the frame), every set's colors into the
        frame (dgx_ge_frame_pack_colors: map_of[set]); the touch and the pad, the sound (overview-en.md, 2.17) */
 
     /* the scene as the document lays it: its layers and pictures, its actor started by its name */
@@ -713,12 +716,14 @@ void app_main(void)
     const int      edge    = numbers && dgx_ge_game_open(&game, numbers, size) ? dgx_ge_game_value(&game, MYGAME_GAME_WALK_EDGE, 10) : 10;
 
     /* the dialog: the game's fonts by the names the pack gives them, the styles, the strings, the talk */
-    static dgx_font_t *fonts[MYGAME_FONT_COUNT];
-#define FONT_OF(N, n) fonts[MYGAME_FONT_##N] = dgx_font_##n();
+    static const dgx_font_t *fonts[MYGAME_FONT_COUNT];
+    static bool              made[MYGAME_FONT_COUNT]; /* made for this board's scale: drawn as they are */
+#define FONT_OF(N, n) fonts[MYGAME_FONT_##N] = &dgx_font_##n, made[MYGAME_FONT_##N] = DGX_FONT_##N##_MADE && frame->scale == DGX_FONTS_SCALE;
     MYGAME_FONTS(FONT_OF)
 #undef FONT_OF
     const uint8_t *styles = dgx_ge_pack_blob(&pack, MYGAME_BLOB_STYLES, &size);
     dgx_ge_talk_view_init(&view, styles, size, frame, fonts, MYGAME_FONT_COUNT);
+    dgx_ge_talk_view_fonts(&view, made);
     /* … dgx_ge_strings_open (MYGAME_BLOB_STRINGS), dgx_ge_dialog_open (MYGAME_BLOB_HELLO) */
     dgx_ge_actor_t *const cast[1] = {[MYGAME_HELLO_ROLE_HERO] = &hero};
     /* the talk's moment and the world's: one and the same here, nothing stops the world */
@@ -737,7 +742,7 @@ void app_main(void)
         dgx_ge_scene_actors_begin(scene);
         static dgx_image_t hero_picture; /* the hero as an item of the frame: its picture, its place, the map of its set */
         dgx_ge_scene_show_actor(scene, &hero, LAYER_ACTORS, &pack, map_of, &hero_picture);
-        dgx_ge_talk_view_show(&view, &talk, scene, LAYER_TALK);
+        dgx_ge_talk_view_show(&view, &talk, scene); /* the talk's tree over the frame while it is on */
         dgx_ge_scene_render(scene);
         dgx_ge_pace(t0, 20000); /* a pass every 20 ms at most, a tick given up at least */
     }
@@ -779,7 +784,7 @@ touch screen, the drivers of its sound. A game adds both:
 
 ```sh
 idf.py add-dependency "jef-sure/dgx-ge"
-idf.py add-dependency "jef-sure/boards^0.1.4"
+idf.py add-dependency "jef-sure/boards^0.2.3"
 ```
 
 With no version the engine is the newest; `dependencies.lock.<board>` keeps
@@ -870,7 +875,7 @@ dgx_fonts_rules(../fonts.rules)
 ```yaml
 dependencies:
   jef-sure/dgx-ge: "*"
-  jef-sure/boards: "^0.1.4"
+  jef-sure/boards: "^0.2.3"
 ```
 
 Why each piece:
@@ -884,7 +889,7 @@ Why each piece:
 | `dgx_ge_params_of_pack` | `DGX_GE_ANIM_PARAMS` for the whole build, from the header (section 3) |
 | `dgx_ge_now_events` | `DGX_GE_ANIM_NOW_EVENTS` for the whole build: how many `now` events the game may send to an actor from that actor's own step, taken in turn (animation-en.md, section 4); 2 bytes a place in every actor; 1 to 255, 4 if not said. The number is written out so the reader sees where it is set |
 | `dgx_ge_synths` | `DGX_GE_SYNTH_<NAME>=1` for the whole build: the synthesizers of music the firmware carries (`chip`, `nes`, `fm`, those the songs play on; overview-en.md, 2.16); the others are not in the flash, a song of one of them plays nothing. FM alone if not said; written out so the reader sees where it is set |
-| `dgx_ge_fonts` and DGX's `dgx_fonts_*` | the game's font requests handed to DGX with the display (`BOARD_PIXELS`, `BOARD_MM`: jef-sure/boards gives them for the board chosen), the frame's scale and the rules of which faces may be taken; DGX makes them at build time, `dgx_font_<name>()` each. A game without fonts of its own leaves these out |
+| `dgx_ge_fonts` and DGX's `dgx_fonts_*` | the game's font requests handed to DGX with the display (`BOARD_PIXELS`, `BOARD_MM`: jef-sure/boards gives them for the board chosen), the frame's scale and the rules of which faces may be taken; DGX makes them at build time, a constant `dgx_font_<name>` each, given as `&dgx_font_<name>`. A game without fonts of its own leaves these out |
 
 Then, with ESP-IDF 6, which reads the presets:
 

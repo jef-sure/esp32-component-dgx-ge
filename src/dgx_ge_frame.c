@@ -4,7 +4,9 @@
 #include "dgx_draw.h"
 #include "dgx_ge_frame.h"
 #include "dgx_lut.h"
-#include "drivers/vscreen.h"
+#include "dgx_ui.h"
+#include "dgx_ui_paint.h"
+#include "dgx_vscreen.h"
 
 /* the overlay layer of DGX 0.6.6 (dgx_overlay.h); before it, nothing to ask */
 #if defined(__has_include)
@@ -43,6 +45,8 @@ void dgx_ge_frame_destroy(dgx_ge_frame_t **frame)
     free((*frame)->overlays);
     free((*frame)->shown_overlays);
     free((*frame)->shown_boxes);
+    if ((*frame)->ui_band) dgx_screen_destroy(&(*frame)->ui_band);
+    free((*frame)->ui_colors);
     free(*frame);
     *frame = NULL;
 }
@@ -201,6 +205,11 @@ bool dgx_ge_frame_scroll(dgx_ge_frame_t *f, int dx, int dy)
         dgx_ge_frame_invalidate_pixels(f, box);
         dgx_ge_frame_invalidate_pixels(f, dgx_ge_rect(box.x + dx * n, box.y + dy * n, box.w, box.h));
     }
+    /* the tree the same */
+    if (f->ui) {
+        dgx_ge_frame_invalidate_pixels(f, f->ui_box);
+        dgx_ge_frame_invalidate_pixels(f, dgx_ge_rect(f->ui_box.x + dx * n, f->ui_box.y + dy * n, f->ui_box.w, f->ui_box.h));
+    }
     return true;
 }
 
@@ -271,6 +280,47 @@ static bool overlaid(const dgx_ge_frame_t *f, dgx_ge_rect_t part)
     return false;
 }
 
+/* Where the root of the tree over the frame lies on the display, as it was last laid; nothing without a tree. */
+static dgx_ge_rect_t ui_box(const dgx_ge_frame_t *f)
+{
+    const dgx_ui_node_t *root = f->ui ? dgx_ui_node(f->ui, 0) : NULL;
+    return root && root->widget ? dgx_ge_rect(root->x, root->y, root->w, root->h) : dgx_ge_rect(0, 0, 0, 0);
+}
+
+/* Whether the tree over the frame lies on a part of the display (where it lies now, or where it was last told). */
+static bool ui_over(const dgx_ge_frame_t *f, dgx_ge_rect_t part)
+{
+    return f->ui && f->ui_band && (dgx_ge_rect_overlap(ui_box(f), part) || dgx_ge_rect_overlap(f->ui_box, part));
+}
+
+/*
+ * The bands a tree is composed in: the 8-bit band of the scale (at a scale of 1 one of DGX_GE_FRAME_UI_ROWS rows, so
+ * that the tree is walked once for so many rows), and a 16-bit one as large for the tree to be drawn on, in the
+ * display's order of colors. False when there is no memory for them.
+ */
+static bool ui_bands(dgx_ge_frame_t *f)
+{
+    const int n = f->scale, w = dgx_ge_frame_width(f) * n, h = dgx_ge_frame_height(f);
+    const int rows = DGX_GE_FRAME_UI_ROWS < h ? DGX_GE_FRAME_UI_ROWS : h;
+    if (n == 1 && (!f->scaled || f->scaled->height < rows)) {
+        dgx_screen_t *band = dgx_vscreen_init(w, rows, 8, DgxScreenRGB);
+        if (!band) return false;
+        if (f->scaled) dgx_screen_destroy(&f->scaled);
+        f->scaled = band;
+    }
+    if (!f->scaled) return false;
+    if (f->ui_band && f->ui_band->width == f->scaled->width && f->ui_band->height == f->scaled->height) return true;
+    if (f->ui_band) dgx_screen_destroy(&f->ui_band);
+    f->ui_band = dgx_vscreen_init(f->scaled->width, f->scaled->height, 16, f->display->rgb_order);
+    return f->ui_band != NULL;
+}
+
+/* What lies under the tree: the frame, in the band already when the tree is composed over it. */
+static void ui_under(dgx_ui_paint_t *paint, int x, int y, int w, int h, void *ctx)
+{
+    (void)paint, (void)x, (void)y, (void)w, (void)h, (void)ctx;
+}
+
 /*
  * A part of the frame to the display at a pixel of it, through the palette; at a scale, every point a square of
  * pixels or smoothed (scaling). Blocks with nothing over them: the display scales the points itself (DGX: through the
@@ -278,27 +328,34 @@ static bool overlaid(const dgx_ge_frame_t *f, dgx_ge_rect_t part)
  * the display (a part as the whole: its neighbours from the whole frame), the overlays are drawn into the band where
  * they lie, the band is sent at once. Without a scale and overlays, straight from the frame.
  */
-/* Pixels of an 8-bit screen to the display, one to one, at dx, dy: all but those of the display covered (dgx_ge_frame_cover). */
+/* A region of a band to the display: an 8-bit one through the palette, the 16-bit one of a tree as it is. */
+static void region(dgx_ge_frame_t *f, dgx_screen_t *from, int sx, int sy, int w, int h, int dx, int dy)
+{
+    if (from->color_bits == 16) dgx_vscreen_region_to_screen(f->display, dx, dy, from, sx, sy, w, h, 0);
+    else dgx_vscreen8_region_to_screen16(f->display, dx, dy, from, sx, sy, w, h, f->lut, DGX_VSCREEN_EXACT);
+}
+
+/* Pixels of a band to the display, one to one, at dx, dy: all but those of the display covered (dgx_ge_frame_cover). */
 static void put(dgx_ge_frame_t *f, dgx_screen_t *from, int sx, int sy, int w, int h, int dx, int dy)
 {
     const dgx_ge_rect_t c = dgx_ge_rect_intersect(f->cover, dgx_ge_rect(dx, dy, w, h));
     if (dgx_ge_rect_empty(c)) {
-        dgx_vscreen8_region_to_screen16(f->display, dx, dy, from, sx, sy, w, h, f->lut, DGX_LUT_EXACT);
+        region(f, from, sx, sy, w, h, dx, dy);
         return;
     }
     /* above it, below it, then beside it on its rows */
-    if (c.y > dy) dgx_vscreen8_region_to_screen16(f->display, dx, dy, from, sx, sy, w, c.y - dy, f->lut, DGX_LUT_EXACT);
-    if (c.y + c.h < dy + h)
-        dgx_vscreen8_region_to_screen16(f->display, dx, c.y + c.h, from, sx, sy + c.y + c.h - dy, w, dy + h - c.y - c.h, f->lut, DGX_LUT_EXACT);
-    if (c.x > dx) dgx_vscreen8_region_to_screen16(f->display, dx, c.y, from, sx, sy + c.y - dy, c.x - dx, c.h, f->lut, DGX_LUT_EXACT);
-    if (c.x + c.w < dx + w)
-        dgx_vscreen8_region_to_screen16(f->display, c.x + c.w, c.y, from, sx + c.x + c.w - dx, sy + c.y - dy, dx + w - c.x - c.w, c.h, f->lut, DGX_LUT_EXACT);
+    if (c.y > dy) region(f, from, sx, sy, w, c.y - dy, dx, dy);
+    if (c.y + c.h < dy + h) region(f, from, sx, sy + c.y + c.h - dy, w, dy + h - c.y - c.h, dx, c.y + c.h);
+    if (c.x > dx) region(f, from, sx, sy + c.y - dy, c.x - dx, c.h, dx, c.y);
+    if (c.x + c.w < dx + w) region(f, from, sx + c.x + c.w - dx, sy + c.y - dy, dx + w - c.x - c.w, c.h, c.x + c.w, c.y);
 }
 
 static void send(dgx_ge_frame_t *f, int sx, int sy, int w, int h, int dx, int dy)
 {
-    const int n = f->scale;
-    if ((n == 1 && !f->overlay_count) || !f->scaled) {
+    const int           n    = f->scale;
+    const dgx_ge_rect_t part = dgx_ge_rect(dx, dy, w * n, h * n);
+    const bool          tree = ui_over(f, part);
+    if (((n == 1 && !f->overlay_count) || !f->scaled) && !tree) {
         put(f, f->buffer, sx, sy, w, h, dx, dy);
         return;
     }
@@ -306,9 +363,8 @@ static void send(dgx_ge_frame_t *f, int sx, int sy, int w, int h, int dx, int dy
      * nothing over the part and nothing of it covered: DGX scales the points itself, as blocks or smoothed on the whole
      * frame's indices (a part that touches what is covered goes by bands, sent pixel by pixel round it)
      */
-    const dgx_ge_rect_t part = dgx_ge_rect(dx, dy, w * n, h * n);
-    if (n > 1 && !overlaid(f, part) && dgx_ge_rect_empty(dgx_ge_rect_intersect(f->cover, part))) {
-        dgx_vscreen8_region_to_screen16(f->display, dx, dy, f->buffer, sx, sy, w, h, f->lut, DGX_LUT_EXACT | scaling(f));
+    if (n > 1 && !tree && !overlaid(f, part) && dgx_ge_rect_empty(dgx_ge_rect_intersect(f->cover, part))) {
+        dgx_vscreen8_region_to_screen16(f->display, dx, dy, f->buffer, sx, sy, w, h, f->lut, DGX_VSCREEN_EXACT | scaling(f));
         return;
     }
     const int band = f->scaled->height / n; /* rows of the frame a band */
@@ -316,7 +372,14 @@ static void send(dgx_ge_frame_t *f, int sx, int sy, int w, int h, int dx, int dy
         const int k = h - y0 < band ? h - y0 : band;
         dgx_vscreen_region_to_screen(f->scaled, 0, 0, f->buffer, sx, sy + y0, w, k, scaling(f));
         if (f->overlay_count) overlay_strip(f, dx, dy + y0 * n, w * n, k * n);
-        put(f, f->scaled, 0, 0, w * n, k * n, dx, dy + y0 * n);
+        if (tree && ui_over(f, dgx_ge_rect(dx, dy + y0 * n, w * n, k * n))) {
+            /* the tree over it: the band in 16 bits through the palette, the tree composed on it where it lies */
+            dgx_vscreen8_region_to_screen16(f->ui_band, 0, 0, f->scaled, 0, 0, w * n, k * n, f->lut, DGX_VSCREEN_EXACT);
+            dgx_ui_paint_area_to(f->ui, f->ui_paint, f->ui_band, NULL, dx, dy + y0 * n, w * n, k * n);
+            put(f, f->ui_band, 0, 0, w * n, k * n, dx, dy + y0 * n);
+        } else {
+            put(f, f->scaled, 0, 0, w * n, k * n, dx, dy + y0 * n);
+        }
     }
 }
 
@@ -341,6 +404,7 @@ static void to_lut(dgx_ge_frame_t *frame, int first, int count)
     if (count <= 0) return;
     if (frame->tint) dgx_lut_mix_color(frame->lut, first, count, (const uint8_t (*)[3])frame->rgb[first], frame->tint_rgb, frame->tint);
     else dgx_lut_from_rgb(frame->lut, first, count, (const uint8_t (*)[3])frame->rgb[first]);
+    for (int i = first; frame->ui_colors && i < first + count && i < 256; ++i) frame->ui_colors[i] = frame->lut[i];
 }
 
 void dgx_ge_frame_set_palette(dgx_ge_frame_t *frame, int first, int count, const uint8_t (*rgb)[3])
@@ -476,7 +540,8 @@ void dgx_ge_frame_present(dgx_ge_frame_t *frame)
     if (dgx_overlay_take_dirty(frame->display, &ox, &oy, &ow, &oh)) dgx_ge_frame_invalidate_pixels(frame, dgx_ge_rect(ox, oy, ow, oh));
 #endif
     if (!frame->dirty_count) return;
-    dgx_screen_progress_up(frame->display);
+    if (frame->ui && !ui_bands(frame)) dgx_ge_frame_ui(frame, NULL, NULL); /* no memory for its bands at this scale: no tree */
+    dgx_screen_batch_begin(frame->display);
     const int h = dgx_ge_frame_height(frame);
     int       waiting = 0; /* wiping: the parts right of the wipe, kept at the front of the list */
     for (int i = 0; i < frame->dirty_count; ++i) {
@@ -501,5 +566,48 @@ void dgx_ge_frame_present(dgx_ge_frame_t *frame)
         frame->pixels_sent += (uint32_t)r.w * r.h * n * n;
     }
     frame->dirty_count = waiting;
-    dgx_screen_progress_down(frame->display);
+    dgx_screen_batch_end(frame->display);
+}
+
+bool dgx_ge_frame_ui(dgx_ge_frame_t *f, dgx_ui_t *ui, dgx_ui_paint_t *paint)
+{
+    if (ui == f->ui && paint == f->ui_paint) return true;
+    /* the place the tree before lay on: the frame's again */
+    if (f->ui) dgx_ge_frame_invalidate_pixels(f, f->ui_box), dgx_ge_frame_invalidate_pixels(f, ui_box(f));
+    f->ui = NULL, f->ui_paint = NULL, f->ui_box = dgx_ge_rect(0, 0, 0, 0);
+    if (!ui || !paint) {
+        if (f->ui_band) dgx_screen_destroy(&f->ui_band);
+        free(f->ui_colors), f->ui_colors = NULL;
+        return true;
+    }
+    if (!f->ui_colors && !(f->ui_colors = malloc(256 * sizeof *f->ui_colors))) return false;
+    for (int i = 0; i < 256; ++i) f->ui_colors[i] = f->lut[i];
+    f->ui = ui, f->ui_paint = paint;
+    if (!ui_bands(f)) {
+        f->ui = NULL, f->ui_paint = NULL;
+        return false;
+    }
+    paint->scr = f->display, paint->colors = f->ui_colors, paint->color_count = 256;
+    dgx_ui_background_set(paint, ui_under, NULL);
+    return true;
+}
+
+/* A rectangle of the display the tree told changed: the frame under it sent again, the tree composed over it. */
+static void ui_told(void *ctx, dgx_ui_rect_t r)
+{
+    dgx_ge_frame_invalidate_pixels(ctx, dgx_ge_rect(r.x, r.y, r.w, r.h));
+}
+
+bool dgx_ge_frame_ui_changes(dgx_ge_frame_t *f, uint32_t now_ms)
+{
+    if (!f->ui) return false;
+    const bool          more = dgx_ui_paint_changes(f->ui, f->ui_paint, now_ms, ui_told, f);
+    const dgx_ge_rect_t box  = ui_box(f);
+    if (!dgx_ge_rect_equal(box, f->ui_box)) {
+        /* the root laid elsewhere, or first laid: where it lay and where it lies sent again */
+        dgx_ge_frame_invalidate_pixels(f, f->ui_box);
+        dgx_ge_frame_invalidate_pixels(f, box);
+        f->ui_box = box;
+    }
+    return more;
 }

@@ -8,7 +8,7 @@
 
 #include "dgx_ge_image.h"
 #include "dgx_ge_pack.h"
-#include "drivers/vscreen.h"
+#include "dgx_vscreen.h"
 
 #define SW 640
 #define SH 480

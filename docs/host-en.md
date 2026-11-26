@@ -94,8 +94,8 @@ chip would take to draw them (section 8).
 ## 2. What to install
 
 On Debian or Ubuntu, beside ESP-IDF 5.5 or later (its `linux` target comes
-with it; jef-sure/boards needs 5.5), with jef-sure/boards 0.1.4 or later
-(`^0.1.4`), which takes DGX 0.11.0 and DGX-DI 0.1.6:
+with it; jef-sure/boards needs 5.5), with jef-sure/boards 0.2.3 or later
+(`^0.2.3`), which with the engine takes DGX 0.12.8 and DGX-DI 0.2.0:
 
 ```sh
 sudo apt install build-essential libsdl2-dev pkg-config python3-pil
@@ -216,7 +216,7 @@ endif()
 
 A project made on jef-sure/boards 0.0.x named the computer `host`, and its
 `CMakeLists.txt` takes it by `if(BOARD STREQUAL "host")`. With
-jef-sure/boards `^0.1.4` in `main/idf_component.yml`, change that line to
+jef-sure/boards `^0.2.3` in `main/idf_component.yml`, change that line to
 the one above, then `board_select.py --again .` renames the computer's files
 to `host_<board>` (`build/host` can go, and with it its `flash.bin`).
 `board_select.py` refuses the computer until the line is changed.

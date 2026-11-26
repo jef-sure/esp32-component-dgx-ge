@@ -34,8 +34,10 @@ Its interfaces will still change.
   exact moment they happen.
 - **A world that lives on without a viewer**: things lying about, pockets,
   shots, timers, chases, crowds, cells with lives of their own.
-- **Dialogs, labels, widgets and text** laid out in fonts of DGX, a dialog
-  able to pause the game; cut-scenes; saved games.
+- **Dialogs, labels and text** laid out in fonts of DGX, the dialogs drawn by
+  [dgx-ui](https://github.com/jef-sure/esp32-component-dgx-ui) over the game
+  going on under them, a dialog able to pause the game; cut-scenes; saved
+  games.
 - **Fonts as requests**: the game names a font by its size in points of the
   frame, the packer writes DGX's font requests beside the pack together with
   the letters the pack prints, and DGX makes each font for the board.
@@ -118,11 +120,11 @@ same), so a game of yours can be measured the same way.
 You need ESP-IDF 5.5 or newer (jef-sure/boards does); I build the engine,
 the boards and the game it was checked on with 6.0. The engine is in the
 ESP Component Registry; add it and the boards to the project's `main`, and
-DGX comes along by itself, DGX-DI with a board that has touch:
+DGX and dgx-ui come along by themselves, DGX-DI with a board that has touch:
 
 ```sh
 idf.py add-dependency "jef-sure/dgx-ge"
-idf.py add-dependency "jef-sure/boards^0.1.4"
+idf.py add-dependency "jef-sure/boards^0.2.3"
 ```
 
 With no version it takes the newest, and `dependencies.lock` beside the

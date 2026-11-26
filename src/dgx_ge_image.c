@@ -1,7 +1,7 @@
 #include <string.h>
 
 #include "dgx_ge_image.h"
-#include "drivers/vscreen.h"
+#include "dgx_vscreen.h"
 
 void dgx_ge_canvas_fill(const dgx_ge_canvas_t *canvas, dgx_ge_rect_t r, uint8_t color)
 {

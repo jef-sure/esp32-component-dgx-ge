@@ -1,5 +1,69 @@
 # Changes
 
+## 0.7.0 - 2026-11-26
+
+The components of today: DGX 0.12.8, dgx-ui 0.1.1, DGX-DI 0.2.0,
+jef-sure/boards 0.2.3. DGX 0.12, whose fonts are constants and whose names
+that DGX 1.0 takes away warn; the talks drawn by dgx-ui. A minor version, as
+the minor version of DGX went up: a game on DGX 0.11 stays on 0.6.0.
+
+- **Changed (breaking): DGX `^0.12.8`** (was `^0.11.0`). DGX 0.12.1 builds
+  no font file of C made before it: one the game keeps itself is rewritten
+  in place by `python3 <dgx>/font2c/dgx_fonts.py upgrade <file>.c`.
+- **Changed (breaking): the talks drawn by
+  [dgx-ui](https://github.com/jef-sure/esp32-component-dgx-ui)**, a new
+  dependency, `jef-sure/dgx-ui ^0.1.1`. The talk view is a tree of its
+  widgets over the frame, in pixels of the display, a point of the style the
+  frame's scale of pixels; every talk, one that pauses the game or not, the
+  game's picture going on under it.
+  - An answer is a row of its own: its text wrapped into as many lines as it
+    takes, its control or field at its right. The answers scroll in a box:
+    by the keys, the chosen one brought into view; by a finger dragging them
+    or the knob of the bar, the chosen one going along so that it is seen.
+  - Fonts are not made larger. A font made for the board is drawn as it is;
+    one taken as it is, a pixel font for a frame of points, a pixel of it a
+    point of the frame. `dgx_ge_talk_view_fonts(view, made)` says which were
+    made for the display; it takes the place of `dgx_ge_talk_view_pixels()`,
+    gone with the talk laid in points of the frame.
+  - `dgx_ge_talk_view_show(view, talk, scene)` gives the talk's tree to the
+    frame while it is on: no layer of the scene any more.
+  - A soft pen writes handwriting into a canvas of the widget, mixed with
+    the colors under it, not through 15 shades of the palette.
+- **Changed (breaking): the engine's widgets gone** (`dgx_ge_widgets.h`). A
+  game's own menus are made of dgx-ui's, a tree given to the frame.
+- **New: a tree of dgx-ui over the frame**, `dgx_ge_frame_ui()` and
+  `dgx_ge_frame_ui_changes()`: a band of the display it lies on is made in 16
+  bits, the frame through its palette, then the tree composed over it, and
+  sent once; what changed in the tree is told by dgx-ui and sent. Its colors
+  are the frame's palette. RAM while a tree is given: a band of 16 bits as
+  large as the scale's (`DGX_GE_FRAME_UI_ROWS` rows at a scale of 1).
+- **Changed (breaking): a font is `const dgx_font_t *`** wherever the
+  engine takes one: `dgx_ge_text_style_t.font`, `dgx_ge_label_init()`,
+  `dgx_ge_keyboard_open()`, and the table of `dgx_ge_talk_view_init()`,
+  which is `const dgx_font_t *const *`. A game gives DGX's fonts as
+  `&TerminusTTFMedium12`, `&dgx_font_<name>`, and keeps its table as
+  `const dgx_font_t *fonts[]`; a table of `dgx_font_t *` is an error under
+  ESP-IDF. `TerminusTTFMedium12()` and `dgx_font_<name>()` still build,
+  with a warning of DGX, until DGX 1.0.
+- **The names DGX 1.0 keeps** in the engine and its tests: `y_advance` and
+  `y_offset_lowest` of a font, text drawn and measured by `dgx_font_draw()`
+  and `dgx_font_bounds()`, handwriting by `dgx_hw_draw()` and
+  `dgx_hw_writing_begin_with()`, `DGX_VSCREEN_EXACT`,
+  `dgx_screen_batch_begin()` and `_end()`, `dgx_vscreen.h`. The engine
+  builds with no warning of a deprecated name. The host tests pass on DGX
+  0.12.0 and 0.12.1 as before, text pixel for pixel.
+- **`examples/hello` on jef-sure/boards `^0.2.3`** (was `^0.1.4`), which
+  takes DGX 0.12 and DGX-DI 0.2; its label in `&TerminusTTFMedium12`.
+- **Tests:** the frame's marks against a full redraw with a tree of dgx-ui
+  over it, moved, taken away and given again; the talk view's tests on its
+  tree and on the pixels of the display. The host tests pass on DGX 0.12.8
+  and dgx-ui 0.1.1; `examples/hello` builds for the four boards and the
+  computer on jef-sure/boards 0.2.3 with ESP-IDF 6.0.1, with no warning.
+- **Docs:** the game's table of fonts `const`, filled with
+  `&dgx_font_<name>`; a font file of C the game keeps itself, made before
+  DGX 0.12.1, rewritten by `dgx_fonts.py upgrade`; the talks by dgx-ui, a
+  game's menus of its widgets.
+
 ## 0.6.0 - 2026-11-14
 
 The components of today: DGX 0.11.0, DGX-DI 0.1.6, jef-sure/boards 0.1.4.

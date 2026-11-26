@@ -5,7 +5,7 @@ extern "C" {
 
 /*
  * The display input DGX-DI (https://github.com/jef-sure/esp32-component-dgx-di) as the pointer of a game: a game that
- * has it includes this header and gives its touch to the input once a step, so the engine's dialogs, widgets and the
+ * has it includes this header and gives its touch to the input once a step, so the engine's dialogs and the
  * swipes from an edge take it as they take any pointer. The engine itself does not depend on DGX-DI: src/dgx_ge_di.c is
  * compiled by the game that names it (dgx_ge_di.cmake), and this header needs DGX-DI only for its tail, which is there
  * when DGX-DI is (a board with touch: jef-sure/boards brings it).
@@ -55,7 +55,7 @@ uint32_t dgx_ge_pad_buttons(void);
  * erase, U+000A done, U+001B cancel): how many. Never with the pad: hide it first. shown: whether it is open; type: a
  * code point typed otherwise (the keys of a computer) taken as if typed on it, while it is open.
  */
-bool dgx_ge_keyboard_open(dgx_screen_t *display, const uint8_t *layout, size_t size, dgx_font_t *font, dgx_ge_rect_t field, dgx_ge_rect_t *band);
+bool dgx_ge_keyboard_open(dgx_screen_t *display, const uint8_t *layout, size_t size, const dgx_font_t *font, dgx_ge_rect_t field, dgx_ge_rect_t *band);
 void dgx_ge_keyboard_close(void);
 int  dgx_ge_keyboard_typed(uint32_t *typed, int max);
 bool dgx_ge_keyboard_shown(void);

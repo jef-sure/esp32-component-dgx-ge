@@ -72,7 +72,26 @@ typedef struct {
     uint8_t        overlay_count, shown_overlay_count, overlay_capacity;
     uint8_t        smooth; /* at a scale of 2, 3 or 4: how the points are scaled, DGX_GE_SMOOTH_* (dgx_ge_frame_smooth) */
     dgx_ge_rect_t  cover;  /* pixels of the display something else draws on (dgx_ge_frame_cover): not sent; w 0 none */
+    /*
+     * A tree of dgx-ui over it all (dgx_ge_frame_ui): the tree and its paint, the palette packed for it (256 colors,
+     * the paint's table), the band of 16 bits a part of the display it lies on is composed in, and where its root
+     * lay when it was last told; NULL none.
+     */
+    struct dgx_ui_t       *ui;
+    struct dgx_ui_paint_t *ui_paint;
+    uint32_t              *ui_colors;
+    dgx_screen_t          *ui_band;
+    dgx_ge_rect_t          ui_box;
 } dgx_ge_frame_t;
+
+/*
+ * Rows of the frame a band holds at a scale of 1 when a tree of dgx-ui lies over it (dgx_ge_frame_ui): the tree is
+ * composed into a band at a time, so a band of more rows walks the tree fewer times. Two bands' worth of RAM: 8 bits
+ * and 16 a point of the display.
+ */
+#ifndef DGX_GE_FRAME_UI_ROWS
+#define DGX_GE_FRAME_UI_ROWS 16
+#endif
 
 #ifndef DGX_GE_FRAME_OVERLAYS
 #define DGX_GE_FRAME_OVERLAYS 24
@@ -118,6 +137,27 @@ bool dgx_ge_frame_scroll(dgx_ge_frame_t *frame, int dx, int dy);
  * covered is marked, drawn anew as the frame has it. One at a time: another replaces it.
  */
 void dgx_ge_frame_cover(dgx_ge_frame_t *frame, dgx_ge_rect_t display);
+
+/*
+ * A tree of dgx-ui over the frame (a talk: dgx_ge_talk_view.h), in pixels of the display, over the overlays too: a
+ * part of the display its root lies on is made in 16 bits, the frame through its palette and the overlays as always,
+ * then the tree composed over them (dgx_ui_paint_area_to()), and sent once; the rest goes as it went. Its paint draws
+ * on the display (scr), in the frame's palette (colors: frame->ui_colors, 256, packed for the display: the maps of
+ * the pack's pictures are its indices), over what lies under it (a background that leaves the frame where it is).
+ * The paint is the game's, the rest of it set here. Takes RAM for the band while a tree is given: a band of the
+ * scale's rows (DGX_GE_FRAME_UI_ROWS at 1) in 16 bits. NULL: none; the place it lay on is sent again. False when
+ * there is no memory (no tree then).
+ */
+struct dgx_ui_t;
+struct dgx_ui_paint_t;
+bool dgx_ge_frame_ui(dgx_ge_frame_t *frame, struct dgx_ui_t *ui, struct dgx_ui_paint_t *paint);
+
+/*
+ * What changed in the tree marked for the frame to send (dgx_ui_paint_changes()): once a frame of the game, before
+ * dgx_ge_frame_present, at the moment the tree's looks count by. True when a look asks for time (letters coming, a
+ * text scrolling): the next frame calls it again.
+ */
+bool dgx_ge_frame_ui_changes(dgx_ge_frame_t *frame, uint32_t now_ms);
 
 /* Mark the frame under a rectangle of the display (pixels), whatever the scale and the way up: sent again, nothing of it changed. */
 void dgx_ge_frame_invalidate_pixels(dgx_ge_frame_t *frame, dgx_ge_rect_t display);

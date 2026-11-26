@@ -8,7 +8,7 @@ static void mark(dgx_ge_label_t *l)
     dgx_ge_frame_invalidate(l->frame, dgx_ge_rect(l->x, l->y, l->box.width, l->box.height));
 }
 
-bool dgx_ge_label_init(dgx_ge_label_t *l, dgx_ge_frame_t *frame, dgx_font_t *font, int x, int y, int width, int height, uint8_t align,
+bool dgx_ge_label_init(dgx_ge_label_t *l, dgx_ge_frame_t *frame, const dgx_font_t *font, int x, int y, int width, int height, uint8_t align,
                        uint8_t layer, uint8_t color)
 {
     memset(l, 0, sizeof(*l));

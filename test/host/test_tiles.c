@@ -5,7 +5,7 @@
 
 #include "check.h"
 #include "dgx_ge_tiles.h"
-#include "drivers/vscreen.h"
+#include "dgx_vscreen.h"
 #include "test_pack.h"
 
 static int at(const dgx_ge_frame_t *f, int x, int y)

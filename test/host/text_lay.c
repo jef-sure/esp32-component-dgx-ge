@@ -10,7 +10,7 @@
 int main(int argc, char **argv)
 {
     if (argc < 7) return 2;
-    dgx_ge_text_style_t style = {argc > 7 && !strcmp(argv[7], "droid") ? DroidSansRegular9() : TerminusTTFMedium12(), (uint8_t)atoi(argv[3]), (uint8_t)atoi(argv[4]), 0, DGX_GE_ALIGN_LEFT};
+    dgx_ge_text_style_t style = {argc > 7 && !strcmp(argv[7], "droid") ? &DroidSansRegular9 : &TerminusTTFMedium12, (uint8_t)atoi(argv[3]), (uint8_t)atoi(argv[4]), 0, DGX_GE_ALIGN_LEFT};
     dgx_ge_textbox_t    box;
     if (!dgx_ge_textbox_init(&box, atoi(argv[1]), atoi(argv[2]), 0)) return 1;
     dgx_ge_textbox_set(&box, argv[6], &style, atoi(argv[5]) != 0, 0);

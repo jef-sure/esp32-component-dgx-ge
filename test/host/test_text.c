@@ -4,7 +4,7 @@
 
 #include "check.h"
 #include "dgx_ge_text.h"
-#include "drivers/vscreen.h"
+#include "dgx_vscreen.h"
 #include "fonts/TerminusTTFMedium12.h"
 #include "fonts/font0ss.h"
 
@@ -37,7 +37,7 @@ static int line_is(const dgx_ge_textbox_t *b, int l, const char *s)
 
 int main(void)
 {
-    dgx_font_t         *font  = TerminusTTFMedium12(); /* 13 a line, letters 9 above their base, 6 wide */
+    const dgx_font_t   *font  = &TerminusTTFMedium12; /* 13 a line, letters 9 above their base, 6 wide */
     dgx_ge_text_style_t style = {font, 2, 1, 500, DGX_GE_ALIGN_LEFT};
     dgx_ge_textbox_t    box;
     CHECK(dgx_ge_textbox_init(&box, 60, 26, 0) && box.width == 64 && box.image.format == 1 && box.image.width == 64 && box.grow);
@@ -52,7 +52,7 @@ int main(void)
 
     /* as DGX draws it itself: the same points */
     dgx_screen_t *same = dgx_vscreen_init(64, 26, 1, DgxScreenRGB);
-    dgx_font_string_utf8_screen(same, 0, 18, "Hi", 1, DgxOutputNormal, 2, font, NULL, NULL);
+    dgx_font_draw(&(dgx_font_context_t){.scr = same, .font = font, .color = 1, .scale = 2}, 0, 18, "Hi");
     CHECK(!memcmp(((dgx_vscreen_t *)same)->v_array, box.image.data, 64 / 8 * 26));
     same->destroy(&same);
 
@@ -72,15 +72,15 @@ int main(void)
     CHECK(box.scale == 1 && box.cut && !box.scrolling && box.shown == 2 && box.lines > 2 && dgx_ge_textbox_at_end(&box));
     const int cut_points = points(&box);
     dgx_screen_t *two = dgx_vscreen_init(64, 26, 1, DgxScreenRGB);
-    dgx_font_string_utf8_screen(two, 0, 9, "one two", 1, DgxOutputNormal, 1, font, NULL, NULL);
+    dgx_font_draw(&(dgx_font_context_t){.scr = two, .font = font, .color = 1}, 0, 9, "one two");
     CHECK(!memcmp(((dgx_vscreen_t *)two)->v_array, box.image.data, 64 / 8 * 13)); /* its first line as it is */
-    dgx_font_string_utf8_screen(two, 0, 22, "three f...", 1, DgxOutputNormal, 1, font, NULL, NULL);
+    dgx_font_draw(&(dgx_font_context_t){.scr = two, .font = font, .color = 1}, 0, 22, "three f...");
     CHECK(!memcmp(((dgx_vscreen_t *)two)->v_array, box.image.data, 64 / 8 * 26) && cut_points > 0); /* the second, cut to go with ... */
     /* cut back to a space: no space before the ellipsis ("abcdef ..." would go in; "abcdef..." is drawn) */
     dgx_ge_textbox_set(&box, "one two abcdef hi three four", &style, false, 0);
     dgx_screen_t *spaced = dgx_vscreen_init(64, 26, 1, DgxScreenRGB);
-    dgx_font_string_utf8_screen(spaced, 0, 9, "one two", 1, DgxOutputNormal, 1, font, NULL, NULL);
-    dgx_font_string_utf8_screen(spaced, 0, 22, "abcdef...", 1, DgxOutputNormal, 1, font, NULL, NULL);
+    dgx_font_draw(&(dgx_font_context_t){.scr = spaced, .font = font, .color = 1}, 0, 9, "one two");
+    dgx_font_draw(&(dgx_font_context_t){.scr = spaced, .font = font, .color = 1}, 0, 22, "abcdef...");
     CHECK(box.cut && line_is(&box, 1, "abcdef hi") && !memcmp(((dgx_vscreen_t *)spaced)->v_array, box.image.data, 64 / 8 * 26));
     spaced->destroy(&spaced);
     two->destroy(&two);
@@ -110,11 +110,11 @@ int main(void)
     CHECK(dgx_ge_textbox_appearing(&box) && points(&box) == 0 && !dgx_ge_textbox_at_end(&box));
     CHECK(dgx_ge_textbox_play(&box, 1150) && box.letters == 3);
     dgx_screen_t *three = dgx_vscreen_init(64, 26, 1, DgxScreenRGB);
-    dgx_font_string_utf8_screen(three, 0, 9, "one", 1, DgxOutputNormal, 1, font, NULL, NULL);
+    dgx_font_draw(&(dgx_font_context_t){.scr = three, .font = font, .color = 1}, 0, 9, "one");
     CHECK(!memcmp(((dgx_vscreen_t *)three)->v_array, box.image.data, 64 / 8 * 26));
     CHECK(dgx_ge_textbox_play(&box, 1450) && box.letters == 9); /* "one two" (7) and "th" */
-    dgx_font_string_utf8_screen(three, 0, 9, "one two", 1, DgxOutputNormal, 1, font, NULL, NULL);
-    dgx_font_string_utf8_screen(three, 0, 22, "th", 1, DgxOutputNormal, 1, font, NULL, NULL);
+    dgx_font_draw(&(dgx_font_context_t){.scr = three, .font = font, .color = 1}, 0, 9, "one two");
+    dgx_font_draw(&(dgx_font_context_t){.scr = three, .font = font, .color = 1}, 0, 22, "th");
     CHECK(!memcmp(((dgx_vscreen_t *)three)->v_array, box.image.data, 64 / 8 * 26));
     three->destroy(&three);
     CHECK(!dgx_ge_textbox_play(&box, 1460));                         /* no new letter yet */
@@ -146,7 +146,7 @@ int main(void)
      * point), the pen writes it; words go into lines by the width of the pen's
      * drawing; appearing, the pen goes as far as the letters come.
      */
-    dgx_font_t         *pen  = font0ss();
+    const dgx_font_t   *pen  = &font0ss;
     dgx_ge_text_style_t hand = {pen, 20, 10, 0, DGX_GE_ALIGN_LEFT};
     CHECK(dgx_ge_text_line(pen, 20) == 20 && dgx_ge_text_line(font, 2) == 26);
     CHECK(dgx_ge_textbox_init(&box, 120, 40, 0));

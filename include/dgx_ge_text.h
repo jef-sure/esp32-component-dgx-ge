@@ -42,10 +42,10 @@ extern "C" {
 enum { DGX_GE_ALIGN_LEFT, DGX_GE_ALIGN_MIDDLE, DGX_GE_ALIGN_RIGHT };
 
 typedef struct {
-    dgx_font_t *font;
-    uint8_t     scale_max, scale_min; /* the scales of the font tried, the largest first */
-    uint16_t    scroll_ms;            /* an important text too long: a line up every so many ms (the first shown so long too); 0 by hand */
-    uint8_t     align;                /* DGX_GE_ALIGN_*: each line, the whole of it (appearing, its letters where they will stand) */
+    const dgx_font_t *font;
+    uint8_t           scale_max, scale_min; /* the scales of the font tried, the largest first */
+    uint16_t          scroll_ms;            /* an important text too long: a line up every so many ms (the first shown so long too); 0 by hand */
+    uint8_t           align;                /* DGX_GE_ALIGN_*: each line, the whole of it (appearing, its letters where they will stand) */
 } dgx_ge_text_style_t;
 
 typedef struct {

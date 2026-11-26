@@ -42,7 +42,7 @@ typedef struct {
 } dgx_ge_label_t;
 
 /* A label of a field so wide and high at x, y, its text in a font (scale 1) aligned (DGX_GE_ALIGN_*); empty. False: no memory. */
-bool dgx_ge_label_init(dgx_ge_label_t *label, dgx_ge_frame_t *frame, dgx_font_t *font, int x, int y, int width, int height, uint8_t align,
+bool dgx_ge_label_init(dgx_ge_label_t *label, dgx_ge_frame_t *frame, const dgx_font_t *font, int x, int y, int width, int height, uint8_t align,
                        uint8_t layer, uint8_t color);
 void dgx_ge_label_free(dgx_ge_label_t *label);
 

@@ -6,4 +6,4 @@ dependencies:
     version: "*"
   # the hardware: the display, the touch, the sound of the board the build chose (sdkconfig.defaults.<board>); it
   # brings what that board needs (DGX-DI for a touch, the drivers of its sound) and nothing else
-  jef-sure/boards: "^0.1.4"
+  jef-sure/boards: "^0.2.3"
