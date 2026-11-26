@@ -140,7 +140,7 @@ typedef struct {
     /* the style as widgets: their looks and the parameters of the looks */
     dgx_ui_widget_t          root, face, name, line, answers;
     dgx_ui_look_t            root_look, face_look, name_look, line_look, answers_look, row_look, chosen_look, text_look, control_look, field_look;
-    dgx_ui_frame_look_t      frame_params;
+    dgx_ui_frame_look_t      frame_params, bar_params; /* the border; the bar under the answer chosen, no border */
     dgx_ui_nine_look_t       nine_params;
     dgx_ui_picture_t         pieces[9];
     dgx_image_t              piece_images[9];
@@ -192,7 +192,9 @@ void dgx_ge_talk_view_fonts(dgx_ge_talk_view_t *view, const bool *fonts_made);
 /*
  * The talk moved on to now as it is shown: its line or answers laid anew
  * when they change (strings in the language of the pack), the talk given its
- * time, the tree's changes marked for the frame (dgx_ge_frame_ui_changes).
+ * time, its tree given to the frame while it is on and the tree's changes
+ * marked for it (dgx_ge_frame_ui_changes), so that a line is seen in the
+ * frame that draws it whole.
  * Two moments, as every call that moves a talk on takes (dgx_ge_dialog.h):
  * now_ms the talk's own time (real time: its letters, scrolling, lines with
  * a time go on by it), world_ms the world's (what the talk does to the world
@@ -228,6 +230,12 @@ void dgx_ge_talk_view_type(dgx_ge_talk_view_t *view, dgx_ge_talk_t *talk, uint32
  * (and the game to open one, and close it when this is false again).
  */
 bool dgx_ge_talk_view_editing(const dgx_ge_talk_view_t *view, const dgx_ge_talk_t *talk, dgx_ge_rect_t *field);
+
+/*
+ * The font the fields of the style played last are written in (a handwritten one: its smallest size), for a keyboard on
+ * the display to write in it too; NULL before the view has played a talk.
+ */
+const dgx_font_t *dgx_ge_talk_view_field_font(const dgx_ge_talk_view_t *view);
 
 /*
  * The talk over the scene: its tree given to the scene's frame while the talk is on (taken away when it is over), the

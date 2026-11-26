@@ -1179,7 +1179,8 @@ script left it.
   U+0008 erases, U+000A is done, U+001B cancels. While the field is edited,
   a caret blinks after the text. `dgx_ge_talk_view_editing` says where
   the field is on the screen, so the game can put the keyboard out of its
-  way. Whatever can be typed has to be in the font: mark that font with
+  way, and `dgx_ge_talk_view_field_font` the font the field is written in,
+  for the keyboard to write in it too. Whatever can be typed has to be in the font: mark that font with
   `Pack.add_font(..., typed=True)` and it gets the layout's letters as well.
 - **Fonts by DGX font requests** (`Pack.add_font`, `dgx_ge_fonts`). The game
   says which fonts it needs ("text, 12 points, monospaced", "DGX's

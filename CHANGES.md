@@ -1,5 +1,29 @@
 # Changes
 
+## 0.7.1 - 2026-11-26
+
+The talk view of 0.7.0 laid as the view before it: a line's time, the
+portrait, the rows of the answers. The components as in 0.7.0.
+
+- **Fixed: a line's time counted from the frame that draws it whole**, as
+  before 0.7.0: `dgx_ge_talk_view_play()` gives the tree to the frame
+  itself and marks its changes before it asks whether the line is seen, so
+  a line with a time goes on one frame sooner than in 0.7.0.
+  `dgx_ge_talk_view_show()` is called as before.
+- **Fixed: the portrait at the top of its side**, its top on the name's, as
+  high as its picture; in 0.7.0 it stood in the middle of the frame's
+  height.
+- **Fixed: the rows of the answers.** The bar under the answer chosen lies
+  under its control too; a control's picture is in the middle of its row,
+  on the line of its text; the rows end 2 points short of the scroll bar,
+  and the bar 1 point inside the border; the box of the answers is as many
+  whole lines as its place holds, none cut at its bottom. As before 0.7.0.
+- **New: `dgx_ge_talk_view_field_font()`**, the font the fields of the
+  style are written in, for a keyboard on the display to write in it too.
+- **Tests:** the line's time from the frame that drew it whole; the
+  portrait as high as its picture; the rows of a page of controls; the font
+  of the fields.
+
 ## 0.7.0 - 2026-11-26
 
 The components of today: DGX 0.12.8, dgx-ui 0.1.1, DGX-DI 0.2.0,

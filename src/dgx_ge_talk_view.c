@@ -13,6 +13,8 @@
 #include "dgx_ui_msg.h"
 
 #define SCROLL_W 5   /* points: the bar of the answers that scroll, inside the box's right edge */
+#define SCROLL_GAP 1  /* points between the scroll bar and the frame's border */
+#define SCROLL_ROOM 2 /* points between the scroll bar and the rows of the answers: their controls, fields, the bar under one */
 #define BLINK_MS 500 /* the caret of a field edited shows so long and hides so long */
 #define BUFFER   4   /* rows of the display the paint's buffer holds: the pictures of 8 bits and the frame of nine drawn through it */
 
@@ -193,6 +195,7 @@ static bool take_style(dgx_ge_talk_view_t *v, int number)
     const int x = s->x >= 0 ? s->x : fw + s->x - w, y = s->y >= 0 ? s->y : fh + s->y - h;
     /* the looks */
     v->frame_params   = (dgx_ui_frame_look_t){.border = v->colors[1], .width = s->border_width};
+    v->bar_params     = (dgx_ui_frame_look_t){.border = v->colors[3], .width = 0};
     v->picture_params = (dgx_ui_picture_look_t){.ink = v->colors[2], .paper = DGX_UI_PAPER};
     v->text_params    = (dgx_ui_text_look_t){.ink = v->colors[2], .paper = DGX_UI_PAPER};
     v->name_params    = (dgx_ui_text_look_t){.ink = v->colors[4], .paper = DGX_UI_PAPER};
@@ -213,17 +216,17 @@ static bool take_style(dgx_ge_talk_view_t *v, int number)
     v->text_look    = v->line_look;
     v->answers_look = (dgx_ui_look_t){.draw = dgx_ui_draw_scroll, .params = &v->scroll_params, .fill = DGX_UI_PAPER, .behavior = &dgx_ui_scroll_behavior};
     v->row_look     = (dgx_ui_look_t){.draw = dgx_ui_draw_box, .fill = DGX_UI_PAPER};
-    v->chosen_look  = (dgx_ui_look_t){.draw = dgx_ui_draw_box, .fill = v->colors[3]};
+    v->chosen_look  = (dgx_ui_look_t){.draw = dgx_ui_draw_frame, .params = &v->bar_params, .fill = v->colors[3]}; /* the whole row, not only under its children */
     v->control_look = v->face_look;
     v->field_look   = (dgx_ui_look_t){.draw = dgx_ui_draw_input, .params = &v->field_params, .fill = DGX_UI_PAPER};
     /* the widgets: the frame, the portrait in the top corner of its side, the name above the text, the line and the answers in one place */
     const int left = s->portrait == 1 ? s->portrait_w + s->pad[0] : 0, right = s->portrait == 2 ? s->portrait_w + s->pad[0] : 0;
     const int tx = s->pad[0] + left, ty = s->pad[1], tw = w - s->pad[0] - s->pad[2] - left - right;
-    const int nh = s->show_name ? small_line_points(v) : 0, th = h - s->pad[1] - s->pad[3] - nh;
+    const int nl = small_line_points(v), nh = s->show_name ? nl : 0, th = h - s->pad[1] - s->pad[3] - nh;
     if (tw <= 0 || th <= 0) return false;
     v->root = (dgx_ui_widget_t){.kind = s->frame ? DGX_UI_FRAME : DGX_UI_BOX, .look = &v->root_look};
     v->face = (dgx_ui_widget_t){.kind = DGX_UI_PICTURE, .at_x = (int16_t)(s->portrait == 1 ? s->pad[0] : w - s->pad[2] - s->portrait_w), .at_y = (int16_t)ty,
-                                .want_w = (int16_t)s->portrait_w, .want_h = (int16_t)(h - s->pad[1] - s->pad[3]), .picture = &v->face_picture,
+                                .want_w = (int16_t)s->portrait_w, .picture = &v->face_picture, /* as high as its picture: at the top */
                                 .look = &v->face_look, .state = {DGX_UI_HIDDEN}};
     dgx_ui_textbox_init(&v->name_box, NULL, 0, 1, &v->small_style);
     v->name = (dgx_ui_widget_t){.kind = DGX_UI_LABEL, .at_x = (int16_t)tx, .at_y = (int16_t)ty, .want_w = (int16_t)tw, .want_h = (int16_t)nh,
@@ -234,9 +237,11 @@ static bool take_style(dgx_ge_talk_view_t *v, int number)
     v->line = (dgx_ui_widget_t){.kind = DGX_UI_BUTTON, .at_x = (int16_t)tx, .at_y = (int16_t)(ty + nh), .want_w = (int16_t)tw, .want_h = (int16_t)th,
                                 .text = &v->line_box, .look = &v->line_look, .flags = soft ? DGX_UI_CANVAS : 0, .tag = TAG(ROLE_LINE, 0),
                                 .on_event = told, .ctx = v, .state = {DGX_UI_HIDDEN}};
+    /* the answers: as many whole lines as the place holds, none cut at the bottom */
+    const int ah = th >= nl ? th / nl * nl : th;
     v->scroll   = 0;
     v->answers  = (dgx_ui_widget_t){.kind = DGX_UI_BOX, .flags = DGX_UI_COLUMN | DGX_UI_SCROLL, .at_x = (int16_t)tx, .at_y = (int16_t)(ty + nh),
-                                    .want_w = (int16_t)(tw + right + s->pad[2] - (s->frame ? s->border_width : 0)), .want_h = (int16_t)th,
+                                    .want_w = (int16_t)(tw + right + s->pad[2] - (s->frame ? s->border_width : 0) - SCROLL_GAP), .want_h = (int16_t)ah,
                                     .value = &v->scroll, .look = &v->answers_look, .tag = TAG(ROLE_BOX, 0), .on_event = told, .ctx = v,
                                     .state = {DGX_UI_HIDDEN}};
     if (dgx_ui_add(&v->ui, -1, &v->root) != 0 || dgx_ui_add(&v->ui, 0, &v->face) < 0 || (v->w_name = (int16_t)dgx_ui_add(&v->ui, 0, &v->name)) < 0 ||
@@ -292,8 +297,8 @@ static bool lay_answers(dgx_ge_talk_view_t *v, const dgx_ge_talk_t *t, const dgx
     if (n && !(v->rows = calloc((size_t)n, sizeof *v->rows))) return false;
     v->row_count = n;
     const int u = v->ui.unit, lh = small_line_points(v);
-    /* the text as wide as the box less the bar and what stands at its right, in pixels */
-    const int inside = v->answers.want_w - SCROLL_W;
+    /* a row as wide as the box less the scroll bar and the room beside it; the text as the row less what stands at its right, in points */
+    const int inside = v->answers.want_w - SCROLL_W - SCROLL_ROOM;
     for (int a = 0; a < n; ++a) {
         struct dgx_ge_talk_answer *r = &v->rows[a];
         r->w_row = r->w_text = r->w_control = -1, r->image_id = -1;
@@ -315,7 +320,8 @@ static bool lay_answers(dgx_ge_talk_view_t *v, const dgx_ge_talk_t *t, const dgx
             const bool ranged = dgx_ge_talk_control_range(t, a, &value, &least, &most, &step);
             const int  kind   = !ranged ? DGX_UI_BUTTON : most - least <= step ? DGX_UI_SWITCH : DGX_UI_SLIDER;
             cw = r->image.width, ch = r->image.height;
-            r->control = (dgx_ui_widget_t){.kind = (uint8_t)kind, .flags = kind == DGX_UI_SLIDER ? DGX_UI_RELATIVE : 0, .want_w = (int16_t)cw,
+            /* as tall as its row, the picture in the middle of it: on the text's line */
+            r->control = (dgx_ui_widget_t){.kind = (uint8_t)kind, .flags = DGX_UI_STRETCH | (kind == DGX_UI_SLIDER ? DGX_UI_RELATIVE : 0), .want_w = (int16_t)cw,
                                            .want_h = (int16_t)ch, .min = (int16_t)(ranged ? least : 0), .max = (int16_t)(ranged ? most : 0),
                                            .step = (int16_t)(ranged ? step : 0), .value = ranged ? &r->value : NULL, .picture = &r->picture,
                                            .look = &v->control_look, .tag = TAG(ROLE_CONTROL, a), .on_event = told, .ctx = v};
@@ -324,7 +330,7 @@ static bool lay_answers(dgx_ge_talk_view_t *v, const dgx_ge_talk_t *t, const dgx
         const int lines = lines_of(v, text, (tw > 1 ? tw : 1) * u);
         r->box          = (dgx_ui_textbox_t)DGX_UI_TEXT_CONST(text, lines, &v->small_style);
         const int rh    = lines * lh > ch ? lines * lh : ch;
-        r->row  = (dgx_ui_widget_t){.kind = DGX_UI_BOX, .flags = DGX_UI_ROW | DGX_UI_STRETCH, .want_h = (int16_t)rh, .look = a == t->pick ? &v->chosen_look : &v->row_look};
+        r->row  = (dgx_ui_widget_t){.kind = DGX_UI_BOX, .flags = DGX_UI_ROW, .want_w = (int16_t)inside, .want_h = (int16_t)rh, .look = a == t->pick ? &v->chosen_look : &v->row_look};
         r->text = (dgx_ui_widget_t){.kind = DGX_UI_BUTTON, .flags = DGX_UI_REST | DGX_UI_STRETCH, .text = &r->box, .look = &v->text_look,
                                     .tag = TAG(ROLE_TEXT, a), .on_event = told, .ctx = v};
         if ((r->w_row = (int16_t)dgx_ui_add(&v->ui, v->w_answers, &r->row)) < 0 || (r->w_text = (int16_t)dgx_ui_add(&v->ui, r->w_row, &r->text)) < 0) return false;
@@ -469,6 +475,22 @@ static void told(dgx_ui_t *ui, int i, const dgx_ui_node_t *node, int what, void 
     }
 }
 
+/*
+ * The tree on the frame while the talk is on, off it when over, and its changes marked: only a talk the view has played
+ * (a talk started after the view's play this frame waits: its style and text are not laid yet). Run by play, so that a
+ * line is known seen in the frame that draws it whole, and by show.
+ */
+static void bring(dgx_ge_talk_view_t *v, const dgx_ge_talk_t *t)
+{
+    const bool on = t->state != DGX_GE_TALK_OVER && v->state != DGX_GE_TALK_OVER && v->dialog == t->dialog && v->style_number >= 0;
+    if (on != v->shown) {
+        if (on && !dgx_ge_frame_ui(v->frame, &v->ui, &v->paint)) return;
+        if (!on) dgx_ge_frame_ui(v->frame, NULL, NULL);
+        v->shown = on;
+    }
+    if (on) dgx_ge_frame_ui_changes(v->frame, v->now_ms);
+}
+
 bool dgx_ge_talk_view_play(dgx_ge_talk_view_t *v, dgx_ge_talk_t *t, const dgx_ge_strings_t *strings, uint32_t now_ms, uint32_t world_ms)
 {
     v->now_ms = now_ms, v->world_ms = world_ms;
@@ -508,9 +530,14 @@ bool dgx_ge_talk_view_play(dgx_ge_talk_view_t *v, dgx_ge_talk_t *t, const dgx_ge
         /* the portrait of the one speaking, or choosing, if the style shows one */
         const int face = v->style.portrait ? dgx_ge_dialog_role_face(t->dialog, t->role) : -1;
         if (face != v->face_id) {
-            v->face_id = (int16_t)(take_picture(v, face, &v->face_image, &v->face_picture) ? face : -1);
+            const int high = v->face_id >= 0 ? v->face_image.height : -1;
+            v->face_id     = (int16_t)(take_picture(v, face, &v->face_image, &v->face_picture) ? face : -1);
             dgx_ui_show(&v->ui, 1, v->face_id >= 0);
-            dgx_ui_redraw(&v->ui, 1);
+            if (v->face_id >= 0 && v->face_image.height != high) {
+                /* another height: laid again, the frame drawn whole where the last one stood */
+                dgx_ui_relayout(&v->ui);
+                dgx_ui_redraw(&v->ui, 0);
+            } else dgx_ui_redraw(&v->ui, 1);
         }
         /* the name of the one speaking, or choosing */
         const int name = v->style.show_name ? dgx_ge_dialog_role_name(t->dialog, t->role) : -1;
@@ -544,7 +571,8 @@ bool dgx_ge_talk_view_play(dgx_ge_talk_view_t *v, dgx_ge_talk_t *t, const dgx_ge
         v->editing = false;
         dgx_ui_focus(&v->ui, -1);
     }
-    /* the line seen whole: all its letters came, an important one scrolled to its end, as the tree last drew it */
+    /* the line seen whole: all its letters came, an important one scrolled to its end, as the tree draws it now */
+    bring(v, t);
     const bool seen = t->state != DGX_GE_TALK_SAYING || (dgx_ui_text_state(&v->ui, v->w_line) & DGX_UI_TEXT_SEEN);
     dgx_ge_talk_play(t, now_ms, world_ms, seen);
     return true;
@@ -586,6 +614,11 @@ bool dgx_ge_talk_view_editing(const dgx_ge_talk_view_t *v, const dgx_ge_talk_t *
     return true;
 }
 
+const dgx_font_t *dgx_ge_talk_view_field_font(const dgx_ge_talk_view_t *v)
+{
+    return v->style_number >= 0 && v->small_style.fonts ? v->small_style.fonts[0].font : NULL;
+}
+
 void dgx_ge_talk_view_event(dgx_ge_talk_view_t *v, dgx_ge_talk_t *t, dgx_ge_ui_t event, uint32_t now_ms, uint32_t world_ms)
 {
     /* a step not shown yet (the talk begun, or gone on, since the view last played it): nothing, none is passed unseen */
@@ -607,12 +640,5 @@ void dgx_ge_talk_view_event(dgx_ge_talk_view_t *v, dgx_ge_talk_t *t, dgx_ge_ui_t
 void dgx_ge_talk_view_show(dgx_ge_talk_view_t *v, const dgx_ge_talk_t *t, dgx_ge_scene_t *scene)
 {
     (void)scene;
-    /* only a talk the view has played: a talk started after the view's play this frame waits (its style and text are not laid yet) */
-    const bool on = t->state != DGX_GE_TALK_OVER && v->state != DGX_GE_TALK_OVER && v->dialog == t->dialog && v->style_number >= 0;
-    if (on != v->shown) {
-        if (on && !dgx_ge_frame_ui(v->frame, &v->ui, &v->paint)) return;
-        if (!on) dgx_ge_frame_ui(v->frame, NULL, NULL);
-        v->shown = on;
-    }
-    if (on) dgx_ge_frame_ui_changes(v->frame, v->now_ms);
+    bring(v, t);
 }

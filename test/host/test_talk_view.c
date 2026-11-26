@@ -118,6 +118,7 @@ int main(int argc, char **argv)
     const bool        made[]  = {true, true};
     dgx_ge_talk_view_t v;
     dgx_ge_talk_view_init(&v, styles, styles_size, frame, fonts, 2);
+    CHECK(dgx_ge_talk_view_field_font(&v) == NULL); /* no style played yet */
     dgx_ge_talk_view_fonts(&v, made);
 
     /* the kid has knives: two answers to choose from */
@@ -155,12 +156,13 @@ int main(int argc, char **argv)
     CHECK(t.at == first && !(dgx_ui_text_state(&v.ui, v.w_line) & DGX_UI_TEXT_COMING) && (dgx_ui_text_state(&v.ui, v.w_line) & DGX_UI_TEXT_SEEN));
     CHECK(pixels_of(display, rect_of(line), frame, v.colors[2]) > 50); /* written, in the text's color */
     CHECK(t.wait_ms == 4000);                                          /* no time of its own: the style's */
-    /* its time from the style: on by itself 4 s after it is seen, the frame after the one that drew it whole */
+    /* its time from the style: on by itself 4 s after it is seen, counted from the frame that drew it whole (30) */
     tick(&v, &t, &strings, scene, 40);
-    tick(&v, &t, &strings, scene, 4030);
+    tick(&v, &t, &strings, scene, 4029);
     CHECK(t.at == first);
-    tick(&v, &t, &strings, scene, 4100);
-    tick(&v, &t, &strings, scene, 4120);
+    tick(&v, &t, &strings, scene, 4030);
+    CHECK(t.at != first);
+    tick(&v, &t, &strings, scene, 4040); /* the next line laid */
     CHECK(t.at != first && t.state == DGX_GE_TALK_SAYING && !strcmp(v.line_box.buf, "Read this."));
     /* a tap on the line (shown whole first: an important line scrolls, and fits here): on */
     dgx_ge_talk_view_event(&v, &t, DGX_GE_UI_ACTIVATE, 4130, 4130);
@@ -268,7 +270,13 @@ int main(int argc, char **argv)
     CHECK(v.rows[0].control.kind == DGX_UI_SWITCH && v.rows[1].control.kind == DGX_UI_SLIDER && (v.rows[1].control.flags & DGX_UI_RELATIVE));
     CHECK(v.rows[0].picture.map == hero_map && v.rows[1].picture.map == wide_map && v.rows[0].picture.scale == 1);
     const dgx_ui_node_t *sw = node_of(&v, ROLE_CONTROL, 0), *sl = node_of(&v, ROLE_CONTROL, 1), *text0 = node_of(&v, ROLE_TEXT, 0);
-    CHECK(sw && sw->w == v.rows[0].image.width && sw->h == v.rows[0].image.height && sw->x > text0->x + text0->w - 1); /* at the right of its text */
+    const dgx_ui_node_t *row0 = dgx_ui_node(&v.ui, v.rows[0].w_row), *answers = dgx_ui_node(&v.ui, v.w_answers);
+    /* at the right of its text, as tall as its row: its picture in the middle, on the text's line */
+    CHECK(sw && sw->w == v.rows[0].image.width && sw->h == row0->h && sw->y == row0->y && sw->x > text0->x + text0->w - 1);
+    CHECK(pixels_of(display, rect_of(sw), frame, v.colors[3]) > 0); /* the bar under the answer chosen around its picture too */
+    /* the rows short of the scroll bar by 2 points (5 of the bar), the box as many whole lines as it holds */
+    CHECK(answers->x + answers->w - (row0->x + row0->w) == 5 + 2 && answers->h % row0->h == 0 && answers->h >= 2 * row0->h);
+    CHECK(pixel_is(display, row0->x + row0->w, row0->y, frame, v.colors[0])); /* no bar past the row */
     /* the switch tapped: sound off, its picture the one of 0 */
     tap(&v, &t, sw->x + sw->w / 2, sw->y + sw->h / 2, 100);
     tick(&v, &t, &strings, scene, 200);
@@ -309,6 +317,8 @@ int main(int argc, char **argv)
         const dgx_ui_node_t *f0 = node_of(&v, ROLE_FIELD, 0), *tx0 = node_of(&v, ROLE_TEXT, 0);
         CHECK(f0 && f0->x >= tx0->x + tx0->w && pixels_of(display, rect_of(f0), frame, v.colors[5]) > 0); /* its paper the track's color */
         CHECK(!dgx_ge_talk_view_editing(&v, &tn, NULL));
+        /* the font of its fields, for a keyboard on the display: the style's smallest */
+        CHECK(dgx_ge_talk_view_field_font(&v) && dgx_ge_talk_view_field_font(&v) == v.variants[v.variant_count - 1].font);
         /* activate on the name: edited, the field focused (its caret) */
         dgx_ge_talk_view_event(&v, &tn, DGX_GE_UI_ACTIVATE, 100, 100);
         tick(&v, &tn, &strings, scene, 100);
@@ -387,6 +397,9 @@ int main(int argc, char **argv)
         tick(&v, &t, &strings, scene, 2000);
         const dgx_ui_node_t *face = dgx_ui_node(&v.ui, 1);
         CHECK(v.face_id == TEST_IMG_FACE && !(face->state.bits & DGX_UI_HIDDEN) && face->x == 2 && face->y == 2 && face->w == 6);
+        /* as high as its picture, its top on the name's: not in the middle of the room beside the text */
+        CHECK(face->h == v.face_image.height && face->h < dgx_ui_node(&v.ui, 0)->h - 4);
+        CHECK(pixels_of(display, rect_of(face), frame, v.colors[0]) < face->w * face->h); /* drawn there */
         CHECK(node_of(&v, ROLE_LINE, 0)->x == 2 + 6 + 2);
         dgx_ge_talk_view_event(&v, &t, DGX_GE_UI_ACTIVATE, 2100, 2100); /* all of it */
         tick(&v, &t, &strings, scene, 2110);
