@@ -1,6 +1,11 @@
 # Changes
 
-## Unreleased
+## 0.7.6 - 2026-11-27
+
+The matrix of an animation as its rules (DGAN 12: a pack made before reads
+and plays as before), the keyboard of a talk's field in one call, a tap
+among the buttons of scripts, the bar under the answer chosen as before
+0.7.0. The components as in 0.7.5.
 
 - **New: `dgx_ge_talk_keyboard(frame, &view, &talk, layout, size, now,
   world)`**, the keyboard on the display for a field of a talk in one call
