@@ -661,6 +661,71 @@ script s
     tint 1, 0, 0
     hold
 """)
+# things taken, as their kinds say (take on): coins into pockets, as many of a stack as go, a talk said (the dialog
+# tale, added before); a sabre into pockets and drawn into the hand; a flask held in the hand, the taker told to drink;
+# a crate searched; venom not to be taken (no take). One who takes: pockets of 3 places, glad when it gets, drinking
+pack.add_anim("COIN", """
+stack 5
+event picked
+take on picked: pockets, event got, talk TALE
+script lying
+    keep
+    frame EIGHT 1000ms
+    hold
+""")
+pack.add_anim("SABRE", """
+event picked
+take on picked: pockets draw hand, event got
+script held
+    frame EIGHT 1000ms
+    hold
+script lying
+    keep
+    frame EIGHT 1000ms
+    hold
+on picked: lying -> held now
+""")
+pack.add_anim("FLASK", """
+event picked
+take on picked: hand hand, event drink
+script lying
+    frame EIGHT 1000ms
+    hold
+script held
+    frame EIGHT 1000ms
+    hold
+on picked: lying -> held now
+""")
+pack.add_anim("CRATE", """
+event picked
+take on picked: search
+script closed
+    keep
+    frame FOUR 1000ms
+    hold
+""")
+pack.add_anim("VENOM", """
+event picked
+script lying
+    frame EIGHT 1000ms
+    hold
+""")
+pack.add_anim("TAKER", """
+pockets 3
+event got, drink
+param glad 0
+script idle
+    frame FOUR 100ms
+    hold
+script glad
+    add glad 1
+    goto idle
+script drinking
+    frame FOUR 100ms
+    hold
+on got: idle -> glad now
+on drink: idle -> drinking now
+""")
 # the world of a map acted on by a script (rules, mostly): a cell told an event with a value, a button pressed, a cell
 # cleared; the game does them
 pack.add_anim("WARDEN", """

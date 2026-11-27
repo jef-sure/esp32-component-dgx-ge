@@ -980,6 +980,40 @@ they are 0 0. If nothing is in the hand, nothing happens. The game makes of
 the released thing whatever it wants: a flying flask, a thrown stone. It
 finds where the hand was from the frame's point at the moment of the step.
 
+### A thing taken: `take`
+
+What is done with a thing taken is the thing's kind's to say, beside its
+scripts, by the event its taker's hit sends it (`hit HAND on ITEM event
+taken` of the taker):
+
+```
+take on taken: pockets draw hand, event pickup_sword, talk FOUND_SWORD   # a sword
+take on taken: pockets                                                    # daggers: as many as go in
+take on taken: hand grip, event drink                                     # a potion
+take on taken: search                                                     # a heap, a chest
+```
+
+| way | what is done |
+| --- | --- |
+| `pockets` | into the taker's pockets, as many of a stack as go in; the rest lies on (`actor->amount`) |
+| `pockets draw <point>` | the same, and one of them drawn into the taker's hand at the point |
+| `hand <point>` | the thing's actor itself held in the taker's hand there |
+| `search` | nothing moves: the game shows what it holds |
+
+`event <name>` is told to the taker, `talk <dialog>` is a dialog of the
+pack (added before the kind) for the game to start. A kind with no `take`
+for the event is not taken by it (a poison that only hurts the hand).
+
+The game, as its hand meets a thing, sends it the hit's event as always,
+then calls `dgx_ge_take(&taker, &thing, event, now, say, ctx, &taken)`. The
+engine does what it can itself: the pockets, the hand, the taker's event.
+`taken` tells the game the rest: how many went (`count`), whether nothing
+of it lies where it lay (`gone`: out of its scene and its world; some left:
+the count of its record), the way (`rule.how`: a search to show), the talk
+(`rule.talk`). For `hand` the actor given is the one held: the game passes
+it where it keeps it while it is held. `dgx_ge_take_rule(kind, event,
+&rule)` reads the rule alone.
+
 ### Pockets: `draw`, `stow`, `count`, `goto … if`
 
 Besides hands, a character may have pockets (`dgx_ge_pockets.h`): a sword

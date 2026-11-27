@@ -15,6 +15,18 @@
   display (`dgx_ge_di.cmake`, as before) when the game has jef-sure/boards;
   the engine's library still knows no board. `examples/hello` takes them
   instead of its own `board_keys()`.
+- **New: what is done with a thing taken is its kind's data.** `take on
+  <event>: pockets [draw <point>] | hand <point> | search[, event <name>][,
+  talk <dialog>]` of an animation; `dgx_ge_take(taker, thing, event, now,
+  say, ctx, &taken)` does it as far as the engine can (into the pockets, as
+  many of a stack as go in, one drawn into a hand; held in a hand; the
+  taker told) and says the rest (how many went, whether nothing of it is
+  left lying, a search to show, a talk to start); `dgx_ge_take_rule`. The
+  rules lie in the code after the table of the keys rules (a table of none
+  when the kind has no keys rules): DGAN stays 11, a blob without them as
+  before. `dgx_ge_explain.py` tells them.
+- **Tests:** the engine's state in one in `test_save.c`; `test_board.c`
+  (over a board made by the test); `test_take.c`, `test_take_rules.py`.
 
 ## 0.7.3 - 2026-11-27
 

@@ -291,3 +291,26 @@ bool dgx_ge_pockets_load_check(const dgx_ge_pockets_t *p, const dgx_ge_load_t *l
     dgx_ge_load_t at = *l;
     return dgx_ge_load_chunk(&at, tag) && dgx_ge_pockets_read_check(p, &at);
 }
+
+bool dgx_ge_take(dgx_ge_actor_t *taker, dgx_ge_actor_t *thing, int event, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx,
+                 dgx_ge_taken_t *taken)
+{
+    dgx_ge_taken_t t = {0};
+    if (!thing->anim || !dgx_ge_take_rule(thing->anim, event, &t.rule)) return false;
+    if (t.rule.how == DGX_GE_TAKE_POCKETS) {
+        dgx_ge_pocket_t record;
+        const int       amount = thing->amount ? thing->amount : 1;
+        if (!taker->pockets || !dgx_ge_pocket_of(&record, thing)) return false;
+        t.count = dgx_ge_pockets_put(taker->pockets, &record, dgx_ge_pockets_fits(taker->pockets, &record, amount));
+        if (t.count <= 0) return false;
+        t.gone        = t.count == amount;
+        thing->amount = (uint8_t)(amount - t.count);
+        if (t.rule.point >= 0) dgx_ge_pockets_draw(taker, t.rule.point, record.kind, now_ms);
+    } else if (t.rule.how == DGX_GE_TAKE_HAND) {
+        if (t.rule.point < 0 || !dgx_ge_actor_hold(taker, t.rule.point, thing)) return false;
+        t.count = 1, t.gone = true;
+    }
+    if (t.rule.event >= 0) dgx_ge_actor_event(taker, t.rule.event, now_ms, say, ctx);
+    if (taken) *taken = t;
+    return true;
+}

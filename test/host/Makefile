@@ -12,7 +12,7 @@ CFLAGS  += -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare
 PYTHON  ?= python3
 BUILD   := build
 
-TESTS := test_pack test_scene test_frame test_anim test_mask test_tiles test_world test_save test_shots test_pockets test_cells test_graph test_timers test_show test_chase test_walk test_walk_bind test_dialog test_text test_label test_sound test_mixer test_music test_music_chip test_synth test_synth_chip test_synth_default test_talk_view test_crowd test_input test_layout test_hits test_now test_now_2 test_glue test_freertos test_freertos_mute test_game_vars test_orient test_keys test_going test_board
+TESTS := test_pack test_scene test_frame test_anim test_mask test_tiles test_world test_save test_shots test_pockets test_cells test_graph test_timers test_show test_chase test_walk test_walk_bind test_dialog test_text test_label test_sound test_mixer test_music test_music_chip test_synth test_synth_chip test_synth_default test_talk_view test_crowd test_input test_layout test_hits test_now test_now_2 test_glue test_freertos test_freertos_mute test_game_vars test_orient test_keys test_going test_board test_take
 
 # what of DGX the engine stands on, as DGX gives it for a computer (DGX 0.8: host/dgx_host.mk, its sources by group, the
 # stubs of ESP-IDF); its fonts each test names
@@ -49,7 +49,7 @@ UI_LIB  := $(BUILD)/libdgx_ui.a
 ENGINE_SRCS := $(addprefix $(ROOT)/src/, dgx_ge_image.c dgx_ge_frame.c dgx_ge_scene.c) $(UI_LIB)
 HEADERS := $(wildcard $(ROOT)/include/*.h) $(wildcard $(ROOT)/src/*.h) check.h
 
-all: $(addprefix run-, $(TESTS)) run-rules run-sprites run-scenes run-explain run-dialog-rules run-text-layout run-pack-rules run-palettes run-music-rules run-now-rules run-game-vars run-orient-rules run-keys-rules run-going-rules
+all: $(addprefix run-, $(TESTS)) run-rules run-sprites run-scenes run-explain run-dialog-rules run-text-layout run-pack-rules run-palettes run-music-rules run-now-rules run-game-vars run-orient-rules run-keys-rules run-going-rules run-take-rules
 
 $(BUILD)/dgx_ui/%.o: $(DGX_UI_ROOT)/src/%.c | $(BUILD)
 	@mkdir -p $(dir $@)
@@ -93,6 +93,9 @@ run-test_crowd: $(BUILD)/test_crowd $(BUILD)/test.pack
 
 run-test_orient: $(BUILD)/test_orient $(BUILD)/orient/orient.pack
 	./$(BUILD)/test_orient $(BUILD)/orient/orient.pack
+
+run-test_take: $(BUILD)/test_take $(BUILD)/test.pack
+	./$(BUILD)/test_take $(BUILD)/test.pack
 
 run-test_board: $(BUILD)/test_board
 	./$<
@@ -277,6 +280,10 @@ run-keys-rules:
 run-going-rules:
 	$(PYTHON) -I test_going_rules.py
 
+# what is done with a thing taken, in the tools: take on of an animation
+run-take-rules:
+	$(PYTHON) -I test_take_rules.py
+
 run-sprites: | $(BUILD)
 	$(PYTHON) -I test_sprites.py
 
@@ -320,6 +327,10 @@ $(BUILD)/orient/orient.pack $(BUILD)/orient/orient_pack.h &: make_orient_pack.py
 ORIENT_SRCS := $(ROOT)/src/dgx_ge_crowd.c $(ROOT)/src/dgx_ge_tiles.c $(ROOT)/src/dgx_ge_show.c $(ROOT)/src/dgx_ge_glue.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(ENGINE_SRCS)
 $(BUILD)/test_orient: test_orient.c $(ORIENT_SRCS) $(BUILD)/orient/orient_pack.h $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) -I$(BUILD)/orient $(CFLAGS) test_orient.c $(ORIENT_SRCS) $(DGX_SRCS) -lm -o $@
+
+# things taken as their kinds say
+$(BUILD)/test_take: test_take.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) test_take.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c -lm -o $@
 
 # the board's buttons as the engine's keys, over a board made by the test (board_stub/boards.h)
 $(BUILD)/test_board: test_board.c $(ROOT)/src/dgx_ge_board.c $(ROOT)/src/dgx_ge_input.c board_stub/boards.h $(HEADERS) | $(BUILD)

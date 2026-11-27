@@ -237,6 +237,13 @@ bool dgx_ge_anim_open(dgx_ge_anim_t *anim, const void *data, size_t size)
         anim->keys = anim->code + keys - 1;
         for (uint32_t i = 0; i < scripts; ++i)
             if (u16_at(anim->keys + 2 * i) > code_size) return memset(anim, 0, sizeof(*anim)), false;
+        /* the code going on past the table: where the take rules lie, each of them inside the code */
+        const uint32_t past = keys - 1 + 2 * scripts;
+        const uint32_t takes = past + 2 <= code_size ? u16_at(anim->code + past) : 0;
+        if (takes) {
+            if (takes > code_size || takes - 1 + 1u + 6u * anim->code[takes - 1] > code_size) return memset(anim, 0, sizeof(*anim)), false;
+            anim->takes = anim->code + takes - 1;
+        }
     }
     return true;
 }
@@ -1342,6 +1349,19 @@ void dgx_ge_actor_rehearse(dgx_ge_actor_t *actor, uint32_t now_ms)
 bool dgx_ge_actor_event(dgx_ge_actor_t *actor, int event, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx)
 {
     return send_event(actor, event, now_ms, say, ctx, false);
+}
+
+bool dgx_ge_take_rule(const dgx_ge_anim_t *kind, int event, dgx_ge_take_t *take)
+{
+    if (!kind || !kind->takes || event < 0 || event > 254) return false;
+    for (int i = 0; i < kind->takes[0]; ++i) {
+        const uint8_t *t = kind->takes + 1 + 6 * i;
+        if (t[0] != event || t[1] == DGX_GE_TAKE_NONE || t[1] > DGX_GE_TAKE_SEARCH) continue;
+        const uint16_t talk = u16_at(t + 4);
+        *take = (dgx_ge_take_t){.how = t[1], .point = t[2] == 0xFF ? -1 : t[2], .event = t[3] == 0xFF ? -1 : t[3], .talk = talk == 0xFFFF ? -1 : talk};
+        return true;
+    }
+    return false;
 }
 
 bool dgx_ge_actor_control(dgx_ge_actor_t *actor, dgx_ge_input_t *input, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx)

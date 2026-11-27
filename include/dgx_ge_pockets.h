@@ -115,6 +115,23 @@ bool dgx_ge_pocket_of(dgx_ge_pocket_t *record, const dgx_ge_actor_t *thing);
 bool dgx_ge_pocket_actor(dgx_ge_kinds_t *kinds, const dgx_ge_pocket_t *record, int x, int y, uint32_t now_ms, dgx_ge_actor_t *actor);
 
 /*
+ * A thing taken by one whose hit sent it the event (the game has sent it, its matrix has answered), as its kind says
+ * (take on <event>, dgx_ge_take_rule), done to the taker as far as the engine can: into its pockets, as many of the
+ * stack as go in (thing->amount the rest), and one of them drawn into its hand at the point; the thing's actor held at
+ * its point (the actor as the game gives it: where the game keeps it while it is held); the taker told its event, at
+ * now. What is the game's is said in taken: how many went, whether nothing of it lies where it lay any more (the game
+ * takes it out of its scene and its world; some left: the count of its record), the box to show (searched), the talk
+ * to start. False: not taken so (no rule for the event, no pockets, none went in, no hand free).
+ */
+typedef struct {
+    dgx_ge_take_t rule;
+    int           count; /* how many of it went (into the pockets, into the hand) */
+    bool          gone;  /* nothing of it lies where it lay */
+} dgx_ge_taken_t;
+bool dgx_ge_take(dgx_ge_actor_t *taker, dgx_ge_actor_t *thing, int event, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx,
+                 dgx_ge_taken_t *taken);
+
+/*
  * One thing of a kind drawn from the holder's pockets into its hand at a
  * point (draw in a script): an actor of the pockets held there, in the script
  * it was put away in, its first steps made (its masks in a hand). False: none there, the point holds something, or no

@@ -44,7 +44,11 @@ extern "C" {
  *            pockets u8 (places a character has), stack u8 (how many of the kind
  *            go into one place, 0 as 1), keys u16: where in the code the table of
  *            the keys rules lies + 1 (0 none; a blob made before them has 0): a
- *            u16 a script, where its rules begin in the code + 1, 0 none
+ *            u16 a script, where its rules begin in the code + 1, 0 none; when
+ *            the code goes on past that table, a u16 after it: where the take
+ *            rules lie + 1 (0 none): count u8, then each 6 bytes, the event u8,
+ *            how u8 (DGX_GE_TAKE_*), the point u8 (0xFF none), the event for
+ *            the taker u8 (0xFF none), the talk u16 (a blob, 0xFFFF none)
  *   scripts  2 bytes each: where in the code the script begins
  *   params   2 bytes each: the value it starts with
  *   matrix   scripts * events cells of 2 bytes: target script + 1 (0 empty), when
@@ -105,6 +109,7 @@ typedef struct {
     const uint8_t *table, *initial, *matrix, *code;
     const uint8_t *tables;      /* its constant tables, after the code (table name 1 2 3): NULL none */
     const uint8_t *keys;        /* its keys rules by script (dgx_ge_actor_control), in the code: NULL none */
+    const uint8_t *takes;       /* what is done with one of it taken (take on), in the code: NULL none */
     uint32_t       tables_size;
 } dgx_ge_anim_t;
 
@@ -509,6 +514,22 @@ void dgx_ge_actor_start(dgx_ge_actor_t *actor, const dgx_ge_anim_t *anim, int sc
  * made since stay made).
  */
 bool dgx_ge_actor_event(dgx_ge_actor_t *actor, int event, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx);
+
+/*
+ * What is done with a thing of a kind taken (take on <event>: of its animation): into the taker's pockets, as many of
+ * its stack as go in (and one drawn into the taker's hand at a point); held in the taker's hand at a point, the thing's
+ * actor itself; searched, what it holds shown by the game. The taker told an event, the game a talk to start.
+ */
+enum { DGX_GE_TAKE_NONE, DGX_GE_TAKE_POCKETS, DGX_GE_TAKE_HAND, DGX_GE_TAKE_SEARCH };
+typedef struct {
+    uint8_t how;   /* DGX_GE_TAKE_* */
+    int16_t point; /* the taker's point: a pocket's thing drawn there (-1 none), held there */
+    int16_t event; /* told to the taker, -1 none */
+    int32_t talk;  /* a dialog of the pack (its blob) the game starts, -1 none */
+} dgx_ge_take_t;
+
+/* What a kind says is done with one of it taken by this event (the event its taker's hit sent it); false: not taken so. */
+bool dgx_ge_take_rule(const dgx_ge_anim_t *kind, int event, dgx_ge_take_t *take);
 
 /*
  * The keys rules of the script the actor is in (keys <scripts> of the animation): what the buttons of this input make

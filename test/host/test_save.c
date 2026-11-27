@@ -281,7 +281,7 @@ int main(int argc, char **argv)
         dgx_ge_world_t *w6 = dgx_ge_world_create(4);
         CHECK(w6 && dgx_ge_world_boxes(w6, &kinds, 2, 3));
         wrong.world = w6;
-        wrong.pockets[2].pockets = two2, memcpy(wrong.pockets[2].tag, "NONE", 4);
+        wrong.pockets[2].pockets = two2, wrong.pockets[2].tag = "NONE";
         CHECK(!dgx_ge_state_load(&wrong, &l, 1000) && dgx_ge_world_next(w6, 1, -1) == -1);
         /* as saved: every part, the times moved on, the game's own chunk where the game reads it */
         wrong.pockets[2].pockets = NULL;

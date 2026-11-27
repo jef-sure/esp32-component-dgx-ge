@@ -121,6 +121,12 @@ The language, a statement a line, '#' to the end of a line is a comment:
     on stop: run -> stopping branch at the next branch point (or the end)
     on jump: stand -> leap end      where the script would go on to another or hold
 
+    take on taken: pockets draw hand, event pickup_sword, talk FOUND_SWORD
+                                    what is done with one of this kind taken by that event (its taker's hit
+                                    sent it): pockets (into the taker's, as many of a stack as go; draw <point>:
+                                    one into its hand there), hand <point> (held there), search (what it holds
+                                    shown by the game); event: told to the taker; talk: a dialog of the pack added
+                                    before, the game starts it (dgx_ge_take)
     keys alive                      a piece of keys rules (one name, no script or group): put in by include
         stop if dead
     keys stand, run                 the keys rules of these scripts (or groups), looked at once a tick by
@@ -715,7 +721,8 @@ def whole(value, low, high, where):
 
 
 KEYS_WORDS = ("event", "use", "signal", "stop", "include")  # what a line of keys rules does
-USE_FWD, USE_BACK = 1 << 30, 1 << 31  # use: the arrow forward, back (as the actor faces when the line does it)
+USE_FWD, USE_BACK = 1 << 30, 1 << 31
+TAKE = {"pockets": 1, "hand": 2, "search": 3}  # DGX_GE_TAKE_*  # use: the arrow forward, back (as the actor faces when the line does it)
 K = {"end": 0, "line": 1, "event": 2, "use": 3, "signal": 4, "stop": 5}
 
 
@@ -895,6 +902,7 @@ def assemble(text, images=None, points=None, events=None, kinds=None, timers=Non
     fixups = []           # (offset of the operand, target name, op offset, where)
     event_fixups = []     # (offset of an event of a hit, its name, where): events may come after the scripts
     hits_at = None        # where the HITS being written begins, while hit lines follow one another
+    takes = []            # what is done with one of it taken: (event, how, point, the taker's event, talk, where)
     keys_blocks = []      # the keys rules: (names, [lines], where); a line: ("include", name, where) or (actions, condition, where)
     in_keys = None        # the lines of the keys block being written, while its lines follow
     current = None
@@ -937,7 +945,7 @@ def assemble(text, images=None, points=None, events=None, kinds=None, timers=Non
         if in_keys is not None and word in KEYS_WORDS:
             in_keys.append(keys_line(line, where))
             continue
-        if word in ("keys", "script", "label", "on", "group", "event", "param", "define", "table", "game", "pockets", "stack"):
+        if word in ("keys", "script", "label", "on", "group", "event", "param", "define", "table", "game", "pockets", "stack", "take"):
             in_keys = None
         elif in_keys is not None:
             raise AnimError(f"{where}: '{word}' in keys rules: event, use, signal, stop or include")
@@ -999,6 +1007,42 @@ def assemble(text, images=None, points=None, events=None, kinds=None, timers=Non
         elif word == "group":
             name, _, members = rest.partition(":")
             groups[name.strip()] = [m.strip() for m in members.split(",") if m.strip()]
+        elif word == "take":
+            # what is done with one of it taken: by the event a taker's hit sends it
+            m = re.fullmatch(r"on\s+(\w+)\s*:\s*(.+)", rest)
+            usage = "take on <event>: pockets [draw <point>] | hand <point> | search[, event <event>][, talk <dialog>]"
+            if not m:
+                raise AnimError(f"{where}: {usage}")
+            parts = split_top(m.group(2))
+            words = parts[0].split()
+            if words == ["pockets"] or (len(words) == 3 and words[:2] == ["pockets", "draw"]):
+                how, point = TAKE["pockets"], words[2] if len(words) == 3 else None
+            elif len(words) == 2 and words[0] == "hand":
+                how, point = TAKE["hand"], words[1]
+            elif words == ["search"]:
+                how, point = TAKE["search"], None
+            else:
+                raise AnimError(f"{where}: {usage}")
+            if point is not None and point not in points:
+                raise AnimError(f"{where}: take: no point '{point}' of the pictures")
+            tell, talk = None, 0xFFFF
+            for part in parts[1:]:
+                what, _, name = part.partition(" ")
+                name = name.strip()
+                if what == "event" and re.fullmatch(r"\w+", name) and tell is None:
+                    tell = name
+                elif what == "talk" and name and talk == 0xFFFF:
+                    if name.isdigit():
+                        talk = _int(name, 0, 65534, where)
+                    elif name in kinds:
+                        talk = kinds[name]
+                    else:
+                        raise AnimError(f"{where}: talk {name}: no blob of that name (a dialog added to the pack before this)")
+                else:
+                    raise AnimError(f"{where}: {usage}")
+            if any(t[0] == m.group(1) for t in takes):
+                raise AnimError(f"{where}: take on {m.group(1)}: given already")
+            takes.append((m.group(1), how, 0xFF if point is None else points[point], tell, talk, where))
         elif word == "on":
             m = re.fullmatch(r"(\w+)\s*:\s*(\w+)\s*->\s*(\w+)\s+(now|branch|end)", rest)
             if not m:
@@ -1494,8 +1538,24 @@ def assemble(text, images=None, points=None, events=None, kinds=None, timers=Non
 
     index = {s: i for i, s in enumerate(scripts)}
     keys_at = 0
-    if keys_blocks:
+    if keys_blocks or takes:
         keys_at = keys_code(code, keys_blocks, index, groups, declared, events, defines, params, kinds, timers, tables, games, game_vars) + 1
+    if takes:
+        # past the table of the keys rules: where the take rules lie + 1, then they
+        block = bytes([len(takes)])
+        for event, how, point, tell, talk, where in takes:
+            if event not in declared:
+                raise AnimError(f"{where}: take on {event}: no such event of this animation")
+            if tell is not None and tell not in events:
+                if not shared:
+                    raise AnimError(f"{where}: take: no event '{tell}'")
+                events.append(tell)  # an event of the pack, the taker's: whoever takes may answer it
+            if tell is not None and events.index(tell) > 254:
+                raise AnimError(f"{where}: 255 events at most")
+            block += struct.pack("<BBBBH", events.index(event), how, point, 0xFF if tell is None else events.index(tell), talk)
+        code += struct.pack("<H", len(code) + 2 + 1) + block
+        if len(code) > 65535:
+            raise AnimError("the code is too large with its take rules")
 
     matrix = [[(0, 0)] * len(events) for _ in scripts]
     filled = {}  # (script, event) -> where it was filled

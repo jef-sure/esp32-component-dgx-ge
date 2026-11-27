@@ -104,7 +104,7 @@ typedef struct {
     dgx_ge_vars_t        *vars;
     struct {
         dgx_ge_pockets_t *pockets; /* NULL: none here */
-        char              tag[4];  /* its chunk's tag: one of its own for each (a hero's, a guard's) */
+        const char       *tag;     /* its chunk's tag, four letters: one of its own for each (a hero's, a guard's) */
     } pockets[DGX_GE_STATE_POCKETS];
 } dgx_ge_state_t;
 

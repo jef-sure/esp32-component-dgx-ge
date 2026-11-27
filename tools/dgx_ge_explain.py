@@ -48,6 +48,14 @@ T = {
     "lost_or": {"ru": " или ", "en": " or "},
     "between": {"ru": "События между видами", "en": "Events between kinds"},
     "tint": {"ru": "окраска кадра, слой {l}: цвет {c}, сила {a} из 255", "en": "the frame tinted, layer {l}: color {c}, {a} of 255"},
+    "take": {"ru": "Когда взят", "en": "When taken"},
+    "take_on": {"ru": "по событию {e}: {a}", "en": "by the event {e}: {a}"},
+    "take_pockets": {"ru": "в карманы взявшего, сколько войдёт, остальное лежит", "en": "into the taker's pockets, as many as go in, the rest lies"},
+    "take_draw": {"ru": "одна — ему в руку {p}", "en": "one into its hand {p}"},
+    "take_hand": {"ru": "в руку {p} взявшего", "en": "held in the taker's hand {p}"},
+    "take_search": {"ru": "обыск: игра показывает, что внутри", "en": "searched: the game shows what it holds"},
+    "take_event": {"ru": "взявшему — {e}", "en": "the taker told {e}"},
+    "take_talk": {"ru": "разговор {t}", "en": "the talk {t}"},
     "keys": {"ru": "Кнопки (раз в тик, строки по порядку)", "en": "Buttons (once a tick, the lines in order)"},
     "keys_piece": {"ru": "кусок {n}, его вставляют в правила", "en": "the piece {n}, included in rules"},
     "keys_if": {"ru": "если {c}: {a}", "en": "if {c}: {a}"},
@@ -200,6 +208,7 @@ class Kind:
         self.rules, self.scripts = [], []  # rules: (event, source, target, when); scripts: (name, [(word, rest)])
         self.pockets, self.stack = None, None
         self.keys = []  # the keys rules: (names, [lines])
+        self.takes = []  # take on <event>: ..., as written after take
         current, keys = None, None
         for raw in text.splitlines():
             line = raw.split("#", 1)[0].strip()
@@ -211,7 +220,9 @@ class Kind:
                 keys.append(line)
                 continue
             keys = None
-            if word == "keys":
+            if word == "take":
+                self.takes.append(rest)
+            elif word == "keys":
                 keys = []
                 self.keys.append(([n.strip() for n in rest.split(",")], keys))
                 current = None
@@ -726,6 +737,29 @@ def explain(text, lang="ru", words=None, masks=None, title=None):
             else:
                 source = t.plain(src)
             out.append("- " + _t("rule", lang, e=t.word(e), src=source, dst=t.plain(dst), when=when[w]))
+    if kind.takes:
+        out.append(f"\n### {T['take'][lang]}\n")
+        for rest in kind.takes:
+            m = re.fullmatch(r"on\s+(\w+)\s*:\s*(.+)", rest)
+            if not m:
+                continue
+            parts = [p.strip() for p in m.group(2).split(",")]
+            words, said = parts[0].split(), []
+            if words[:1] == ["pockets"]:
+                said.append(_t("take_pockets", lang))
+                if len(words) == 3:
+                    said.append(_t("take_draw", lang, p=t.word(words[2])))
+            elif words[:1] == ["hand"] and len(words) == 2:
+                said.append(_t("take_hand", lang, p=t.word(words[1])))
+            elif words == ["search"]:
+                said.append(_t("take_search", lang))
+            for part in parts[1:]:
+                what, _, name = part.partition(" ")
+                if what == "event":
+                    said.append(_t("take_event", lang, e=t.word(name.strip())))
+                elif what == "talk":
+                    said.append(_t("take_talk", lang, t=t.word(name.strip())))
+            out.append("- " + _t("take_on", lang, e=t.word(m.group(1)), a="; ".join(said)) + ".")
     if kind.keys:
         out.append(f"\n### {T['keys'][lang]}\n")
         scripts = set(names) | set(kind.groups)
