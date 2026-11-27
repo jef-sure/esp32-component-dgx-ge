@@ -1,6 +1,9 @@
 # Changes
 
-## 0.7.5 - unreleased
+## 0.7.5 - 2026-11-27
+
+The packer numbers a talk of `take` that names a dialog added later. The
+engine's C as in 0.7.4; the components as in 0.7.4.
 
 - **`talk` of `take` names a dialog the pack adds later too**: the packer
   writes its number in when the dialog is added (`Pack.add_dialog`), so a
