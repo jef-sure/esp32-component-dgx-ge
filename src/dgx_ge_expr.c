@@ -50,6 +50,7 @@ static float key_value(unsigned code, const dgx_ge_actor_t *who)
     const unsigned        k = code & 31u, how = code >> 5 & 3u;
     const uint32_t        key = k == KEY_FWD ? dgx_ge_expr_arrow(who, false) : k == KEY_BACK ? dgx_ge_expr_arrow(who, true) : k < 30 ? 1u << k : 0;
     if (!in) return 0;
+    if (k == KEY_TAP) return (how == KEY_PRESSED ? in->pointer.pressed : in->pointer.down) ? 1.0f : 0.0f; /* the pointer: used by none */
     const uint32_t keys = how == KEY_HELD ? in->held : how == KEY_FRESH ? in->held & ~in->used : how == KEY_PRESSED ? in->pressed : 0;
     return (keys & key) ? 1.0f : 0.0f;
 }

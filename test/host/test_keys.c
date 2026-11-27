@@ -184,6 +184,17 @@ int main(int argc, char **argv)
     press(&in, 0);
     CHECK(!dgx_ge_actor_control(&a, &in, 100, say, NULL) && heard.count == 0);
 
+    /* a tap: the pointer just down, not held down (key(tap) is that) */
+    hear_none();
+    memset(&in, 0, sizeof in);
+    dgx_ge_actor_start(&a, &hero, KY_HERO_SCRIPT_RUNNING, 50, 50, 0);
+    dgx_ge_input_pointer(&in, 5, 5, true);
+    press(&in, 0);
+    CHECK(!dgx_ge_actor_control(&a, &in, 100, say, NULL) && heard.count == 1 && heard.signals[0] == 11);
+    hear_none();
+    dgx_ge_input_pointer(&in, 5, 5, true); /* still down: no tap */
+    CHECK(!dgx_ge_actor_control(&a, &in, 200, say, NULL) && heard.count == 0);
+
     /* a script with no rules, a kind with none, no input: nothing */
     dgx_ge_actor_start(&a, &hero, KY_HERO_SCRIPT_LEAP, 50, 50, 0);
     press(&in, DGX_GE_KEY_RIGHT | DGX_GE_KEY_UP);

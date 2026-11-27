@@ -96,7 +96,8 @@ The language, a statement a line, '#' to the end of a line is a comment:
         goto leap if key(fwd) and pressed(a)   a button of the same input, 1 or 0: key() held, fresh() held and not
                                     used by a move (use, below), pressed() went down since the last look; the names
                                     of a pad (left right up down a action b x y start select home lb rb lt rt l3 r3)
-                                    and fwd, back: the arrow the actor faces, the one behind it; not in a path
+                                    and fwd, back: the arrow the actor faces, the one behind it; tap: the pointer, a
+                                    finger on the display (pressed(tap): it touched since); not in a path
         goto lies if in(down_pictures, image)   image: the picture the actor shows now (-1 none);
                                     in(TABLE, value): 1 when the value is one of the table's numbers
         timer start bomb            a timer of the pack (pack.add_timer) started, its owner the one whose script
@@ -202,7 +203,8 @@ AXES = ("lx", "ly", "rx", "ry", "lt", "rt")  # axis(NAME): the axes of a pad in 
 # the buttons of a pad by their names and the numbers of their bits (DGX_GE_KEY_*, as dgx_ge_key_named names them, but
 # for back: here the arrow back, by the way the actor faces, as fwd is the arrow forward; the button BACK is select)
 KEYS = {"left": 0, "right": 1, "up": 2, "down": 3, "action": 4, "a": 4, "start": 5, "select": 6, "b": 7, "x": 8, "y": 9,
-        "home": 10, "lb": 11, "rb": 12, "lt": 13, "rt": 14, "l3": 15, "r3": 16, "fwd": 30, "back": 31}
+        "home": 10, "lb": 11, "rb": 12, "lt": 13, "rt": 14, "l3": 15, "r3": 16, "tap": 29, "fwd": 30, "back": 31}
+# tap: the pointer, a finger on the display (key, fresh: down; pressed: went down); no button: use takes it not
 KEY_HOW = {"key": 0, "fresh": 1, "pressed": 2}  # key(): held; fresh(): held and not used by a move; pressed(): went down this tick
 ARROWS = (0, 1, 2, 3)
 WORDS = ("and", "or", "not", "its", "game", "game_var")  # of the language: no name may be one
@@ -753,10 +755,10 @@ def keys_line(line, where):
             for name in operand.replace(",", " ").split():
                 if name == "arrows":
                     bits |= sum(1 << k for k in ARROWS)
-                elif name in KEYS:
+                elif name in KEYS and name != "tap":
                     bits |= USE_FWD if name == "fwd" else USE_BACK if name == "back" else 1 << KEYS[name]
                 else:
-                    raise AnimError(f"{where}: use {name}: no such button ({', '.join(KEYS)}, arrows)")
+                    raise AnimError(f"{where}: use {name}: no such button ({', '.join(k for k in KEYS if k != 'tap')}, arrows)")
             done.append(("use", bits))
         else:
             raise AnimError(f"{where}: '{part}': a line of keys rules is event <name>, use <buttons>, signal <n>, stop, "

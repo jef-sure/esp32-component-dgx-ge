@@ -40,6 +40,7 @@ keys turned, down_turned
 keys running
     event ran if key(a)       # goes on: the next line reads it in the script the event led to
     signal 9 if image == 5    # RUN
+    signal 11 if pressed(tap) # a finger on the display, just now
 
 script stand
     frame STAND 100ms

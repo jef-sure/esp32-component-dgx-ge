@@ -111,15 +111,6 @@ static void say(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, ui
     }
 }
 
-/*
- * A tap on the display: a hop, as A or B. What the buttons do is the robot's own, its keys rules in BOT.anim
- * (dgx_ge_actor_control); a tap is no button of a pad, so the game tells it.
- */
-static void tapped(const dgx_ge_input_t *input, uint32_t now)
-{
-    if (input->pointer.pressed) dgx_ge_actor_event(&bot, HELLO_BOT_EVENT_HOP, now, say, NULL);
-}
-
 void app_main(void)
 {
 #if HELLO_TOUCH_FW
@@ -214,7 +205,6 @@ void app_main(void)
         /* the steps whose time has come first, then what the buttons and a tap make of what it now is */
         dgx_ge_actor_advance(&bot, now, say, NULL);
         dgx_ge_actor_control(&bot, &input, now, say, NULL);
-        tapped(&input, now);
 
         /* what is seen in this frame: the robot and the label */
         dgx_ge_scene_actors_begin(scene);

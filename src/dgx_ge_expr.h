@@ -34,8 +34,8 @@
  * ROTATION: the turn of the actor whose expression it is, degrees clockwise (0, 90, 180, 270; no actor: 0).
  * KEY u8: a button of the input the game gave (dgx_ge_expr_input; in dgx_ge_actor_control, the one given there), 1 or
  * 0: bits 0-4 the button, its bit's number of DGX_GE_KEY_* (KEY_FWD, KEY_BACK: the arrow forward, back, by the way the
- * actor faces), bits 5-6 how (KEY_HELD held now, KEY_FRESH held and not used by a move, KEY_PRESSED went down since
- * the last look); no input: 0.
+ * actor faces; KEY_TAP: the pointer, a finger on the display), bits 5-6 how (KEY_HELD held now, KEY_FRESH held and not
+ * used by a move, KEY_PRESSED went down since the last look; the pointer: down, down, went down); no input: 0.
  * IMAGE: the picture the actor whose expression it is shows now (-1 none; no actor: -1).
  * IN u16: 1 when the number on the stack is one of a table of the animation (at that offset of its tables), else 0.
  *
@@ -60,7 +60,7 @@ enum { E_NUM = 1, E_PARAM, E_T, E_ADD, E_SUB, E_MUL, E_DIV, E_NEG, E_MIN, E_MAX,
        E_AND_THEN, E_OR_ELSE, E_TRUTH, E_IF_NOT, E_JUMP, E_AXIS, E_MUSIC, E_VAR, E_ROTATION, E_KEY, E_IMAGE, E_IN };
 
 /* KEY: the arrow forward and back, by the way the actor faces; how the button is read (bits 5-6). */
-enum { KEY_FWD = 30, KEY_BACK = 31 };
+enum { KEY_TAP = 29, KEY_FWD = 30, KEY_BACK = 31 };
 enum { KEY_HELD = 0, KEY_FRESH = 1, KEY_PRESSED = 2 };
 
 /* What ITS reads beyond the params of the one found. */

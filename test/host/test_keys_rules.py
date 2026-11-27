@@ -35,7 +35,7 @@ check(KEYS["fwd"] == 30 and KEYS["back"] == 31 and KEYS["select"] == 6 and KEYS[
 
 # a button: its number, how it is read in bits 5-6
 games = []
-for text, code in (("key(up)", 2), ("fresh(fwd)", 1 << 5 | 30), ("pressed(select)", 2 << 5 | 6), ("key(back)", 31), ("fresh(r3)", 1 << 5 | 16)):
+for text, code in (("pressed(tap)", 2 << 5 | 29), ("key(up)", 2), ("fresh(fwd)", 1 << 5 | 30), ("pressed(select)", 2 << 5 | 6), ("key(back)", 31), ("fresh(r3)", 1 << 5 | 16)):
     got = Expr(text, {}, {}, False, "t", games=games).code()
     check(got == bytes([2, EXPR["key"], code]), f"{text}: {got.hex()}")
 check(Expr("image", {}, {}, False, "t", games=games).code() == bytes([1, EXPR["image"]]), "image")
@@ -114,6 +114,7 @@ refused(TEXT + "keys s\n    stop\n", "a script given rules twice")
 refused(TEXT.replace("keys s\n", "keys s, nosuch\n"), "a block of a name that is none")
 refused(TEXT.replace("signal 3 + 4", "signal dead"), "a signal not a constant")
 refused(TEXT.replace("use arrows back", "use nose"), "use of no button")
+refused(TEXT.replace("use arrows back", "use tap"), "use of the pointer")
 refused(TEXT.replace("keys alive", "keys s"), "two blocks of one script (a piece named as a script is rules of it)")
 # a group gives its scripts the same block
 grouped = assemble(TEXT.replace("keys s\n", "keys both\n").replace("on jump", "group both: s, t\non jump")).blob

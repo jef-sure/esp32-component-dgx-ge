@@ -1,6 +1,6 @@
 # The one actor of hello: it stands, walks while an arrow is held, hops at a tap or a button.
-# What it does is here, as data, its buttons too (keys, below); the game gives it the buttons, tells
-# it of a tap (hop) and hears what it says (a sound to play, a signal that it has hopped).
+# What it does is here, as data, its buttons and a tap too (keys, below); the game gives it its input
+# and hears what it says (a sound to play, a signal that it has hopped).
 event walk, stop, hop, turn
 
 # it stops so far from a side of the game's screen (320 points wide, hello.json) that a hop on the
@@ -10,15 +10,16 @@ define SIDE 22
 
 # what the buttons do, once a tick: an arrow turns it that way if it stands and walks on, unless the
 # side of the screen is ahead; no arrow forward, or the side ahead: it stops (after the stride it is
-# in); A or B: a hop. An event it has no rule for where it is (a hop in the air) does nothing.
+# in); A or B, or a tap on the display: a hop. An event it has no rule for where it is (a hop in the
+# air) does nothing.
 keys stand
     event turn if key(back) and not (key(left) and x <= SIDE) and not (key(right) and x >= WIDTH - SIDE)
     event walk if key(fwd) and not (key(left) and x <= SIDE) and not (key(right) and x >= WIDTH - SIDE)
-    event hop if pressed(a) or pressed(b)
+    event hop if pressed(a) or pressed(b) or pressed(tap)
 
 keys walk
     event stop if not key(fwd) or (key(left) and x <= SIDE) or (key(right) and x >= WIDTH - SIDE)
-    event hop if pressed(a) or pressed(b)
+    event hop if pressed(a) or pressed(b) or pressed(tap)
 
 script stand
     frame BOT_STAND 1000ms

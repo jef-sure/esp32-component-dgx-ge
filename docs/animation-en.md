@@ -355,7 +355,9 @@ gamepad (`left`, `right`, `up`, `down`, `a` or `action`, `b`, `x`, `y`,
 `start`, `select`, `home`, `lb`, `rb`, `lt`, `rt`, `l3`, `r3`) and two more:
 `fwd`, the arrow the actor faces, and `back`, the arrow behind it. Facing
 right, `fwd` is the right arrow; mirrored, the left; turned 90, the down
-arrow. (The gamepad's BACK button is `select` here.) With no input, every
+arrow. (The gamepad's BACK button is `select` here.) `tap` is the pointer,
+a finger on the display: `pressed(tap)` it touched since the last look,
+`key(tap)` it is down; `use` takes no tap. With no input, every
 button is 0; not in `path`, tiles or dialog conditions, for the same
 reasons as axes.
 
