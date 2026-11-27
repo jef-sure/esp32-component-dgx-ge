@@ -1001,7 +1001,9 @@ take on taken: search                                                     # a he
 | `search` | nothing moves: the game shows what it holds |
 
 `event <name>` is told to the taker, `talk <dialog>` is a dialog of the
-pack (added before the kind) for the game to start. A kind with no `take`
+pack for the game to start (added before the kind or after it: the packer
+writes its number in once it has it, and refuses the pack if it never
+comes). A kind with no `take`
 for the event is not taken by it (a poison that only hurts the hand).
 
 The game, as its hand meets a thing, sends it the hit's event as always,

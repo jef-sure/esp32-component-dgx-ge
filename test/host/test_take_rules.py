@@ -65,6 +65,38 @@ for text, what in (("take on nothing: pockets\n", "an event not declared"), ("ta
 # a take after a keys block ends the block
 done = assemble("event picked, jump\nkeys lying\n    event jump if key(up)\ntake on picked: search\n" + BODY)
 check(done.scripts == ["lying"], "a take after a keys block")
+# a talk named by a dialog the pack adds after the kind: its number written in then; never added: the pack refused
+import tempfile  # noqa: E402
+from dgx_ge_pack import Pack  # noqa: E402
+
+pack = Pack("TK")
+pack.add_set("ART", [(255, 0, 0)])
+pack.add_image("PIC", 0, 1, 1, [1], 1, (0, 0))
+coin = pack.add_anim("COINS", "event picked\ntake on picked: pockets, talk FOUND\nscript lying\n    frame PIC 100ms\n    hold\n")
+check([t[2] for t in pack.late_talks] == ["FOUND"], f"the talk waits for its dialog: {pack.late_talks}")
+found = pack.add_dialog('dialog found\nroles kid COINS\n    say kid "a coin" 1s\n    end\n')
+blob = pack.blobs[coin][1]
+code, scripts = code_of(blob)
+table = struct.unpack_from("<H", blob, 18)[0] - 1
+at = struct.unpack_from("<H", code, table + 2 * scripts)[0] - 1
+check(struct.unpack_from("<H", code, at + 5)[0] == found and not pack.late_talks, f"the dialog's number written in: {code[at:].hex()} {found}")
+with tempfile.TemporaryDirectory() as out:
+    lonely = Pack("TL")
+    lonely.add_set("ART", [(255, 0, 0)])
+    lonely.add_image("PIC", 0, 1, 1, [1], 1, (0, 0))
+    lonely.add_anim("COINS", "event picked\ntake on picked: pockets, talk NOWHERE\nscript lying\n    frame PIC 100ms\n    hold\n")
+    try:
+        lonely.write(os.path.join(out, "p.pack"), os.path.join(out, "p.h"))
+        failed.append("written: a talk of no dialog")
+    except ValueError as e:
+        check("NOWHERE" in str(e), f"the reason: {e}")
+# alone (not in a pack), a talk of no blob is refused at once
+try:
+    assemble("event picked\ntake on picked: search, talk NOWHERE\n" + BODY)
+    failed.append("taken alone: a talk of no blob")
+except AnimError:
+    pass
+
 # the explainer
 for lang, words in (("en", ("When taken", "by the event `picked`: into the taker's pockets, as many as go in, the rest lies; one into its hand `hand`; "
                             "the taker told `got`; the talk `TALE`")),

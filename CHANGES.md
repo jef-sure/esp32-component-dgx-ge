@@ -1,5 +1,13 @@
 # Changes
 
+## 0.7.5 - unreleased
+
+- **`talk` of `take` names a dialog the pack adds later too**: the packer
+  writes its number in when the dialog is added (`Pack.add_dialog`), so a
+  document of the sprite editor, whose dialogs come after its animations,
+  names its dialogs by name; one never added refuses the pack as it is
+  written. An animation assembled alone still refuses a talk of no blob.
+
 ## 0.7.4 - 2026-11-27
 
 The engine's state saved in one call, the board's buttons as the engine's

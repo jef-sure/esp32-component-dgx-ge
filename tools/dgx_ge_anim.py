@@ -126,7 +126,8 @@ The language, a statement a line, '#' to the end of a line is a comment:
                                     sent it): pockets (into the taker's, as many of a stack as go; draw <point>:
                                     one into its hand there), hand <point> (held there), search (what it holds
                                     shown by the game); event: told to the taker; talk: a dialog of the pack added
-                                    before, the game starts it (dgx_ge_take)
+                                    to the pack (before, or after: the pack numbers it then), the game starts it
+                                    (dgx_ge_take)
     keys alive                      a piece of keys rules (one name, no script or group): put in by include
         stop if dead
     keys stand, run                 the keys rules of these scripts (or groups), looked at once a tick by
@@ -210,7 +211,9 @@ ITS_BODY = {"vx": 0xF0, "vy": 0xF1, "image": 0xF2, "script": 0xF3, "flip": 0xF4,
 ITS_CELL = {"tile": 0xF5, "mod": 0xF6, "cell": 0xF7}
 STACK_MAX = 16  # the runtime's stack of an expression
 
-Assembled = namedtuple("Assembled", "blob scripts events params games", defaults=((),))
+# talks: the talks of take named by a blob not known when the text was made (a dialog the pack adds later): (where in the
+# blob the u16 of its number lies, its name), for the pack to write the number in once it knows it (Pack.add_dialog)
+Assembled = namedtuple("Assembled", "blob scripts events params games talks", defaults=((), ()))
 WHEN = {"now": 0, "branch": 1, "end": 2}
 
 
@@ -847,7 +850,7 @@ def keys_code(code, blocks, index, groups, declared, events, defines, params, ki
 
 
 def assemble(text, images=None, points=None, events=None, kinds=None, timers=None, kind_params=None, own=None, constants=None, masks=None,
-             musics=None, game_vars=None):
+             musics=None, game_vars=None, late_talks=False):
     """
     The blob of a text, and the names of its scripts, events and params in
     order: Assembled(blob, scripts, events, params, games).
@@ -873,6 +876,8 @@ def assemble(text, images=None, points=None, events=None, kinds=None, timers=Non
     them their notes, Pack.add_music).
     game_vars: the names of the game's variables (Pack.add_variable), by their numbers: game_var.<name> reads one, set and
     add game_var.<name> write it; a question to the game (game <name>) may not be named as one.
+    late_talks: a talk of take named by no blob of kinds is left for the pack (Assembled.talks), a dialog it adds later;
+    False: refused.
     """
     images = images or {}
     points = points or {}
@@ -1036,6 +1041,8 @@ def assemble(text, images=None, points=None, events=None, kinds=None, timers=Non
                         talk = _int(name, 0, 65534, where)
                     elif name in kinds:
                         talk = kinds[name]
+                    elif late_talks and re.fullmatch(r"\w+", name):
+                        talk = name  # the pack's to number: a dialog it adds later
                     else:
                         raise AnimError(f"{where}: talk {name}: no blob of that name (a dialog added to the pack before this)")
                 else:
@@ -1538,6 +1545,7 @@ def assemble(text, images=None, points=None, events=None, kinds=None, timers=Non
 
     index = {s: i for i, s in enumerate(scripts)}
     keys_at = 0
+    late = []  # talks named for the pack to number: (where in the code, the name)
     if keys_blocks or takes:
         keys_at = keys_code(code, keys_blocks, index, groups, declared, events, defines, params, kinds, timers, tables, games, game_vars) + 1
     if takes:
@@ -1552,6 +1560,9 @@ def assemble(text, images=None, points=None, events=None, kinds=None, timers=Non
                 events.append(tell)  # an event of the pack, the taker's: whoever takes may answer it
             if tell is not None and events.index(tell) > 254:
                 raise AnimError(f"{where}: 255 events at most")
+            if isinstance(talk, str):
+                late.append((len(code) + 2 + len(block) + 4, talk))  # in the code, for now
+                talk = 0xFFFF
             block += struct.pack("<BBBBH", events.index(event), how, point, 0xFF if tell is None else events.index(tell), talk)
         code += struct.pack("<H", len(code) + 2 + 1) + block
         if len(code) > 65535:
@@ -1589,4 +1600,5 @@ def assemble(text, images=None, points=None, events=None, kinds=None, timers=Non
     blob += b"".join(struct.pack("<BB", t, w) for row in matrix for t, w in row)
     blob += bytes(code)
     blob += bytes(table_bytes)  # none: the blob as it was without tables
-    return Assembled(bytes(blob), scripts, list(events), names, list(games))
+    at_code = len(blob) - len(table_bytes) - len(code)
+    return Assembled(bytes(blob), scripts, list(events), names, list(games), tuple((at_code + at, name) for at, name in late))

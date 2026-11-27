@@ -248,6 +248,7 @@ class Pack:
         self.points = {}  # (image, name number) -> (x, y, z): points of pictures, from their origin
         self.point_names = {}  # name -> number, as they come, for the header
         self.anims = []   # (name, scripts, events, params) of blobs of animation
+        self.late_talks = []  # talks of take named by a dialog not added yet: (the blob's number, where its u16 lies, the name)
         self.games = {}   # name of an animation -> the questions to the game it declares (game.<name>), in order
         self.events = []  # the events of the pack, by name: one number for every kind
         self.tilesets = []  # (name, tiles, slots) of blobs of tilesets, for the header
@@ -1868,11 +1869,13 @@ class Pack:
         kind_params = {n: list(ps) for n, _, _, ps in self.anims}
         with _errors_of(path, f"animation {name}"):
             done = assemble(text, images, points, self.events, kinds, self.timers, kind_params, (name, len(self.blobs)), self.constants,
-                            self.script_masks(), musics=self.musics, game_vars=self._variable_names())
+                            self.script_masks(), musics=self.musics, game_vars=self._variable_names(), late_talks=True)
             self._questions_not_variables(done.games)
         self.anims.append((name, done.scripts, done.events, done.params))
         self.games[name] = done.games
-        return self.add_blob(name, done.blob)
+        number = self.add_blob(name, done.blob)
+        self.late_talks += [(number, at, talk) for at, talk in done.talks]
+        return number
 
     def add_anims(self, anims):
         """
@@ -1900,11 +1903,12 @@ class Pack:
         for i, (name, text, path) in enumerate(anims):
             with _errors_of(path, f"animation {name}"):
                 done = assemble(text, images, points, self.events, kinds, self.timers, kind_params, (name, first + i), self.constants,
-                                self.script_masks(), musics=self.musics, game_vars=self._variable_names())
+                                self.script_masks(), musics=self.musics, game_vars=self._variable_names(), late_talks=True)
                 self._questions_not_variables(done.games)
             self.anims.append((name, done.scripts, done.events, done.params))
             self.games[name] = done.games
             self.blobs[first + i] = (name, done.blob)
+            self.late_talks += [(first + i, at, talk) for at, talk in done.talks]
         return list(range(first, first + len(anims)))
 
     def _questions_not_variables(self, questions):
@@ -1935,7 +1939,16 @@ class Pack:
             done = assemble_dialog(text, self.strings, kinds, params, self.events, self.styles, {im[0]: i for i, im in enumerate(self.images)},
                                    self.timers, self.constants, {n: i for i, (n, _) in enumerate(self.fields)}, self._variable_names())
         self.dialogs.append((done.name, done.roles))
-        return self.add_blob(name_of(done.name), done.blob)
+        number = self.add_blob(name_of(done.name), done.blob)
+        self._number_talks(name_of(done.name), number)
+        return number
+
+    def _number_talks(self, name, number):
+        """The talks of take that named this blob before it was added: its number written in where they wait for it."""
+        for blob, at, talk in [t for t in self.late_talks if t[2] == name]:
+            n, data = self.blobs[blob]
+            self.blobs[blob] = (n, data[:at] + struct.pack("<H", number) + data[at + 2:])
+        self.late_talks = [t for t in self.late_talks if t[2] != name]
 
     def add_font(self, name, points=None, mono=False, family=None, postscript=None, source=None, dgx=None, file=None, letters=None,
                  texts=True, typed=False):
@@ -2278,6 +2291,12 @@ class Pack:
         the pack: a board without sound leaves them out of its flash; the sounds' names and numbers stay in the header.
         """
         files = []  # all made first, then written together (write_files): a refusal or a file that cannot be written changes none
+        for blob, _, talk in self.late_talks:
+            # a blob of that name added in another way than as a dialog (add_blob): numbered so too; none: refused
+            known = [i for i, (n, _) in enumerate(self.blobs) if n == talk]
+            if not known:
+                raise ValueError(f"animation {self.blobs[blob][0]}: take ... talk {talk}: no dialog or blob of that name in the pack")
+            self._number_talks(talk, known[0])
         if self.strings.texts:
             self._own_blob("STRINGS", self.strings.blob())  # the strings of the dialogs, once, last
         if self.game:
