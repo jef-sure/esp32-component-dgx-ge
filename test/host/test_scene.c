@@ -42,8 +42,8 @@ int main(void)
     /* a square of 4x4 with its origin at the bottom-left, a 1-bit one of 2x2 */
     static const uint8_t sq_px[] = {0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11};
     static const uint8_t dot_px[] = {0xC0, 0xC0};
-    dgx_image_t sq  = {4, 4, 0, 3, DGX_IMAGE_4BPP, sq_px};
-    dgx_image_t dot = {2, 2, 0, 1, DGX_IMAGE_1BPP, dot_px};
+    dgx_image_t sq  = {.width = 4, .height = 4, .origin_x = 0, .origin_y = 3, .format = DGX_IMAGE_4BPP, .data = sq_px};
+    dgx_image_t dot = {.width = 2, .height = 2, .origin_x = 0, .origin_y = 1, .format = DGX_IMAGE_1BPP, .data = dot_px};
     static const uint8_t red[15] = {5}, blue[15] = {6};
 
     /* the set: a red square in layer 0 at (2, 5); a blue one in layer 2 at (4, 5), before anything of layer 1 */
@@ -116,7 +116,7 @@ int main(void)
     dgx_ge_scene_actor(scene, &(dgx_ge_item_t){.flags = DGX_GE_ITEM_FILL, .clip = {0, 14, W, 2}, .layer = 2, .color = 3});
     static const uint8_t ring_px[] = {0x11, 0x10, 0x10, 0x10, 0x11, 0x10}; /* 3x3, the middle empty */
     static const uint8_t ink7[15]  = {7};
-    dgx_image_t       ring      = {3, 3, 0, 2, DGX_IMAGE_4BPP, ring_px};
+    dgx_image_t       ring      = {.width = 3, .height = 3, .origin_x = 0, .origin_y = 2, .format = DGX_IMAGE_4BPP, .data = ring_px};
     dgx_ge_scene_actor(scene, &(dgx_ge_item_t){.image = &ring, .map = ink7, .x = 2, .y = 5, .layer = 1, .color = 0, .flags = DGX_GE_ITEM_CARD});
     dgx_ge_scene_render(scene);
     CHECK(at(frame, 0, 14) == 3 && at(frame, 31, 15) == 3 && at(frame, 0, 13) == 1);
@@ -293,7 +293,7 @@ int main(void)
      * the origin (the clip only cuts); drawn anew where it lies.
      */
     static const uint8_t dash_px[] = {0x80};
-    dgx_image_t          dash = {2, 1, 0, 0, DGX_IMAGE_1BPP, dash_px};
+    dgx_image_t          dash = {.width = 2, .height = 1, .origin_x = 0, .origin_y = 0, .format = DGX_IMAGE_1BPP, .data = dash_px};
     dgx_ge_scene_reset(scene, 0);
     dgx_ge_scene_window(scene, 0, 0);
     CHECK(dgx_ge_scene_add(scene, &(dgx_ge_item_t){.image = &dash, .x = 3, .y = 2, .clip = dgx_ge_rect(3, 2, 7, 3), .layer = 1, .flags = DGX_GE_ITEM_REPEAT,
@@ -377,7 +377,7 @@ int main(void)
         CHECK(dgx_get_pixel(big, 2 + 7 * 3, 4 + 5 * 3) == large->lut[1]); /* no overlay: the frame as it is */
         /* an overlay whose picture changes in place (a text laid anew, narrower): the box it covered is marked, not the box its picture has now */
         static const uint8_t bar_px[] = {0xF0};
-        dgx_image_t          bar      = {4, 1, 0, 0, DGX_IMAGE_1BPP, bar_px};
+        dgx_image_t          bar      = {.width = 4, .height = 1, .origin_x = 0, .origin_y = 0, .format = DGX_IMAGE_1BPP, .data = bar_px};
         dgx_ge_scene_actors_begin(over);
         CHECK(dgx_ge_scene_actor(over, &(dgx_ge_item_t){.image = &bar, .x = 5, .y = 7, .layer = 1, .color = 2}));
         dgx_ge_scene_render(over);
@@ -550,7 +550,7 @@ int main(void)
         CHECK(keep);
         dgx_ge_scene_reset(keep, 1);
         dgx_image_t       mine  = sq;                                      /* the game's own, given by pointer */
-        const dgx_image_t small = {2, 2, 0, 1, DGX_IMAGE_4BPP, sq_px};    /* the same pixels, 2 x 2 */
+        const dgx_image_t small = {.width = 2, .height = 2, .origin_x = 0, .origin_y = 1, .format = DGX_IMAGE_4BPP, .data = sq_px};    /* the same pixels, 2 x 2 */
         dgx_ge_scene_actors_begin(keep);
         dgx_ge_scene_actor(keep, &(dgx_ge_item_t){.image = &mine, .map = red, .x = 24, .y = 12, .layer = 1});
         dgx_ge_scene_render(keep);
@@ -609,7 +609,7 @@ int main(void)
         uint8_t      *px = ((dgx_vscreen_t *)s8)->v_array;
 #define PX(x, y) px[(y) * 16 + (x)]
         static const uint8_t one_bits[] = {0xA0, 0x60}; /* 3 x 2: 101 / 011 */
-        const dgx_image_t    one = {3, 2, 0, 1, 1, one_bits};
+        const dgx_image_t    one = {.width = 3, .height = 2, .origin_x = 0, .origin_y = 1, .format = 1, .data = one_bits};
         const dgx_ge_rect_t  all = dgx_ge_rect(0, 0, 16, 12);
         memset(px, 9, 16 * 12);
         dgx_ge_item_draw(s8, &(dgx_ge_item_t){.image = &one, .color = 7, .scale = 2}, 4, 4, all, all); /* the origin (0, 1) at 4, 4: from 4, 2 */
@@ -624,7 +624,7 @@ int main(void)
         dgx_ge_item_draw(s8, &(dgx_ge_item_t){.image = &one, .color = 7, .scale = 2}, 4, 4, all, dgx_ge_rect(5, 3, 2, 2)); /* cut */
         CHECK(PX(4, 2) == 9 && PX(5, 3) == 7 && PX(6, 3) == 9 && PX(6, 4) == 7 && PX(5, 4) == 9 && PX(8, 2) == 9 && PX(7, 4) == 9);
         static const uint8_t four_bits[] = {0x30, 0x0F}; /* 2 x 2 of 4 bits: 3 0 / 0 15 */
-        const dgx_image_t    four = {2, 2, 0, 0, 4, four_bits};
+        const dgx_image_t    four = {.width = 2, .height = 2, .origin_x = 0, .origin_y = 0, .format = 4, .data = four_bits};
         static uint8_t       map[15];
         map[2] = 42, map[14] = 43;
         memset(px, 9, 16 * 12);
@@ -633,18 +633,18 @@ int main(void)
         dgx_ge_item_draw(s8, &(dgx_ge_item_t){.image = &four, .scale = 3, .flags = DGX_GE_BLIT_SILHOUETTE, .color = 5}, 8, 0, all, all);
         CHECK(PX(8, 0) == 5 && PX(11, 3) == 5 && PX(11, 0) == 9);
         static const uint8_t eight_bits[] = {200, 0};    /* 2 x 1 of 8 bits */
-        const dgx_image_t    eight = {2, 1, 0, 0, 8, eight_bits};
+        const dgx_image_t    eight = {.width = 2, .height = 1, .origin_x = 0, .origin_y = 0, .format = 8, .data = eight_bits};
         dgx_ge_item_draw(s8, &(dgx_ge_item_t){.image = &eight, .scale = 2}, 0, 8, all, all);
         CHECK(PX(0, 8) == 200 && PX(1, 9) == 200 && PX(2, 8) == 9);
         static const uint8_t dot_bits[] = {0x80};       /* 2 x 1: 10, repeated a step of 4 (twice its width) along a clip */
-        const dgx_image_t    dot = {2, 1, 0, 0, 1, dot_bits};
+        const dgx_image_t    dot = {.width = 2, .height = 1, .origin_x = 0, .origin_y = 0, .format = 1, .data = dot_bits};
         memset(px, 9, 16 * 12);
         dgx_ge_item_draw(s8, &(dgx_ge_item_t){.image = &dot, .color = 1, .scale = 2, .flags = DGX_GE_ITEM_REPEAT, .clip = dgx_ge_rect(0, 10, 11, 2)}, 0, 10,
                          dgx_ge_rect(0, 10, 11, 2), dgx_ge_rect(0, 10, 11, 2));
         CHECK(PX(0, 10) == 1 && PX(1, 11) == 1 && PX(2, 10) == 9 && PX(4, 10) == 1 && PX(8, 11) == 1 && PX(9, 10) == 1 && PX(10, 10) == 9 && PX(11, 10) == 9);
         /* repeated, of an origin not at its top-left (1, 3 of a brick 4 x 4): the clip covered to its right and bottom edges, mirrored too */
         static const uint8_t brick_bits[] = {0xF0, 0xF0, 0xF0, 0xF0};
-        const dgx_image_t    brick = {4, 4, 1, 3, 1, brick_bits};
+        const dgx_image_t    brick = {.width = 4, .height = 4, .origin_x = 1, .origin_y = 3, .format = 1, .data = brick_bits};
         for (int k = 0; k < 4; ++k) {
             const bool flip = k & 1;
             const int  n = k < 2 ? 1 : 2, h = k < 2 ? 7 : 9;

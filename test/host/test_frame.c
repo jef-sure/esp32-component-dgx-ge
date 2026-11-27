@@ -37,9 +37,9 @@ static int roll(int n)
 
 static uint8_t       noise_px[WORLD_W / 2 * WORLD_H];
 static const uint8_t map3[15] = {1, 2, 3};
-static const dgx_image_t noise = {WORLD_W, WORLD_H, 0, 0, DGX_IMAGE_4BPP, noise_px};
+static const dgx_image_t noise = {.width = WORLD_W, .height = WORLD_H, .origin_x = 0, .origin_y = 0, .format = DGX_IMAGE_4BPP, .data = noise_px};
 static const uint8_t     dot_px[] = {0xC0, 0x40}; /* a step: a point, and one below right of it */
-static const dgx_image_t dot      = {2, 2, 0, 0, DGX_IMAGE_1BPP, dot_px};
+static const dgx_image_t dot      = {.width = 2, .height = 2, .origin_x = 0, .origin_y = 0, .format = DGX_IMAGE_1BPP, .data = dot_px};
 
 static dgx_ge_item_t fill(int x, int y, int w, int h, int layer, int color)
 {
