@@ -1875,6 +1875,7 @@ class Pack:
         self.games[name] = done.games
         number = self.add_blob(name, done.blob)
         self.late_talks += [(number, at, talk) for at, talk in done.talks]
+        self._number_known_talks()
         return number
 
     def add_anims(self, anims):
@@ -1909,6 +1910,7 @@ class Pack:
             self.games[name] = done.games
             self.blobs[first + i] = (name, done.blob)
             self.late_talks += [(first + i, at, talk) for at, talk in done.talks]
+        self._number_known_talks()
         return list(range(first, first + len(anims)))
 
     def _questions_not_variables(self, questions):
@@ -1943,12 +1945,19 @@ class Pack:
         self._number_talks(name_of(done.name), number)
         return number
 
+    def _number_known_talks(self):
+        """The talks waiting that name a blob there is already (named otherwise than as the header names it: found)."""
+        for _, _, talk in list(self.late_talks):
+            known = [i for i, (n, _) in enumerate(self.blobs) if n is not None and name_of(n) == name_of(talk)]
+            if known:
+                self._number_talks(talk, known[0])
+
     def _number_talks(self, name, number):
-        """The talks of take that named this blob before it was added: its number written in where they wait for it."""
-        for blob, at, talk in [t for t in self.late_talks if t[2] == name]:
+        """The talks of take that named this blob before it was added (as the header names it: found, FOUND): its number written in."""
+        for blob, at, talk in [t for t in self.late_talks if name_of(t[2]) == name_of(name)]:
             n, data = self.blobs[blob]
             self.blobs[blob] = (n, data[:at] + struct.pack("<H", number) + data[at + 2:])
-        self.late_talks = [t for t in self.late_talks if t[2] != name]
+        self.late_talks = [t for t in self.late_talks if name_of(t[2]) != name_of(name)]
 
     def add_font(self, name, points=None, mono=False, family=None, postscript=None, source=None, dgx=None, file=None, letters=None,
                  texts=True, typed=False):
@@ -2293,7 +2302,7 @@ class Pack:
         files = []  # all made first, then written together (write_files): a refusal or a file that cannot be written changes none
         for blob, _, talk in self.late_talks:
             # a blob of that name added in another way than as a dialog (add_blob): numbered so too; none: refused
-            known = [i for i, (n, _) in enumerate(self.blobs) if n == talk]
+            known = [i for i, (n, _) in enumerate(self.blobs) if name_of(n) == name_of(talk)]
             if not known:
                 raise ValueError(f"animation {self.blobs[blob][0]}: take ... talk {talk}: no dialog or blob of that name in the pack")
             self._number_talks(talk, known[0])

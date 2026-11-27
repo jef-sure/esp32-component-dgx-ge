@@ -6,7 +6,9 @@
   writes its number in when the dialog is added (`Pack.add_dialog`), so a
   document of the sprite editor, whose dialogs come after its animations,
   names its dialogs by name; one never added refuses the pack as it is
-  written. An animation assembled alone still refuses a talk of no blob.
+  written. A talk is matched as the header names blobs: `talk found` is
+  the dialog `found` (its blob `FOUND`), added before or after. An
+  animation assembled alone still refuses a talk of no blob.
 
 ## 0.7.4 - 2026-11-27
 
