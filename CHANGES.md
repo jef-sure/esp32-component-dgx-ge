@@ -14,6 +14,9 @@
   touched since the last look, `key(tap)` down. `examples/hello`: its hop at a
   tap is a keys rule of `BOT.anim` too, its last C of control gone; it moves
   as before, tick for tick.
+- **The bar under the answer chosen goes from the frame's border**, as
+  before 0.7.0, the answer's text where the line's stands: a row of the
+  answers begins inside the border with an indent under the bar.
 - **Tests:** the keyboard of a talk's field in `test_talk_view.c`, over
   DGX-DI's keyboard when DGX-DI is found; a tap in `test_keys.c`; DGX's
   pictures by their fields' names in the tests, no warning on DGX 0.12.9 and

@@ -240,8 +240,11 @@ static bool take_style(dgx_ge_talk_view_t *v, int number)
     /* the answers: as many whole lines as the place holds, none cut at the bottom */
     const int ah = th >= nl ? th / nl * nl : th;
     v->scroll   = 0;
-    v->answers  = (dgx_ui_widget_t){.kind = DGX_UI_BOX, .flags = DGX_UI_COLUMN | DGX_UI_SCROLL, .at_x = (int16_t)tx, .at_y = (int16_t)(ty + nh),
-                                    .want_w = (int16_t)(tw + right + s->pad[2] - (s->frame ? s->border_width : 0) - SCROLL_GAP), .want_h = (int16_t)ah,
+    /* from the frame's border (the bar under an answer goes from it, as the rows' text from the text's place) to the scroll bar */
+    const int bw = s->frame ? s->border_width : 0;
+    v->indent   = (int16_t)(tx - bw);
+    v->answers  = (dgx_ui_widget_t){.kind = DGX_UI_BOX, .flags = DGX_UI_COLUMN | DGX_UI_SCROLL, .at_x = (int16_t)bw, .at_y = (int16_t)(ty + nh),
+                                    .want_w = (int16_t)(w - 2 * bw - SCROLL_GAP), .want_h = (int16_t)ah,
                                     .value = &v->scroll, .look = &v->answers_look, .tag = TAG(ROLE_BOX, 0), .on_event = told, .ctx = v,
                                     .state = {DGX_UI_HIDDEN}};
     if (dgx_ui_add(&v->ui, -1, &v->root) != 0 || dgx_ui_add(&v->ui, 0, &v->face) < 0 || (v->w_name = (int16_t)dgx_ui_add(&v->ui, 0, &v->name)) < 0 ||
@@ -326,14 +329,18 @@ static bool lay_answers(dgx_ge_talk_view_t *v, const dgx_ge_talk_t *t, const dgx
                                            .step = (int16_t)(ranged ? step : 0), .value = ranged ? &r->value : NULL, .picture = &r->picture,
                                            .look = &v->control_look, .tag = TAG(ROLE_CONTROL, a), .on_event = told, .ctx = v};
         }
-        const int tw    = inside - cw;
+        const int tw    = inside - v->indent - cw;
         const int lines = lines_of(v, text, (tw > 1 ? tw : 1) * u);
         r->box          = (dgx_ui_textbox_t)DGX_UI_TEXT_CONST(text, lines, &v->small_style);
         const int rh    = lines * lh > ch ? lines * lh : ch;
         r->row  = (dgx_ui_widget_t){.kind = DGX_UI_BOX, .flags = DGX_UI_ROW, .want_w = (int16_t)inside, .want_h = (int16_t)rh, .look = a == t->pick ? &v->chosen_look : &v->row_look};
         r->text = (dgx_ui_widget_t){.kind = DGX_UI_BUTTON, .flags = DGX_UI_REST | DGX_UI_STRETCH, .text = &r->box, .look = &v->text_look,
                                     .tag = TAG(ROLE_TEXT, a), .on_event = told, .ctx = v};
-        if ((r->w_row = (int16_t)dgx_ui_add(&v->ui, v->w_answers, &r->row)) < 0 || (r->w_text = (int16_t)dgx_ui_add(&v->ui, r->w_row, &r->text)) < 0) return false;
+        /* the indent: the row's own paper (the bar of the one chosen), the text after it where the text stands */
+        r->indent = (dgx_ui_widget_t){.kind = DGX_UI_BOX, .flags = DGX_UI_STRETCH, .want_w = v->indent, .look = &v->row_look};
+        if ((r->w_row = (int16_t)dgx_ui_add(&v->ui, v->w_answers, &r->row)) < 0 ||
+            (v->indent > 0 && dgx_ui_add(&v->ui, r->w_row, &r->indent) < 0) || (r->w_text = (int16_t)dgx_ui_add(&v->ui, r->w_row, &r->text)) < 0)
+            return false;
         if (cw && (r->w_control = (int16_t)dgx_ui_add(&v->ui, r->w_row, &r->control)) < 0) return false;
     }
     v->pick = t->pick;

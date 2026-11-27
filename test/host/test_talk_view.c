@@ -187,10 +187,17 @@ int main(int argc, char **argv)
     CHECK(v.rows[0].row.look == &v.chosen_look && v.rows[1].row.look == &v.row_look);
     const dgx_ge_rect_t r0 = rect_of(dgx_ui_node(&v.ui, v.rows[0].w_row)), r1 = rect_of(dgx_ui_node(&v.ui, v.rows[1].w_row));
     CHECK(pixels_of(display, r0, frame, v.colors[3]) > r0.w * r0.h / 2 && pixels_of(display, r1, frame, v.colors[3]) == 0); /* the bar under the first */
+    /* the bar from the frame's border (inside it), the answer's text where the line's stands, the indent under the bar */
+    {
+        const dgx_ui_node_t *root = dgx_ui_node(&v.ui, 0), *line0 = dgx_ui_node(&v.ui, v.w_line);
+        const int            bw   = v.style.frame ? v.style.border_width : 0;
+        CHECK(root && line0 && r0.x == root->x + bw * v.ui.unit && a0->x == line0->x); /* this style: its text at its border */
+        CHECK(pixels_of(display, dgx_ge_rect(r0.x, r0.y, a0->x - r0.x, r0.h), frame, v.colors[3]) == (a0->x - r0.x) * r0.h);
+    }
     dgx_ge_talk_view_event(&v, &t, DGX_GE_UI_NEXT, 4300, 4300);
     tick(&v, &t, &strings, scene, 4300);
     CHECK(t.pick == 1 && v.rows[1].row.look == &v.chosen_look && v.rows[0].row.look == &v.row_look);
-    CHECK(pixels_of(display, r1, frame, v.colors[3]) > r1.w * r1.h / 2 && pixels_of(display, r0, frame, v.colors[3]) == 0); /* the bar moved */
+    CHECK(pixels_of(display, r1, frame, v.colors[3]) > r1.w * r1.h / 2 && pixels_of(display, r0, frame, v.colors[3]) == 0); /* the bar moved, its indent too */
     a0 = node_of(&v, ROLE_TEXT, 0);
     tap(&v, &t, a0->x + 3, a0->y + 3, 4400);
     CHECK(t.state == DGX_GE_TALK_SAYING); /* "A friend." taken: on to friend, a line in the default style */
@@ -280,6 +287,12 @@ int main(int argc, char **argv)
     CHECK(pixels_of(display, rect_of(sw), frame, v.colors[3]) > 0); /* the bar under the answer chosen around its picture too */
     /* the rows short of the scroll bar by 2 points (5 of the bar), the box as many whole lines as it holds */
     CHECK(answers->x + answers->w - (row0->x + row0->w) == 5 + 2 && answers->h % row0->h == 0 && answers->h >= 2 * row0->h);
+    /* the default style: its text 6 in, its border 1: the row from inside the border, the text 5 further, the bar under it all */
+    {
+        const dgx_ui_node_t *root = dgx_ui_node(&v.ui, 0), *text0 = node_of(&v, ROLE_TEXT, 0);
+        CHECK(v.indent == 5 && row0->x == root->x + 1 && text0 && text0->x == row0->x + 5);
+        CHECK(pixels_of(display, dgx_ge_rect(row0->x, row0->y, 5, row0->h), frame, v.colors[3]) == 5 * row0->h);
+    }
     CHECK(pixel_is(display, row0->x + row0->w, row0->y, frame, v.colors[0])); /* no bar past the row */
     /* the switch tapped: sound off, its picture the one of 0 */
     tap(&v, &t, sw->x + sw->w / 2, sw->y + sw->h / 2, 100);
