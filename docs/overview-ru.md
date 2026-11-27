@@ -1423,6 +1423,25 @@ if (dgx_ge_load_open(&l, bytes, n, dgx_ge_pack_id(pack), &saved_ms) &&
 игра: настройки, например, можно держать отдельно от сохранений, чтобы
 загрузка не возвращала тогдашнюю громкость. Куда положить байты (файл,
 память платы), решает игра.
+
+Части движка, которые хранит игра, сохраняются одним вызовом:
+`dgx_ge_state_t` их перечисляет (мир, клетки, таймеры, переменные, до
+четырёх наборов карманов, у каждого своя метка; NULL — не хранится), а
+`dgx_ge_state_save`, `dgx_ge_state_load_check`, `dgx_ge_state_load` делают
+для всех то же, что вызовы каждой. Загрузка сначала проверяет все части и
+берёт всё или ничего. Свой кусок игры остаётся её:
+
+```c
+const dgx_ge_state_t state = {.world = world, .cells = &cells, .timers = &timers, .vars = &vars,
+                              .pockets = {{hero_pockets, "HERO"}}};
+dgx_ge_state_save(&state, &s);                                   /* после своего куска игры */
+...
+if (dgx_ge_load_open(&l, bytes, n, dgx_ge_pack_id(pack), &saved_ms) && dgx_ge_load_chunk(&l, "GAME") &&
+    dgx_ge_state_load_check(&state, &l)) {
+    /* сцена, куда идём, — и поверх неё сохранённое */
+    dgx_ge_state_load(&state, &l, now_ms - saved_ms);
+}
+```
 Сохраняться лучше на границе сцен: при входе в уровень, на контрольной
 точке.
 

@@ -1,5 +1,14 @@
 # Changes
 
+## 0.7.4 - unreleased
+
+- **New: the engine's state saved and loaded in one.** `dgx_ge_state_t`
+  names the parts a game keeps (the world, the cells, the timers, the
+  variables, up to four pockets with their tags);
+  `dgx_ge_state_save`, `dgx_ge_state_load_check`, `dgx_ge_state_load` (all
+  or nothing: every part checked first). The game's own chunk stays the
+  game's. The format of saves is as it was.
+
 ## 0.7.3 - 2026-11-27
 
 Transitions between scenes played by the engine, as long as the exit says;

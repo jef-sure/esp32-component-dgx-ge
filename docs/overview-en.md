@@ -1473,6 +1473,25 @@ them is refused for them, and they stay as they were. Which variables a game
 keeps where is its own choice: its settings, say, it may keep apart from
 its saves, so that loading a game does not bring back the sound of that day.
 Where the bytes go (a file, the board's memory) is up to the game.
+
+The parts of the engine a game keeps can go in one call: `dgx_ge_state_t`
+names them (the world, the cells, the timers, the variables, up to four
+pockets, each with its own tag; NULL is not kept), and
+`dgx_ge_state_save`, `dgx_ge_state_load_check`, `dgx_ge_state_load` do for
+all of them what the calls of each do. The load checks every part first and
+takes all or none. The game's own chunk stays the game's:
+
+```c
+const dgx_ge_state_t state = {.world = world, .cells = &cells, .timers = &timers, .vars = &vars,
+                              .pockets = {{hero_pockets, "HERO"}}};
+dgx_ge_state_save(&state, &s);                                   /* after the game's own chunk */
+...
+if (dgx_ge_load_open(&l, bytes, n, dgx_ge_pack_id(pack), &saved_ms) && dgx_ge_load_chunk(&l, "GAME") &&
+    dgx_ge_state_load_check(&state, &l)) {
+    /* the scene we are going to, then what was saved on top of it */
+    dgx_ge_state_load(&state, &l, now_ms - saved_ms);
+}
+```
 It is best to save at the boundary between scenes: on entering a level, at
 a checkpoint.
 

@@ -179,3 +179,38 @@ size_t dgx_ge_load_left(const dgx_ge_load_t *l)
 {
     return l->end > l->at ? l->end - l->at : 0;
 }
+
+void dgx_ge_state_save(const dgx_ge_state_t *st, dgx_ge_save_t *s)
+{
+    if (st->world) dgx_ge_world_save(st->world, s);
+    if (st->cells) dgx_ge_cells_save(st->cells, s);
+    if (st->timers) dgx_ge_timers_save(st->timers, s);
+    if (st->vars) dgx_ge_vars_save(st->vars, s);
+    for (int i = 0; i < DGX_GE_STATE_POCKETS; ++i)
+        if (st->pockets[i].pockets) dgx_ge_pockets_save(st->pockets[i].pockets, s, st->pockets[i].tag);
+}
+
+bool dgx_ge_state_load_check(const dgx_ge_state_t *st, const dgx_ge_load_t *l)
+{
+    if (st->world && !dgx_ge_world_load_check(st->world, l)) return false;
+    if (st->cells && !dgx_ge_cells_load_check(st->cells, l)) return false;
+    if (st->timers && !dgx_ge_timers_load_check(st->timers, l)) return false;
+    if (st->vars && !dgx_ge_vars_load_check(st->vars, l)) return false;
+    for (int i = 0; i < DGX_GE_STATE_POCKETS; ++i)
+        if (st->pockets[i].pockets && !dgx_ge_pockets_load_check(st->pockets[i].pockets, l, st->pockets[i].tag)) return false;
+    return true;
+}
+
+bool dgx_ge_state_load(const dgx_ge_state_t *st, dgx_ge_load_t *l, uint32_t later_ms)
+{
+    if (!dgx_ge_state_load_check(st, l)) return false;
+    /* checked: each loads as it was checked (a part loads all or nothing itself, and nothing has changed since) */
+    bool ok = true;
+    if (st->world) ok &= dgx_ge_world_load(st->world, l, later_ms);
+    if (st->cells) ok &= dgx_ge_cells_load(st->cells, l, later_ms);
+    if (st->timers) ok &= dgx_ge_timers_load(st->timers, l, later_ms);
+    if (st->vars) ok &= dgx_ge_vars_load(st->vars, l);
+    for (int i = 0; i < DGX_GE_STATE_POCKETS; ++i)
+        if (st->pockets[i].pockets) ok &= dgx_ge_pockets_load(st->pockets[i].pockets, l, st->pockets[i].tag);
+    return ok;
+}

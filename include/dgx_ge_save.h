@@ -7,6 +7,12 @@ extern "C" {
 #include <stddef.h>
 #include <stdint.h>
 
+#include "dgx_ge_cells.h"
+#include "dgx_ge_game.h"
+#include "dgx_ge_pockets.h"
+#include "dgx_ge_timers.h"
+#include "dgx_ge_world.h"
+
 /*
  * A saved game: the state of the world as bytes, the same on every machine
  * (little-endian, no padding), whatever keeps them (a file, the NVS of a
@@ -84,6 +90,35 @@ int32_t dgx_ge_load_param(dgx_ge_load_t *l);
 #define DGX_GE_LOAD_PARAM_BYTES(l) ((l)->version < 3 ? 2u : 4u)
 /* Bytes left in the chunk. */
 size_t dgx_ge_load_left(const dgx_ge_load_t *l);
+
+/*
+ * The engine's state of a game, saved and loaded in one: what of the engine the game keeps, each part its own chunk
+ * (WRLD, the cells', the timers', the variables', pockets by their tags); a part NULL is not kept. The game's own
+ * chunk is the game's, written beside them (dgx_ge_save_chunk), read by its tag: the engine does not know it.
+ */
+#define DGX_GE_STATE_POCKETS 4
+typedef struct {
+    struct dgx_ge_world  *world;
+    dgx_ge_cells_t       *cells;
+    dgx_ge_timers_t      *timers;
+    dgx_ge_vars_t        *vars;
+    struct {
+        dgx_ge_pockets_t *pockets; /* NULL: none here */
+        char              tag[4];  /* its chunk's tag: one of its own for each (a hero's, a guard's) */
+    } pockets[DGX_GE_STATE_POCKETS];
+} dgx_ge_state_t;
+
+/* Every part of it into the save, after what the game wrote already (dgx_ge_save_begin, its own chunks). */
+void dgx_ge_state_save(const dgx_ge_state_t *state, dgx_ge_save_t *s);
+
+/* Can it be loaded: every part's chunk read and checked, nothing changed (the game checks its own as well, first). */
+bool dgx_ge_state_load_check(const dgx_ge_state_t *state, const dgx_ge_load_t *l);
+
+/*
+ * Loaded, all or nothing: checked first (dgx_ge_state_load_check), refused, nothing changes; then every part taken,
+ * its times moved on by later_ms (the clock of the game at the load less the one at the save, dgx_ge_load_open).
+ */
+bool dgx_ge_state_load(const dgx_ge_state_t *state, dgx_ge_load_t *l, uint32_t later_ms);
 
 #ifdef __cplusplus
 }

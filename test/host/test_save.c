@@ -251,6 +251,53 @@ int main(int argc, char **argv)
     one = dgx_ge_save_end(&s);
     CHECK(dgx_ge_load_open(&l, blob, one, 0, NULL) && dgx_ge_timers_load(&timers2, &l, 0) && timers2.count == 1 && timers2.timers[0].owner == 7);
 
+    /* the engine's state in one: its parts saved beside the game's own chunk, loaded all or nothing */
+    {
+        int32_t       vals[2] = {7, -70000}, vals2[2] = {0, 0};
+        dgx_ge_vars_t vars = {.values = vals, .count = 2}, vars2 = {.values = vals2, .count = 2};
+        dgx_ge_pockets_t *two = dgx_ge_pockets_create(&kinds, 2, 0), *two2 = dgx_ge_pockets_create(&kinds, 2, 0);
+        CHECK(two && two2 && dgx_ge_pockets_put(two, &(dgx_ge_pocket_t){.kind = TEST_BLOB_KNIFE, .script = 1}, 2) >= 0);
+        /* the world as loaded above (the first holds a thing in a box past its own, refused on purpose) */
+        const dgx_ge_state_t state = {.world = w2, .cells = &cells, .timers = &timers, .vars = &vars,
+                                      .pockets = {{mine, "MINE"}, {NULL, "NONE"}, {two, "TWO_"}}};
+        dgx_ge_save_begin(&s, blob, sizeof blob, 0, 5000);
+        dgx_ge_save_chunk(&s, "GAME");
+        dgx_ge_save_u16(&s, 1234);
+        dgx_ge_save_chunk_end(&s);
+        dgx_ge_state_save(&state, &s);
+        const size_t all = dgx_ge_save_end(&s);
+        CHECK(all > bytes);
+        /* into a world too small for it: refused, and nothing of the rest taken either */
+        dgx_ge_world_t *tiny = dgx_ge_world_create(1);
+        dgx_ge_cells_t  cells3;
+        dgx_ge_timers_t timers3;
+        CHECK(dgx_ge_cells_init(&cells3, &kinds, 3, &(dgx_ge_cells_io_t){.get = nothing_get, .set = nothing_set}) && dgx_ge_timers_init(&timers3, 3, fired, NULL));
+        dgx_ge_pockets_t *mine3 = dgx_ge_pockets_create(&kinds, 4, 0);
+        dgx_ge_state_t    wrong = {.world = tiny, .cells = &cells3, .timers = &timers3, .vars = &vars2, .pockets = {{mine3, "MINE"}, {two2, "TWO_"}}};
+        CHECK(dgx_ge_load_open(&l, blob, all, 0, &saved) && saved == 5000);
+        CHECK(!dgx_ge_state_load_check(&wrong, &l) && !dgx_ge_state_load(&wrong, &l, 1000));
+        CHECK(cells3.count == 0 && timers3.count == 0 && vals2[1] == 0 && dgx_ge_pockets_count(mine3, TEST_BLOB_KNIFE) == 0);
+        /* a part whose chunk is not in the save: refused as well */
+        dgx_ge_world_t *w6 = dgx_ge_world_create(4);
+        CHECK(w6 && dgx_ge_world_boxes(w6, &kinds, 2, 3));
+        wrong.world = w6;
+        wrong.pockets[2].pockets = two2, memcpy(wrong.pockets[2].tag, "NONE", 4);
+        CHECK(!dgx_ge_state_load(&wrong, &l, 1000) && dgx_ge_world_next(w6, 1, -1) == -1);
+        /* as saved: every part, the times moved on, the game's own chunk where the game reads it */
+        wrong.pockets[2].pockets = NULL;
+        CHECK(dgx_ge_state_load(&wrong, &l, 1000));
+        CHECK(dgx_ge_world_get(w6, c, &o) && o.box == 1 && o.since_ms == 6900 && dgx_ge_pockets_count(dgx_ge_world_box(w6, c), TEST_BLOB_KNIFE) == 2);
+        /* the cells and the timers as they were saved (changed since by the checks above), their times 1000 ms on */
+        CHECK(cells3.count == cells.count && cells3.lives[0].cell == cells.lives[0].cell && cells3.lives[0].due_ms == cells.lives[0].due_ms + 1000);
+        CHECK(timers3.count == timers.count && timers3.timers[0].owner == timers.timers[0].owner && timers3.timers[0].next_ms == timers.timers[0].next_ms + 1000);
+        CHECK(vals2[0] == 7 && vals2[1] == -70000);
+        CHECK(dgx_ge_pockets_count(mine3, TEST_BLOB_KNIFE) == 5 && dgx_ge_pockets_count(two2, TEST_BLOB_KNIFE) == 2);
+        CHECK(dgx_ge_load_chunk(&l, "GAME") && dgx_ge_load_u16(&l) == 1234);
+        dgx_ge_world_destroy(&tiny), dgx_ge_world_destroy(&w6);
+        dgx_ge_cells_free(&cells3), dgx_ge_timers_free(&timers3);
+        dgx_ge_pockets_destroy(&two), dgx_ge_pockets_destroy(&two2), dgx_ge_pockets_destroy(&mine3);
+    }
+
     dgx_ge_world_destroy(&w), dgx_ge_world_destroy(&w2), dgx_ge_world_destroy(&w3), dgx_ge_world_destroy(&w4), dgx_ge_world_destroy(&w5);
     dgx_ge_cells_free(&cells), dgx_ge_cells_free(&cells2), dgx_ge_cells_free(&few);
     dgx_ge_timers_free(&timers), dgx_ge_timers_free(&timers2);
