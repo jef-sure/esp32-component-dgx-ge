@@ -15,7 +15,9 @@ extern "C" {
 #include <stdint.h>
 
 #include "dgx_font.h"
+#include "dgx_ge_frame.h"
 #include "dgx_ge_input.h"
+#include "dgx_ge_talk_view.h"
 #include "dgx_ge_types.h"
 #include "dgx_screen.h"
 
@@ -60,6 +62,18 @@ void dgx_ge_keyboard_close(void);
 int  dgx_ge_keyboard_typed(uint32_t *typed, int max);
 bool dgx_ge_keyboard_shown(void);
 void dgx_ge_keyboard_type(uint32_t c);
+
+/*
+ * The keyboard on the display for a field of a talk (dgx_ge_talk_view_editing), once a pass, after the talk view has
+ * played: a field edited, the keyboard opened away from it (the pad hidden first: never both), its labels in the
+ * field's font (dgx_ge_talk_view_field_font), its band covered in the frame (dgx_ge_frame_cover); what it types given
+ * to the talk (dgx_ge_talk_view_type, at now and the world's moment); the field no more edited, it is closed and its
+ * band the frame's again. A keyboard that cannot open (the layout not one, not fitting) cancels the edit (U+001B). True
+ * while it is open: the game shows its pad again (dgx_ge_pad_show) when it is no more. No touch (a board without it, or
+ * DGX-DI not started): nothing, false; the field is the pad's and the keys' then.
+ */
+bool dgx_ge_talk_keyboard(dgx_ge_frame_t *frame, dgx_ge_talk_view_t *view, dgx_ge_talk_t *talk, const uint8_t *layout, size_t size,
+                          uint32_t now_ms, uint32_t world_ms);
 
 /* With DGX-DI (a board with touch): its touch as the input's pointer, the same values (as numbers: two enums) */
 #if __has_include("dgx_di.h")

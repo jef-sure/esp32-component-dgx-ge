@@ -1,5 +1,17 @@
 # Changes
 
+## Unreleased
+
+- **New: `dgx_ge_talk_keyboard(frame, &view, &talk, layout, size, now,
+  world)`**, the keyboard on the display for a field of a talk in one call
+  a pass (`dgx_ge_input_di.h`, compiled by the game with the touch): opened
+  away from the field as it is edited, the pad hidden, the band covered in
+  the frame; what it types given to the talk; closed when the field is
+  done; an edit cancelled when it cannot open; nothing without touch. What
+  a game wrote itself over `dgx_ge_keyboard_*`.
+- **Tests:** the keyboard of a talk's field in `test_talk_view.c`, over
+  DGX-DI's keyboard when DGX-DI is found.
+
 ## 0.7.5 - 2026-11-27
 
 The packer numbers a talk of `take` that names a dialog added later. The

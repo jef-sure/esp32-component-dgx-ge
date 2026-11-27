@@ -2,7 +2,7 @@
  * A talk shown by a tree of dgx-ui over the frame: its style from the pack (or the default one), its place, frame,
  * name and line, the answers in rows on the bar of the chosen one, the box of them scrolling; the line's time from its
  * style, seen once its letters came; what a finger does told back to the talk; the tree on the display, composed over
- * the frame by its bands.
+ * the frame by its bands; a field edited by the keyboard on the display (dgx_ge_talk_keyboard, when DGX-DI is found).
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,6 +15,10 @@
 #include "fonts/TerminusTTFMedium12.h"
 #include "fonts/font0ss.h"
 #include "test_pack.h"
+#if TEST_DI
+#include "dgx_di_keyboard.h"
+#include "dgx_ge_input_di.h"
+#endif
 
 static uint8_t *read_file(const char *path, size_t *size)
 {
@@ -355,6 +359,30 @@ int main(int argc, char **argv)
         tap(&v, &tn, 2, 2, 400);
         tick(&v, &tn, &strings, scene, 460);
         CHECK(!tn.editing && !strncmp(name, "aba\xC3\xA9", 5));
+#if TEST_DI
+        /* the keyboard on the display for a field of the talk (dgx_ge_talk_keyboard): no touch, nothing */
+        dgx_ge_talk_view_event(&v, &tn, DGX_GE_UI_ACTIVATE, 470, 470);
+        tick(&v, &tn, &strings, scene, 470);
+        CHECK(tn.editing && !dgx_ge_talk_keyboard(frame, &v, &tn, dgx_di_keyboard_latin, dgx_di_keyboard_latin_size, 470, 470) && !dgx_ge_keyboard_shown());
+        /* touch: opened away from the field, its band covered; what it types into the field; done: closed, the band the frame's */
+        static dgx_di_pointer_t board; /* never read here: the fingers are not asked for */
+        CHECK(dgx_ge_di_start(&board, 200, 125)); /* a display of 200 x 125 mm: keys of a finger, not half of it */
+        CHECK(dgx_ge_talk_keyboard(frame, &v, &tn, dgx_di_keyboard_latin, dgx_di_keyboard_latin_size, 475, 475) && dgx_ge_keyboard_shown());
+        dgx_ge_rect_t edited;
+        CHECK(dgx_ge_talk_view_editing(&v, &tn, &edited) && frame->cover.w > 0 &&
+              (frame->cover.y >= edited.y + edited.h || frame->cover.y + frame->cover.h <= edited.y)); /* not over the field */
+        dgx_ge_keyboard_type(0x08), dgx_ge_keyboard_type('q');
+        CHECK(dgx_ge_talk_keyboard(frame, &v, &tn, dgx_di_keyboard_latin, dgx_di_keyboard_latin_size, 480, 480) && v.rows[0].field[strlen(v.rows[0].field) - 1] == 'q');
+        dgx_ge_keyboard_type('\n');
+        CHECK(!dgx_ge_talk_keyboard(frame, &v, &tn, dgx_di_keyboard_latin, dgx_di_keyboard_latin_size, 485, 485) && !dgx_ge_keyboard_shown());
+        CHECK(!tn.editing && name[strlen(name) - 1] == 'q' && frame->cover.w == 0);
+        /* a layout that is none: the edit cancelled at once, as it was */
+        dgx_ge_talk_view_event(&v, &tn, DGX_GE_UI_ACTIVATE, 490, 490);
+        tick(&v, &tn, &strings, scene, 490);
+        CHECK(tn.editing && !dgx_ge_talk_keyboard(frame, &v, &tn, (const uint8_t *)"none", 4, 495, 495) && !tn.editing && name[strlen(name) - 1] == 'q');
+        dgx_ge_di_start(NULL, 0, 0);
+        tick(&v, &tn, &strings, scene, 497);
+#endif
         /* the motto: larger than the engine edits (40 > 32): 31 bytes typed at most */
         dgx_ge_talk_view_event(&v, &tn, DGX_GE_UI_NEXT, 500, 500);
         dgx_ge_talk_view_event(&v, &tn, DGX_GE_UI_ACTIVATE, 510, 510);

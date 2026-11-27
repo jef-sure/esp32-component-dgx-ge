@@ -60,6 +60,12 @@ void dgx_ge_keyboard_type(uint32_t c)
 {
 }
 
+bool dgx_ge_talk_keyboard(dgx_ge_frame_t *frame, dgx_ge_talk_view_t *view, dgx_ge_talk_t *talk, const uint8_t *layout, size_t size,
+                          uint32_t now_ms, uint32_t world_ms)
+{
+    return false;
+}
+
 #else
 
 #include <stdlib.h>
@@ -168,6 +174,26 @@ bool dgx_ge_keyboard_shown(void)
 void dgx_ge_keyboard_type(uint32_t c)
 {
     if (keyboard && keyboard->count < KEYBOARD_TYPED) keyboard->typed[keyboard->count++] = c;
+}
+
+bool dgx_ge_talk_keyboard(dgx_ge_frame_t *frame, dgx_ge_talk_view_t *view, dgx_ge_talk_t *talk, const uint8_t *layout, size_t size,
+                          uint32_t now_ms, uint32_t world_ms)
+{
+    if (!pointer) return false; /* no touch: the field is the pad's and the keys' */
+    dgx_ge_rect_t field, band;
+    if (!keyboard && dgx_ge_talk_view_editing(view, talk, &field)) {
+        dgx_ge_pad_hide(frame->display); /* never both */
+        if (dgx_ge_keyboard_open(frame->display, layout, size, dgx_ge_talk_view_field_font(view), field, &band)) dgx_ge_frame_cover(frame, band);
+        else dgx_ge_talk_view_type(view, talk, 0x1B, now_ms, world_ms); /* none: the edit cancelled */
+    }
+    uint32_t typed[8];
+    for (int n; keyboard && (n = dgx_ge_keyboard_typed(typed, 8)) > 0;)
+        for (int i = 0; i < n; ++i) dgx_ge_talk_view_type(view, talk, typed[i], now_ms, world_ms);
+    if (keyboard && !dgx_ge_talk_view_editing(view, talk, NULL)) {
+        dgx_ge_keyboard_close();
+        dgx_ge_frame_cover(frame, dgx_ge_rect(0, 0, 0, 0));
+    }
+    return keyboard != NULL;
 }
 
 /* ---- the fingers handed out ---- */

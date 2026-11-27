@@ -1191,7 +1191,12 @@ script left it.
   a caret blinks after the text. `dgx_ge_talk_view_editing` says where
   the field is on the screen, so the game can put the keyboard out of its
   way, and `dgx_ge_talk_view_field_font` the font the field is written in,
-  for the keyboard to write in it too. Whatever can be typed has to be in the font: mark that font with
+  for the keyboard to write in it too. On a board with touch one call a
+  pass does all of it: `dgx_ge_talk_keyboard(frame, &view, &talk, layout,
+  size, now, world)` opens DGX-DI's keyboard as a field is edited (the pad
+  hidden, the keyboard's band covered in the frame), gives what it types to
+  the talk, and closes it when the field is done; it is true while the
+  keyboard is open, so the game shows its pad again after. Whatever can be typed has to be in the font: mark that font with
   `Pack.add_font(..., typed=True)` and it gets the layout's letters as well.
 - **Fonts by DGX font requests** (`Pack.add_font`, `dgx_ge_fonts`). The game
   says which fonts it needs ("text, 12 points, monospaced", "DGX's
