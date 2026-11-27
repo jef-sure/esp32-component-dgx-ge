@@ -61,7 +61,7 @@ doc = {
          "grids": [{"name": "grid", "tileset": "tiles", "x": 0, "y": 8, "cols": 3, "rows": 3, "cells": [[0, 1, 2], [1, 1, 0], [0, 0, 1]],
                     "mods": {"1,0": 7}, "variants": {"2,0": 70000}}],
          "exits": [{"edge": "right", "scene": "room2"}, {"edge": "", "name": "door_out", "zone": "door", "scene": "room2", "entry": "in",
-                                                        "transition": "fade"}],
+                                                        "transition": "fade", "ms": 600}],
          # links: a plate (1,0) with two links, not one after the other in the list; an actor and a zone as sources
          "links": [{"from": {"grid": "grid", "col": 1, "row": 0}, "to": {"grid": "grid", "col": 2, "row": 2}, "event": "open", "value": 5},
                    {"from": {"object": "guard"}, "to": {"grid": "grid", "col": 0, "row": 1}, "event": "", "value": None},
@@ -188,6 +188,8 @@ g = pack.graphs[0]
 check(g.entry_names == ["start", "in"] and g.exit_names == ["door_out", "next"], f"the names {g.entry_names} {g.exit_names}")
 check(g.scenes[0][3][1] == 1 and g.scenes[1][3][0] == 0, "the sides: room1 right to room2, room2 left to room1")
 check(g.scenes[0][5][3] == "fell", "the event of leaving room1 down")
+# the exits' transitions and their times: as the document says, none said: the engine's (0)
+check([(e[5], e[6]) for e in g.exits] == [(1, 600), (0, 0)], f"the exits' transitions and times {g.exits}")
 # refused: an actor of a set with no animation, cells not of the size, two zones of one name, an object of no type
 bad = copy.deepcopy(doc)
 bad["scenes"][0]["layers"][0]["objects"][1]["set"] = "nobody"
@@ -195,6 +197,9 @@ cases = {"an actor of no animation": bad}
 bad = copy.deepcopy(doc)
 bad["scenes"][0]["grids"][0]["cells"] = [[0, 1], [1, 1]]
 cases["cells not 3 x 2"] = bad
+bad = copy.deepcopy(doc)
+bad["scenes"][0]["exits"][1]["ms"] = 70000
+cases["an exit's time past 65535"] = bad
 bad = copy.deepcopy(doc)
 bad["scenes"][0]["layers"][1]["objects"][1]["name"] = "door"
 del bad["scenes"][0]["links"][3]  # the pit's: the zone renamed, refused for its name, not for a link to no object

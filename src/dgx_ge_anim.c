@@ -19,6 +19,7 @@
  *   FLIP                                        turn round
  *   ROTATE    u8                                turned by quarter turns clockwise (bits 0-1), to so many (bit 2) or by so many
  *   ROTATE_X  u8, expr                          as ROTATE (bit 2), the degrees worked out now, to the nearest multiple of 90
+ *   TINT      layer u8, rgb expr, amount expr    a tint of the frame, for the game (DGX_GE_ANIM_TINT)
  *   SET       param u8, value s16               a param given a value
  *   VELOCITY  vx s16, vy s16                    pixels a second, x forward
  *   ACCEL     ax s16, ay s16                    pixels a second a second, x forward
@@ -119,6 +120,7 @@ enum {
     OP_ADD_VAR,       /* variable u8, expr: changed by so much */
     OP_ROTATE,
     OP_ROTATE_X,
+    OP_TINT,
 };
 
 /* The keys rules (dgx_ge_actor_control). */
@@ -930,6 +932,16 @@ static bool make_steps(dgx_ge_actor_t *a, dgx_ge_anim_say_fn say, void *ctx)
             a->pc += 3;
             if (say && p[2] != 0xFF) say(a, DGX_GE_ANIM_TELL, p[2], a->due_ms, ctx);
             break;
+        case OP_TINT: {
+            if (left < 3 || 2u + p[2] >= left || 2u + p[2] + 1 + p[3 + p[2]] > left) goto broken;
+            const uint8_t *rgb = p + 2, *amount = rgb + 1 + rgb[0];
+            const float    c = eval(a, rgb, 0), k = eval(a, amount, 0);
+            said_args[0] = c != c || c < 0 ? 0 : c > 16777215.0f ? 0xFFFFFF : (int32_t)lroundf(c);
+            said_args[1] = k != k || k < 0 ? 0 : k > 255.0f ? 255 : (int32_t)lroundf(k);
+            a->pc += (uint16_t)(2 + 1 + rgb[0] + 1 + amount[0]);
+            if (say) say(a, DGX_GE_ANIM_TINT, p[1], a->due_ms, ctx);
+            break;
+        }
         case OP_CELL: {
             if (left < 3 || 3u + p[2] >= left || 3u + p[2] + 1 + p[3 + p[2]] > left) goto broken;
             const uint8_t *cell = p + 2, *value = cell + 1 + cell[0];

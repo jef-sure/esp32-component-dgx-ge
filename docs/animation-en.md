@@ -74,6 +74,7 @@ The commands of a step:
 | `sound 1` | a sound |
 | `music theme`, `music theme 500ms`, `music stop`, `music stop 1s` | a music of the pack plays (`Pack.add_music`; the same one already playing goes on), at once or by a fade: the one playing goes quieter over the time, then this one comes in as long; `stop` is silence; section 5 |
 | `music volume 30% 500ms`, `music volume 100% 500ms` | the music's level by design, a share of its volume in the settings, reached over the time (at once without one); 100% is back to the setting; section 5 |
+| `tint 1, 0xFF40C0, 70`, `tint 1, 0, 0` | the game's frame tinted: a layer 0..2, the color 0xRRGGBB, how much of it 0..255 (0 none), expressions worked out at the step; section 5 |
 | `branch` | a branch point: the script may be interrupted here (section 4) |
 | `hold` | stay on the last frame |
 | `goto name` | go on from a label of this script or from the start of another script |
@@ -886,8 +887,38 @@ the milliseconds).
 static void say(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
 {
     if (dgx_ge_anim_said_sound(&sound, what, value)) return;   /* sounds and music */
+    if (dgx_ge_frame_said(frame, what, value)) return;         /* tints of the frame */
     if (what == DGX_GE_ANIM_SIGNAL && value == SIGNAL_FOOT_DOWN) ...
 }
+```
+
+`tint <layer>, <rgb>, <amount>` tints the game's frame: a script knows no
+frame, so it reaches the game as `DGX_GE_ANIM_TINT` (the value: the layer;
+`dgx_ge_anim_said(0)` the color, `1` how much), and `dgx_ge_frame_said`
+in its `say` gives it to the frame (`dgx_ge_frame_tint_layer`). The layers
+mix one over another in their order, so a brightness of the settings, a
+drunk hero and a flash show together; the last layer, 3, is the
+transitions' between scenes and no script's. A tint has no time of its own:
+the script makes it by its frames.
+
+```
+script flash                   # white for 100 ms
+    tint 2, 0xFFFFFF, 200
+    frame none 100ms
+    tint 2, 0, 0
+    hold
+
+script drunk                   # four colors in turn, 150 ms each
+label again
+    tint 1, 0xFF40C0, 70
+    frame none 150ms
+    tint 1, 0x40C0FF, 110
+    frame none 150ms
+    tint 1, 0xFFE040, 150
+    frame none 150ms
+    tint 1, 0x40FF60, 110
+    frame none 150ms
+    goto again
 ```
 
 ### What is in the hand: `carry`

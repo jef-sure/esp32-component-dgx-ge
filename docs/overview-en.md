@@ -471,7 +471,13 @@ for the frame.
   them costs less than a window.
 - **Palette effects:** `dgx_ge_frame_set_palette` for darkening, a flash, a
   tint. The picture is not redrawn, but the whole frame goes to the
-  display.
+  display. A tint lies in layers (`dgx_ge_frame_tint_layer`, four of them),
+  mixed one over another: a brightness of the settings, a drunk hero and
+  a fade between scenes show together. A script tints the frame itself:
+  `tint 1, 0xFF40C0, 70` reaches the game's `say`, and
+  `dgx_ge_frame_said(frame, what, value)` there does it, as
+  `dgx_ge_anim_said_sound` does sounds. The last layer is the
+  transitions'.
 - **Scale** (`dgx_ge_frame_scale(frame, n)`). The frame is shown n times
   larger: on the 10-inch display 320×200 ×4 is exactly 1280×800. It costs
   almost no memory, since the enlarging is done on the way out, row by row.
@@ -1019,7 +1025,12 @@ enemies on the screen.
 - The **scene graph** (`dgx_ge_graph.h`) is the map of how scenes connect.
   It holds the scenes and their neighbors on each side, named exits ("the
   door to the cellar"), entry points and the kind of transition: a sharp
-  `cut`, a `fade` through black, a `wipe`, or `seamless`. The map can have
+  `cut`, a `fade` through black, a `wipe`, or `seamless`, as long as the
+  exit says (`ms`: a fade each half, a wipe all of it). The engine plays the
+  transition on the frame: `dgx_ge_going_start(&going, &go, now)`, then
+  once a tick `dgx_ge_going_play(&going, frame, now)`, which says when to
+  arrive (in the dark, for a fade); where to put the hero there is the
+  game's. The map can have
   rules of its own: the engine tells them that a scene was entered, or left
   by one of its sides, and the rules decide what follows.
 - **World objects** (`dgx_ge_world.h`) are what lies in scenes nobody is

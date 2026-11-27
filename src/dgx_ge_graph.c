@@ -5,7 +5,6 @@
 #define HEADER_BYTES 18u
 #define MAP_BYTES    6u
 #define SCENE_BYTES  16u
-#define EXIT_BYTES   8u
 #define ENTRY_BYTES  10u
 #define OF_MAP       1u
 
@@ -31,7 +30,7 @@ static const uint8_t *exits_of(const dgx_ge_graph_t *g)
 
 static const uint8_t *entries_of(const dgx_ge_graph_t *g)
 {
-    return exits_of(g) + (size_t)g->exits * EXIT_BYTES;
+    return exits_of(g) + (size_t)g->exits * g->exit_bytes;
 }
 
 bool dgx_ge_graph_open(dgx_ge_graph_t *g, const void *data, size_t size)
@@ -39,8 +38,9 @@ bool dgx_ge_graph_open(dgx_ge_graph_t *g, const void *data, size_t size)
     memset(g, 0, sizeof(*g));
     const uint8_t *p = data;
     if (!p || size < HEADER_BYTES || (uint32_t)(p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24) != DGX_GE_GRAPH_MAGIC ||
-        u16_at(p + 4) != DGX_GE_GRAPH_VERSION)
+        (u16_at(p + 4) != DGX_GE_GRAPH_VERSION && u16_at(p + 4) != 3))
         return false;
+    g->exit_bytes  = u16_at(p + 4) == 3 ? 8 : 10; /* version 3: no time of the transition */
     g->base        = p;
     g->scenes      = u16_at(p + 6);
     g->exits       = u16_at(p + 8);
@@ -48,7 +48,7 @@ bool dgx_ge_graph_open(dgx_ge_graph_t *g, const void *data, size_t size)
     g->maps        = p[12];
     g->start_scene = u16_at(p + 14);
     g->start_entry = p[16];
-    const size_t need = HEADER_BYTES + (size_t)g->maps * MAP_BYTES + (size_t)g->scenes * SCENE_BYTES + (size_t)g->exits * EXIT_BYTES +
+    const size_t need = HEADER_BYTES + (size_t)g->maps * MAP_BYTES + (size_t)g->scenes * SCENE_BYTES + (size_t)g->exits * g->exit_bytes +
                         (size_t)g->entries * ENTRY_BYTES;
     if (need > size) {
         memset(g, 0, sizeof(*g));
@@ -101,7 +101,7 @@ int dgx_ge_graph_side(const dgx_ge_graph_t *g, int scene, int side)
 static const uint8_t *find_exit(const dgx_ge_graph_t *g, int from, bool of_map, int name)
 {
     for (int i = 0; i < g->exits; ++i) {
-        const uint8_t *e = exits_of(g) + (size_t)i * EXIT_BYTES;
+        const uint8_t *e = exits_of(g) + (size_t)i * g->exit_bytes;
         if (u16_at(e) == from && (bool)(e[7] & OF_MAP) == of_map && e[4] == name) return e;
     }
     return NULL;
@@ -114,7 +114,9 @@ bool dgx_ge_graph_exit(const dgx_ge_graph_t *g, int scene, int name, dgx_ge_go_t
     const uint8_t *e = find_exit(g, scene, false, name);
     if (!e) e = find_exit(g, map, true, name);
     if (!e || u16_at(e + 2) >= g->scenes) return false;
-    *go = (dgx_ge_go_t){.scene = u16_at(e + 2), .entry = e[5], .transition = e[6]};
+    const uint16_t ms = g->exit_bytes >= 10 ? u16_at(e + 8) : 0;
+    *go = (dgx_ge_go_t){.scene = u16_at(e + 2), .entry = e[5], .transition = e[6],
+                        .ms = ms ? ms : e[6] == DGX_GE_GO_FADE ? DGX_GE_GO_FADE_MS : e[6] == DGX_GE_GO_WIPE ? DGX_GE_GO_WIPE_MS : 0};
     return true;
 }
 

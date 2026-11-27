@@ -117,6 +117,17 @@ int32_t dgx_ge_world_next(const dgx_ge_world_t *w, int scene, int32_t after)
     return -1;
 }
 
+int32_t dgx_ge_world_find(const dgx_ge_world_t *w, int scene, int kind, int32_t after, dgx_ge_object_t *object)
+{
+    for (int32_t h = dgx_ge_world_next(w, scene, after); h >= 0; h = dgx_ge_world_next(w, scene, h)) {
+        const dgx_ge_object_t *o = &w->objects[h & 0xFFFF];
+        if (o->kind != kind) continue;
+        if (object) *object = *o;
+        return h;
+    }
+    return -1;
+}
+
 bool dgx_ge_world_boxes(dgx_ge_world_t *w, dgx_ge_kinds_t *kinds, int count, int places)
 {
     if (w->boxes || count < 1 || count > 254) return false;

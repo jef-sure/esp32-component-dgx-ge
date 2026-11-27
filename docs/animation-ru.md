@@ -72,6 +72,7 @@ script wave
 | `sound 1` | звук |
 | `music theme`, `music theme 500ms`, `music stop`, `music stop 1s` | играет музыка пакета (`Pack.add_music`; та же, что уже играет, продолжается) — сразу или со сменой затуханием: играющая за это время стихает, потом новая столько же нарастает; `stop` — тишина; раздел 5 |
 | `music volume 30% 500ms`, `music volume 100% 500ms` | громкость музыки по замыслу — доля её громкости из настроек, достигается за это время (без времени — сразу); 100% — обратно к настройке; раздел 5 |
+| `tint 1, 0xFF40C0, 70`, `tint 1, 0, 0` | окраска кадра игры: слой 0..2, цвет 0xRRGGBB, сила 0..255 (0 — никакой), выражения считаются в момент шага; раздел 5 |
 | `branch` | точка ветвления: здесь можно прервать скрипт (раздел 4) |
 | `hold` | остановиться на последнем кадре |
 | `goto имя` | продолжить с метки этого скрипта или с начала другого скрипта |
@@ -846,8 +847,37 @@ static void say(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, ui
 static void say(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
 {
     if (dgx_ge_anim_said_sound(&sound, what, value)) return;   /* звуки и музыка */
+    if (dgx_ge_frame_said(frame, what, value)) return;         /* окраска кадра */
     if (what == DGX_GE_ANIM_SIGNAL && value == SIGNAL_FOOT_DOWN) ...
 }
+```
+
+`tint <слой>, <цвет>, <сила>` окрашивает кадр игры. Скрипт кадра не знает,
+поэтому до игры это доходит как `DGX_GE_ANIM_TINT` (значение — слой;
+`dgx_ge_anim_said(0)` — цвет, `1` — сила), и `dgx_ge_frame_said` в её `say`
+отдаёт это кадру (`dgx_ge_frame_tint_layer`). Слои подмешиваются один
+поверх другого по порядку, поэтому яркость из настроек, пьяный герой и
+вспышка видны вместе; последний слой, 3, — переходов между сценами, не
+скриптов. Своего времени у окраски нет: его задаёт скрипт своими кадрами.
+
+```
+script flash                   # белым на 100 мс
+    tint 2, 0xFFFFFF, 200
+    frame none 100ms
+    tint 2, 0, 0
+    hold
+
+script drunk                   # четыре цвета по очереди, по 150 мс
+label again
+    tint 1, 0xFF40C0, 70
+    frame none 150ms
+    tint 1, 0x40C0FF, 110
+    frame none 150ms
+    tint 1, 0xFFE040, 150
+    frame none 150ms
+    tint 1, 0x40FF60, 110
+    frame none 150ms
+    goto again
 ```
 
 ### Что в руке: `carry`

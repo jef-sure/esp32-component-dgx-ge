@@ -7,6 +7,8 @@ extern "C" {
 #include <stdint.h>
 
 #include "dgx_screen.h"
+#include "dgx_ge_anim.h"
+#include "dgx_ge_graph.h"
 #include "dgx_ge_image.h"
 #include "dgx_ge_types.h"
 
@@ -24,6 +26,13 @@ extern "C" {
 #endif
 
 /*
+ * Layers of tints, mixed into the palette one over another in their order: the game's and its scripts' (a setting of
+ * brightness, a drunk hero, a flash), and the last one a transition's (dgx_ge_going_play: dark between two scenes).
+ */
+#define DGX_GE_TINT_LAYERS 4
+#define DGX_GE_TINT_GOING  (DGX_GE_TINT_LAYERS - 1)
+
+/*
  * The picture of the game: an 8-bit virtual screen of DGX, a palette of 256
  * colors for it and the rectangles that have changed since it was last shown.
  * Only those go to the display, through the palette, as the games of the time
@@ -38,7 +47,9 @@ typedef struct {
     uint8_t       rgb[256][3]; /* the same as RGB888, what fades and flashes are counted from */
     uint16_t      colors_used; /* indices 1 .. colors_used are given to sets; 0 is the paper */
     uint32_t      tint_rgb;    /* a color mixed into the whole palette on the display (dgx_ge_frame_tint), RGB888 */
-    uint8_t       tint;        /* how much of it, of 255; 0 none */
+    uint8_t       tint;        /* how much of it, of 255; 0 none: the first layer of tints */
+    uint8_t       tints[DGX_GE_TINT_LAYERS - 1];     /* the layers after it (dgx_ge_frame_tint_layer), how much, 0 none */
+    uint32_t      tints_rgb[DGX_GE_TINT_LAYERS - 1]; /* and their colors */
     /*
      * Upside down (a potion of the game): the picture shown with its rows the
      * other way. Where the display can do it itself (a driver: the ILI9341's
@@ -226,6 +237,24 @@ void dgx_ge_frame_set_palette(dgx_ge_frame_t *frame, int first, int count, const
 void dgx_ge_frame_tint(dgx_ge_frame_t *frame, uint32_t rgb, uint8_t amount);
 
 /*
+ * A layer of tints (0..DGX_GE_TINT_LAYERS - 1; 0 is dgx_ge_frame_tint's): its rgb mixed so much into the colors the
+ * layers before it made, so that a brightness, a drunk hero and a fade between scenes show together, none taking the
+ * others' place. The last layer is the transitions' (dgx_ge_going_play). The whole frame is sent again when it changes.
+ */
+void dgx_ge_frame_tint_layer(dgx_ge_frame_t *frame, int layer, uint32_t rgb, uint8_t amount);
+
+/*
+ * What a script says of the frame (tint <layer>, <rgb>, <amount>: DGX_GE_ANIM_TINT) done to it, in the game's say:
+ * true when it was that, false for anything else, as dgx_ge_anim_said_sound does for sounds.
+ */
+static inline bool dgx_ge_frame_said(dgx_ge_frame_t *frame, dgx_ge_anim_say_t what, uint8_t value)
+{
+    if (what != DGX_GE_ANIM_TINT) return false;
+    dgx_ge_frame_tint_layer(frame, value, (uint32_t)dgx_ge_anim_said(0), (uint8_t)dgx_ge_anim_said(1));
+    return true;
+}
+
+/*
  * Mark a rectangle as changed (smoothed, with the points around it whose squares look at it, dgx_ge_frame_smooth).
  * Close rectangles are merged, and when there are too many of them the two that cost least together become one.
  */
@@ -243,6 +272,29 @@ void dgx_ge_frame_present(dgx_ge_frame_t *frame);
  * 0 the wipe is over and all that waits goes. Nothing is kept for it.
  */
 void dgx_ge_frame_wipe(dgx_ge_frame_t *frame, int x);
+
+/*
+ * Going by an exit of the graph (dgx_ge_graph_exit), its transition played on the frame as long as the exit says:
+ * at once (cut, seamless); dark by the middle and bright again (fade, the last layer of tints); there at once and the
+ * new picture wiped over the old one left to right (wipe). Where to go and what to do there is the game's: it is told
+ * when to arrive.
+ */
+typedef struct {
+    dgx_ge_go_t go;       /* where to, how */
+    uint32_t    since_ms; /* when it began */
+    bool        going;    /* a transition is being played */
+    bool        there;    /* told to arrive already */
+} dgx_ge_going_t;
+
+/* Begin going by an exit at now. */
+void dgx_ge_going_start(dgx_ge_going_t *going, const dgx_ge_go_t *go, uint32_t now_ms);
+
+/*
+ * Once a tick: the transition on the frame as it is at now. True once, at the moment to arrive (cut, seamless, wipe:
+ * the tick it began; fade: in the dark, at the middle): the game puts its scene and its hero there in this tick, and a
+ * wipe goes on over the new picture. going->going is false once it is over, the frame as it was (no tint, no wipe).
+ */
+bool dgx_ge_going_play(dgx_ge_going_t *going, dgx_ge_frame_t *frame, uint32_t now_ms);
 
 /* The picture upside down, or upright again: all of it shown anew (smoothed too: the upright picture mirrored, to the pixel). */
 void dgx_ge_frame_upside_down(dgx_ge_frame_t *frame, bool upside);

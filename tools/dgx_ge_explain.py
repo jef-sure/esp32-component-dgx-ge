@@ -47,6 +47,7 @@ T = {
     "lost_sigs": {"ru": "сигналы {n}", "en": "signals {n}"},
     "lost_or": {"ru": " или ", "en": " or "},
     "between": {"ru": "События между видами", "en": "Events between kinds"},
+    "tint": {"ru": "окраска кадра, слой {l}: цвет {c}, сила {a} из 255", "en": "the frame tinted, layer {l}: color {c}, {a} of 255"},
     "keys": {"ru": "Кнопки (раз в тик, строки по порядку)", "en": "Buttons (once a tick, the lines in order)"},
     "keys_piece": {"ru": "кусок {n}, его вставляют в правила", "en": "the piece {n}, included in rules"},
     "keys_if": {"ru": "если {c}: {a}", "en": "if {c}: {a}"},
@@ -513,6 +514,10 @@ def _statement(word, rest, t):
         return _t("hit", lang, m=t.mask(words[0]), on=", ".join(on), what="; ".join(what) or _t("nothing", lang))
     if word in ("signal", "sound"):
         return _t(word, lang, n=rest)
+    if word == "tint":
+        parts = [p.strip() for p in rest.split(",")]
+        if len(parts) == 3:
+            return _t("tint", t.lang, l=parts[0], c=t.value(parts[1]), a=t.value(parts[2]))
     if word == "music":
         args = rest.split()
         if args[:1] == ["volume"]:

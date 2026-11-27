@@ -649,6 +649,18 @@ on death: rest -> died now
 on end: rest -> ended now
 """)
 graph.map("cellar", number=12)
+# a script that tints the game's frame (tint): a color and a strength worked out at the step, then out of range (to the
+# nearest), then none
+pack.add_anim("TINTER", """
+param k 3
+script s
+    tint 1, 0xFF40C0, k * 10
+    frame 0 100ms
+    tint 2, k - 8, k * 100
+    frame 0 100ms
+    tint 1, 0, 0
+    hold
+""")
 # the world of a map acted on by a script (rules, mostly): a cell told an event with a value, a button pressed, a cell
 # cleared; the game does them
 pack.add_anim("WARDEN", """
@@ -687,7 +699,7 @@ graph.exit(c1, "lift", h1, "start", "seamless")
 graph.exit(h1, "hatch", c1, "slope", "fade")
 graph.exit("hall", "start", h1, "start")
 graph.exit("hall", "checkpoint", h2, "mark")
-graph.exit("hall", "next", c1, "slope", "fade")
+graph.exit("hall", "next", c1, "slope", "fade", ms=250)  # its fade as long as that, the hatch's the engine's
 graph.entry(h1, "start", 10, 20)
 graph.entry(h2, "mark", 5, 6, left=True, fires=3)
 graph.entry(c1, "slope", 40, 0, arrive="fall")

@@ -48,6 +48,25 @@ int main(int argc, char **argv)
     CHECK(!dgx_ge_world_get(w, a, &got) && dgx_ge_world_get(w, d, &got) && got.kind == 4); /* a is lost to d, in its place */
     CHECK(dgx_ge_world_next(w, 5, -1) == b && dgx_ge_world_next(w, 5, b) == d);           /* still oldest first */
     CHECK(!dgx_ge_world_put(w, a, &o));                                                    /* a handle gone stays gone */
+    /* found by scene and kind, oldest first, its record given; another kind, another scene, none after the last: -1 */
+    {
+        dgx_ge_world_t *f = dgx_ge_world_create(4);
+        dgx_ge_object_t r = {.scene = 5, .kind = 2}, found = {0};
+        const int32_t   f1 = dgx_ge_world_add(f, &r);
+        r.kind             = 4;
+        const int32_t f2   = dgx_ge_world_add(f, &r);
+        r.kind = 2, r.x = 77 * 256;
+        const int32_t f3 = dgx_ge_world_add(f, &r);
+        r.scene = 6, r.x = 0;
+        CHECK(dgx_ge_world_add(f, &r) >= 0);
+        CHECK(dgx_ge_world_find(f, 5, 2, -1, &found) == f1 && found.kind == 2 && found.x == 0);
+        CHECK(dgx_ge_world_find(f, 5, 2, f1, &found) == f3 && found.x == 77 * 256);
+        CHECK(dgx_ge_world_find(f, 5, 2, f3, NULL) == -1 && dgx_ge_world_find(f, 5, 4, -1, NULL) == f2);
+        CHECK(dgx_ge_world_find(f, 5, 3, -1, NULL) == -1 && dgx_ge_world_find(f, 7, 2, -1, NULL) == -1);
+        dgx_ge_world_remove(f, f1);
+        CHECK(dgx_ge_world_find(f, 5, 2, -1, NULL) == f3);
+        dgx_ge_world_destroy(&f);
+    }
     /* removed while going over: the walk goes on past it */
     int seen = 0;
     for (int32_t h = dgx_ge_world_next(w, 5, -1); h >= 0; h = dgx_ge_world_next(w, 5, h)) {

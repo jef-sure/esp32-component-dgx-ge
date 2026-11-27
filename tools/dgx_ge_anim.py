@@ -50,6 +50,9 @@ The language, a statement a line, '#' to the end of a line is a comment:
                                     fades out over 500 ms, then theme comes in as long (music stop 1s too)
         music volume 30% 500ms      the music's level by design, of its volume (the player's), reached over
                                     the time (none: at once); music volume 100% 500ms: back
+        tint 1, 0xFF40C0, 70        a tint of the game's frame, for the game (dgx_ge_frame_said): a layer 0..2
+                                    (the layers mix one over another; the last, 3, is the transitions'), the
+                                    color 0xRRGGBB and how much of it 0..255, expressions; tint 1, 0, 0: none
         goto waiting if music >= 0  music: the music playing now, its number, -1 none (the game gives
                                     its output of sounds, dgx_ge_expr_sound): wait for one to end
         masks 0 2                   the masks of collisions active from now, 0..15; a mask, here as in contact
@@ -162,8 +165,10 @@ OP = {
     "APPEAR": 37, "VANISH": 38, "CONTACT_MASK": 39, "SENSE": 40, "STEER": 41, "APPEAR_WITH": 42, "CONTACT_FIRST": 43,
     "FRAME_MS": 44,
     "MUSIC": 45, "MUSIC_LEVEL": 46, "SET_VAR": 47, "ADD_VAR": 48, "ROTATE": 49, "ROTATE_X": 50,
+    "TINT": 51,
 }
 ROTATE_TO = 4  # the bit of ROTATE and ROTATE_X: into the turn, not by it
+TINT_LAYERS = 4  # of the frame (DGX_GE_TINT_LAYERS): tint takes the first ones, the last is the transitions'
 MUSIC_STOP = 255  # music stop: the number of no music
 # the ways of steer: its number, how many numbers before to/from (speed, force[, radius or spread]), the word, how many after it
 STEER = {"seek": (0, 2, "to", 2), "flee": (1, 2, "from", 2), "arrive": (2, 3, "to", 2), "pursue": (3, 2, "to", 4),
@@ -1077,6 +1082,18 @@ def assemble(text, images=None, points=None, events=None, kinds=None, timers=Non
                 code.append(OP["KEEP"])
             elif word in ("flip", "branch", "hold"):
                 code.append(OP[word.upper()])
+            elif word == "tint":
+                # a tint of the frame: its layer a constant, the color and how much worked out at the step
+                parts = split_top(rest)
+                if len(parts) != 3 or not all(parts):
+                    raise AnimError(f"{where}: tint <layer 0..2>, <rgb>, <amount 0..255>")
+                layer = const(parts[0], 0, TINT_LAYERS - 2, where)
+                exprs = [Expr(v, defines, params, False, where, kinds=kinds, timers=timers, tables=tables, games=games, game_vars=game_vars)
+                         for v in parts[1:]]
+                for e, low, high in zip(exprs, (0, 0), (0xFFFFFF, 255)):
+                    if e.constant() is not None:
+                        whole(e.constant(), low, high, where)
+                code += struct.pack("<BB", OP["TINT"], layer) + b"".join(e.code() for e in exprs)
             elif word == "rotate":
                 # degrees clockwise, by them or (to) into them: a constant in quarter turns, an expression worked out at the step
                 m = re.fullmatch(r"(to\s+)?(.+)", rest)

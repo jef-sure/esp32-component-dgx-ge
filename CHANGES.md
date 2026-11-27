@@ -1,5 +1,45 @@
 # Changes
 
+## 0.7.3 - 2026-11-27
+
+Transitions between scenes played by the engine, as long as the exit says;
+tints of the frame in layers, and a script's own; a thing of a kind found in
+the world. Nothing breaks: a pack made before reads and plays as before. The
+components as in 0.7.2.
+
+- **New: transitions played on the frame.** `dgx_ge_going_start(&going,
+  &go, now)` with the exit `dgx_ge_graph_exit` gave, then once a tick
+  `dgx_ge_going_play(&going, frame, now)`: true once, at the moment to
+  arrive (at once for cut, seamless and wipe; in the dark at the middle of
+  a fade); a fade dark by its middle and bright again on the last layer of
+  tints, a wipe left to right; `going.going` false once over. Where to go
+  and what to do there is the game's.
+- **New: an exit's time in the graph's data.** `Graph.exit(..., ms=600)`,
+  `"ms"` of an exit of the editor's document: a fade each half, a wipe all
+  of it; none said, the engine's (`DGX_GE_GO_FADE_MS` 400,
+  `DGX_GE_GO_WIPE_MS` 1333). `dgx_ge_go_t.ms`. DGSG 4 (an exit of 10
+  bytes); a graph of version 3 is read as before, with the engine's times.
+- **New: tints in layers.** `dgx_ge_frame_tint_layer(frame, layer, rgb,
+  amount)`, four layers mixed one over another in their order, so a
+  brightness, a drunk hero and a fade between scenes show together;
+  `dgx_ge_frame_tint` is the first, the last (`DGX_GE_TINT_GOING`) the
+  transitions'. One layer alone gives the colors one tint gave.
+- **New: `tint <layer>, <rgb>, <amount>`, a step of scripts**, the color and
+  how much expressions worked out at the step, the layer one of the first
+  three. It reaches the game as `DGX_GE_ANIM_TINT`, and
+  `dgx_ge_frame_said(frame, what, value)` in its `say` gives it to the
+  frame, as `dgx_ge_anim_said_sound` does sounds. Step 51.
+- **New: `dgx_ge_world_find(world, scene, kind, after, &object)`**, the
+  objects of a kind in a scene, oldest first, with their records.
+- **`examples/hello`:** its README no longer says to change `BOT.anim` as
+  text.
+- **Docs:** transitions and tints in the overview, the step tint in the
+  animation guide (en, ru).
+- **Tests:** `test_going.c` (layers, a fade, a wipe, at once, a script's
+  tint), `test_going_rules.py`, the exits' times and a graph of version 3
+  in `test_graph.c` and `test_scenes.py`, `dgx_ge_world_find` in
+  `test_world.c`.
+
 ## 0.7.2 - 2026-11-27
 
 Buttons in scripts: a hero's control by its buttons written as data, by the

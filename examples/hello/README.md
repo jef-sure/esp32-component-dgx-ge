@@ -16,9 +16,7 @@ computer showing the 10".
 Its data are a game of the sprite editor,
 [dgx-ge-editor](https://github.com/jef-sure/dgx-ge-editor), laid out as the
 editor's [workflow.md](https://github.com/jef-sure/dgx-ge-editor/blob/main/workflow.md)
-says a game is: open `game_data/` in the editor to change them. The robot's
-buttons are keys rules of its script (DGX-GE 0.7.2), which the editor does
-not read yet: until it does, `BOT.anim` is changed as text.
+says a game is: open `game_data/` in the editor to change them.
 
 ## What is where
 

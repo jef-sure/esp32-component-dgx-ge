@@ -411,6 +411,11 @@ typedef enum {
     DGX_GE_ANIM_MUSIC       = 15,
     DGX_GE_ANIM_MUSIC_LEVEL = 16,
     DGX_GE_ANIM_VAR         = 17, /* a variable of the game (the value: its number) has changed by the script (set, add game_var.<name>) */
+    /*
+     * a tint of the frame (tint): the value its layer, dgx_ge_anim_said 0 the color (RGB888), 1 how much of it (0..255,
+     * 0 none); the game's frame takes it (dgx_ge_frame_said)
+     */
+    DGX_GE_ANIM_TINT = 18,
 } dgx_ge_anim_say_t;
 
 /*

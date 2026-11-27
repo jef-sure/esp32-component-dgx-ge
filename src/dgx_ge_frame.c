@@ -398,12 +398,43 @@ void dgx_ge_frame_set_color(dgx_ge_frame_t *frame, uint8_t index, uint8_t r, uin
     dgx_ge_frame_set_palette(frame, index, 1, (const uint8_t[][3]){{r, g, b}});
 }
 
-/* The colors first.. of the frame into the palette of the display, with the tint of the frame. */
+/* a of 255 - t and b of t, rounded to the nearest: as DGX mixes a palette (dgx_lut_mix_color) */
+static inline uint8_t mix_channel(unsigned a, unsigned b, unsigned t)
+{
+    return (uint8_t)((a * (255u - t) + b * t + 127u) / 255u);
+}
+
+/*
+ * The colors first.. of the frame into the palette of the display, with the tints of the frame: the layers before the
+ * last one in force mixed here, color by color, the last by DGX as it mixes one tint (so one tint alone is what it was).
+ */
 static void to_lut(dgx_ge_frame_t *frame, int first, int count)
 {
     if (count <= 0) return;
-    if (frame->tint) dgx_lut_mix_color(frame->lut, first, count, (const uint8_t (*)[3])frame->rgb[first], frame->tint_rgb, frame->tint);
-    else dgx_lut_from_rgb(frame->lut, first, count, (const uint8_t (*)[3])frame->rgb[first]);
+    int last = -1, used = 0;
+    for (int k = 0; k < DGX_GE_TINT_LAYERS; ++k)
+        if (k ? frame->tints[k - 1] : frame->tint) last = k, ++used;
+    const uint32_t last_rgb = last > 0 ? frame->tints_rgb[last - 1] : frame->tint_rgb;
+    const uint8_t  last_amount = last > 0 ? frame->tints[last - 1] : frame->tint;
+    if (used == 0) {
+        dgx_lut_from_rgb(frame->lut, first, count, (const uint8_t (*)[3])frame->rgb[first]);
+    } else if (used == 1) {
+        dgx_lut_mix_color(frame->lut, first, count, (const uint8_t (*)[3])frame->rgb[first], last_rgb, last_amount);
+    } else {
+        /* by pieces of 32 colors: the mixed ones on the stack, 96 bytes */
+        uint8_t mixed[32][3];
+        for (int at = first; at < first + count; at += 32) {
+            const int n = first + count - at < 32 ? first + count - at : 32;
+            memcpy(mixed, frame->rgb[at], (size_t)n * 3);
+            for (int k = 0; k < last; ++k) {
+                const uint8_t  t = k ? frame->tints[k - 1] : frame->tint;
+                const uint32_t c = k ? frame->tints_rgb[k - 1] : frame->tint_rgb;
+                for (int i = 0; t && i < n; ++i)
+                    for (int j = 0; j < 3; ++j) mixed[i][j] = mix_channel(mixed[i][j], c >> (16 - 8 * j) & 0xFFu, t);
+            }
+            dgx_lut_mix_color(frame->lut, at, n, (const uint8_t (*)[3])mixed, last_rgb, last_amount);
+        }
+    }
     for (int i = first; frame->ui_colors && i < first + count && i < 256; ++i) frame->ui_colors[i] = frame->lut[i];
 }
 
@@ -421,6 +452,21 @@ void dgx_ge_frame_tint(dgx_ge_frame_t *frame, uint32_t rgb, uint8_t amount)
     if (frame->tint == amount && (!amount || frame->tint_rgb == rgb)) return;
     frame->tint_rgb = rgb;
     frame->tint     = amount;
+    to_lut(frame, 0, 256);
+    dgx_ge_frame_invalidate_all(frame);
+}
+
+void dgx_ge_frame_tint_layer(dgx_ge_frame_t *frame, int layer, uint32_t rgb, uint8_t amount)
+{
+    if (layer < 0 || layer >= DGX_GE_TINT_LAYERS) return;
+    if (layer == 0) {
+        dgx_ge_frame_tint(frame, rgb, amount);
+        return;
+    }
+    uint8_t *const t = &frame->tints[layer - 1];
+    uint32_t *const c = &frame->tints_rgb[layer - 1];
+    if (*t == amount && (!amount || *c == rgb)) return;
+    *c = rgb, *t = amount;
     to_lut(frame, 0, 256);
     dgx_ge_frame_invalidate_all(frame);
 }
@@ -610,4 +656,33 @@ bool dgx_ge_frame_ui_changes(dgx_ge_frame_t *f, uint32_t now_ms)
         f->ui_box = box;
     }
     return more;
+}
+
+void dgx_ge_going_start(dgx_ge_going_t *going, const dgx_ge_go_t *go, uint32_t now_ms)
+{
+    *going = (dgx_ge_going_t){.go = *go, .since_ms = now_ms, .going = true};
+}
+
+bool dgx_ge_going_play(dgx_ge_going_t *going, dgx_ge_frame_t *frame, uint32_t now_ms)
+{
+    if (!going->going) return false;
+    const uint32_t t = now_ms - going->since_ms, ms = going->go.ms;
+    const bool     fade = going->go.transition == DGX_GE_GO_FADE, wipe = going->go.transition == DGX_GE_GO_WIPE;
+    bool           arrive = false;
+    if (!going->there && (!fade || t >= ms)) going->there = arrive = true;
+    if (wipe) {
+        /* the frame is the new picture already: its columns left of the wipe go to the display */
+        const int w = dgx_ge_frame_width(frame);
+        dgx_ge_frame_wipe(frame, t >= ms || !ms ? -1 : (int)((uint64_t)t * (uint32_t)w / ms));
+        if (t >= ms) going->going = false;
+        return arrive;
+    }
+    if (!fade || t >= 2 * ms) {
+        if (fade) dgx_ge_frame_tint_layer(frame, DGX_GE_TINT_GOING, 0, 0);
+        going->going = false;
+        return arrive;
+    }
+    const uint32_t dark = t < ms ? t : 2 * ms - t;
+    dgx_ge_frame_tint_layer(frame, DGX_GE_TINT_GOING, 0, (uint8_t)(dark * 255 / ms));
+    return arrive;
 }

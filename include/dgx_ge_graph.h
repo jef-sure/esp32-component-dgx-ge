@@ -46,14 +46,16 @@ extern "C" {
  * map u8, index u8 (its number in the map), kind u8, the event of coming into
  * it u8 (0xFF none), sides left, right, up, down (u16 each, 0xFFFF none), the
  * events of leaving by them (u8 each, 0xFF none);
- * exits 8 bytes each: from u16 (a scene, or a map), to u16 (a scene), name
- * u8, entry u8 (a name), transition u8, flags u8 (bit 0: of a map); entries
+ * exits 10 bytes each: from u16 (a scene, or a map), to u16 (a scene), name
+ * u8, entry u8 (a name), transition u8, flags u8 (bit 0: of a map), ms u16
+ * (how long the transition takes, 0: DGX_GE_GO_*_MS; a graph of version 3
+ * has exits of 8 bytes, without it, and is read so); entries
  * 10 bytes each: scene u16, x i16, y i16, name u8, facing u8 (0 right, 1
  * left), arrive u8 (an event, 0xFF none), the first of the links it fires
  * u8 (0xFF none).
  */
 #define DGX_GE_GRAPH_MAGIC   0x47534744u /* "DGSG" */
-#define DGX_GE_GRAPH_VERSION 3u
+#define DGX_GE_GRAPH_VERSION 4u
 #define DGX_GE_NO_SCENE      0xFFFFu
 
 enum { DGX_GE_SIDE_LEFT, DGX_GE_SIDE_RIGHT, DGX_GE_SIDE_UP, DGX_GE_SIDE_DOWN };
@@ -64,18 +66,24 @@ enum { DGX_GE_SCENE_ROOM, DGX_GE_SCENE_SHOW }; /* the kinds of scenes: of a map 
  */
 enum { DGX_GE_GO_CUT, DGX_GE_GO_FADE, DGX_GE_GO_WIPE, DGX_GE_GO_SEAMLESS };
 
+/* How long a transition takes when its exit does not say (a graph of version 3, an exit of 0 ms): */
+#define DGX_GE_GO_FADE_MS 400  /* dark by so many ms, and bright again by as many */
+#define DGX_GE_GO_WIPE_MS 1333 /* the wipe across the whole frame: 320 points, two columns 120 times a second */
+
 typedef struct {
     const uint8_t *base;
     uint16_t       scenes, exits, entries;
     uint8_t        maps;
     uint16_t       start_scene;
     uint8_t        start_entry;
+    uint8_t        exit_bytes; /* an exit's bytes: 10, of a graph made before 0.7.3 8 */
 } dgx_ge_graph_t;
 
 typedef struct {
     uint16_t scene;      /* where to */
     uint8_t  entry;      /* by which entry of it (a name) */
     uint8_t  transition; /* DGX_GE_GO_* */
+    uint16_t ms;         /* how long: a fade each half, a wipe all of it (DGX_GE_GO_*_MS when the exit does not say) */
 } dgx_ge_go_t;
 
 typedef struct {

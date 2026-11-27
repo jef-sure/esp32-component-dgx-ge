@@ -88,6 +88,12 @@ bool dgx_ge_world_load_check(const dgx_ge_world_t *world, const struct dgx_ge_lo
 /* The objects of a scene, oldest first: the one after handle (-1: the first); -1 when there is none. */
 int32_t dgx_ge_world_next(const dgx_ge_world_t *world, int scene, int32_t after);
 
+/*
+ * The objects of a kind in a scene, oldest first, as dgx_ge_world_next: the one after handle (-1: the first), its record
+ * into object (NULL: not wanted); -1 when there is none. Is a sword lying in the room, where is the guard kept there.
+ */
+int32_t dgx_ge_world_find(const dgx_ge_world_t *world, int scene, int kind, int32_t after, dgx_ge_object_t *object);
+
 /* The record of an actor: the point it entered its script, its kind if its animation knows it, kept as its script says; the scene is left as it is. */
 void dgx_ge_object_of(dgx_ge_object_t *object, const dgx_ge_actor_t *actor);
 

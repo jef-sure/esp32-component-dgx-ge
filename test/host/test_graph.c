@@ -76,6 +76,28 @@ int main(int argc, char **argv)
     CHECK(dgx_ge_graph_map_number(&g, 5) == 0);
     /* a transition at once and as one is */
     CHECK(dgx_ge_graph_exit(&g, 2, TEST_WORLD_EXIT_LIFT, &go) && go.scene == 0 && go.transition == DGX_GE_GO_SEAMLESS);
+    /* how long: as the exit says (the map's next, 250 ms), else the engine's for a fade; none for one at once */
+    CHECK(g.exit_bytes == 10 && go.ms == 0);
+    CHECK(dgx_ge_graph_exit(&g, 0, TEST_WORLD_EXIT_NEXT, &go) && go.transition == DGX_GE_GO_FADE && go.ms == 250);
+    CHECK(dgx_ge_graph_exit(&g, 0, TEST_WORLD_EXIT_HATCH, &go) && go.ms == DGX_GE_GO_FADE_MS);
+    CHECK(dgx_ge_graph_exit(&g, 0, TEST_WORLD_EXIT_START, &go) && go.ms == 0);
+    /* a graph of version 3, made before: exits of 8 bytes, no time; read as it was, the times the engine's */
+    {
+        const size_t exits_at = 18 + 6u * g.maps + 16u * g.scenes, old_size = n - 2u * g.exits;
+        uint8_t     *old      = malloc(n);
+        memcpy(old, blob, exits_at);
+        old[4] = 3, old[5] = 0;
+        for (int i = 0; i < g.exits; ++i) memcpy(old + exits_at + 8 * i, blob + exits_at + 10 * i, 8);
+        memcpy(old + exits_at + 8u * g.exits, blob + exits_at + 10u * g.exits, n - exits_at - 10u * g.exits);
+        dgx_ge_graph_t three;
+        dgx_ge_entry_t was;
+        CHECK(dgx_ge_graph_open(&three, old, old_size) && three.exit_bytes == 8);
+        CHECK(dgx_ge_graph_exit(&three, 0, TEST_WORLD_EXIT_NEXT, &go) && go.scene == 2 && go.transition == DGX_GE_GO_FADE && go.ms == DGX_GE_GO_FADE_MS);
+        CHECK(dgx_ge_graph_entry(&three, 2, TEST_WORLD_ENTRY_SLOPE, &was) && was.x == 40); /* the entries after the exits where they are */
+        old[4] = 2;
+        CHECK(!dgx_ge_graph_open(&three, old, old_size)); /* older ones are refused, as before */
+        free(old);
+    }
     CHECK(!dgx_ge_graph_entry(&g, 0, TEST_WORLD_ENTRY_MARK, &e));
 
     /* the rules of the hall: died twice, back at the mark; the third time the start, and counting anew; the end leads on */
