@@ -105,8 +105,8 @@ int main(int argc, char **argv)
         const uint8_t *b = dgx_ge_pack_blob(&pack, TEST_BLOB_COIN, &size);
         uint8_t       *copy = malloc(size);
         memcpy(copy, b, size);
-        const uint32_t code_size = (uint32_t)(copy[12] | copy[13] << 8), keys = (uint32_t)(copy[18] | copy[19] << 8) - 1;
-        uint8_t       *code = copy + 20 + 2 * coin->scripts + 2 * coin->params + 2 * coin->scripts * coin->events;
+        const uint32_t code_size = coin->code_size, keys = (uint32_t)(copy[18] | copy[19] << 8) - 1;
+        uint8_t       *code = copy + (coin->code - coin->base);
         const uint32_t past = keys + 2 * coin->scripts;
         dgx_ge_anim_t  t;
         CHECK(dgx_ge_anim_open(&t, copy, size) && t.takes);

@@ -211,9 +211,14 @@ bool dgx_ge_anim_open(dgx_ge_anim_t *anim, const void *data, size_t size)
 {
     memset(anim, 0, sizeof(*anim));
     const uint8_t *p = data;
-    if (!p || size < HEADER_BYTES || u32_at(p) != DGX_GE_ANIM_MAGIC || u16_at(p + 4) != DGX_GE_ANIM_VERSION) return false;
-    const uint32_t scripts = u16_at(p + 6), events = u16_at(p + 8), params = u16_at(p + 10), code_size = u32_at(p + 12);
-    const uint64_t need = HEADER_BYTES + 2ull * scripts + 2ull * params + 2ull * scripts * events + code_size;
+    const unsigned version = p && size >= HEADER_BYTES ? u16_at(p + 4) : 0;
+    if (!p || size < HEADER_BYTES || u32_at(p) != DGX_GE_ANIM_MAGIC || (version != DGX_GE_ANIM_VERSION && version != 11)) return false;
+    /* version 12: the code's size u16 and the rules of a sparse matrix u16; 11: the code's size u32, a matrix of every cell */
+    const bool     sparse  = version == DGX_GE_ANIM_VERSION;
+    const uint32_t scripts = u16_at(p + 6), events = u16_at(p + 8), params = u16_at(p + 10);
+    const uint32_t code_size = sparse ? u16_at(p + 12) : u32_at(p + 12), rules = sparse ? u16_at(p + 14) : 0;
+    const uint64_t matrix = sparse ? 4ull * rules : 2ull * scripts * events;
+    const uint64_t need   = HEADER_BYTES + 2ull * scripts + 2ull * params + matrix + code_size;
     if (!scripts || scripts > 255 || params > DGX_GE_ANIM_PARAMS || need > size) return false;
     anim->base      = p;
     anim->scripts   = (uint16_t)scripts;
@@ -226,7 +231,16 @@ bool dgx_ge_anim_open(dgx_ge_anim_t *anim, const void *data, size_t size)
     anim->table     = p + HEADER_BYTES;
     anim->initial   = anim->table + 2 * scripts;
     anim->matrix    = anim->initial + 2 * params;
-    anim->code      = anim->matrix + 2 * scripts * events;
+    anim->rules     = (uint16_t)rules;
+    anim->sparse    = sparse;
+    anim->code      = anim->matrix + matrix;
+    /* the rules of a sparse matrix: by script, then event, each once (looked for by halves), to a script there is */
+    for (uint32_t i = 0; i < rules; ++i) {
+        const uint8_t *r = anim->matrix + 4 * i;
+        if (r[0] >= scripts || r[2] == 0 || r[2] > scripts || r[3] > DGX_GE_WHEN_END ||
+            (i && (r[-4] > r[0] || (r[-4] == r[0] && r[-3] >= r[1]))))
+            return memset(anim, 0, sizeof(*anim)), false;
+    }
     if (size > need) anim->tables = anim->code + code_size, anim->tables_size = (uint32_t)(size - need);
     for (uint32_t i = 0; i < scripts; ++i)
         if (u16_at(anim->table + 2 * i) >= code_size) return memset(anim, 0, sizeof(*anim)), false;
@@ -395,11 +409,27 @@ static bool take_pending(dgx_ge_actor_t *a, bool at_end)
     return true;
 }
 
-/* The cell of the matrix for an event in the script the actor is in; NULL when it means nothing there. */
+/*
+ * The cell of the matrix for an event in the script the actor is in (target + 1, when); NULL when it means nothing
+ * there. A sparse matrix: its rule, found by halves among those sorted by script and event, the cell its last two bytes.
+ */
 static const uint8_t *cell_of(const dgx_ge_actor_t *a, int event)
 {
     const dgx_ge_anim_t *anim = a->anim;
     if (event < 0 || event >= anim->events) return NULL;
+    if (anim->sparse) {
+        const unsigned key = (unsigned)a->script << 8 | (unsigned)event;
+        int            lo = 0, hi = anim->rules - 1;
+        while (lo <= hi) {
+            const int      mid = (lo + hi) / 2;
+            const uint8_t *r   = anim->matrix + 4 * mid;
+            const unsigned k   = (unsigned)r[0] << 8 | r[1];
+            if (k == key) return r + 2;
+            if (k < key) lo = mid + 1;
+            else hi = mid - 1;
+        }
+        return NULL;
+    }
     const uint8_t *cell = anim->matrix + 2 * ((uint32_t)a->script * anim->events + (uint32_t)event);
     return cell[0] && cell[0] <= anim->scripts ? cell : NULL;
 }

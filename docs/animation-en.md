@@ -780,6 +780,11 @@ transition would happen at the end of the round, on `goto run` at 240.
   the motion back to its moment: the new script begins there, its frames
   and its place alike. Steps the actor made after that moment are not
   undone.
+- **What the matrix costs:** 4 bytes a cell that means something (a rule
+  for a group gives one for each of its scripts), nothing for the rest. An
+  event of the pack that a kind never answers costs that kind nothing, however
+  many scripts it has. (Blobs made before 0.7.6 kept every cell, 2 bytes a
+  script an event of the pack; they are read as they were.)
 - **The matrix row changes only on entering a script:** at the start, by an
   event, or by a `goto` to another script. A label is not a script: a
   `goto` to a label leaves the actor in the same row.

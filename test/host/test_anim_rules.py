@@ -4,7 +4,7 @@ import struct
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "tools"))
-from dgx_ge_anim import AnimError, assemble  # noqa: E402
+from dgx_ge_anim import code_of, AnimError, assemble  # noqa: E402
 
 BASE = """
 event hit
@@ -246,6 +246,17 @@ _, _, _, n_events = struct.unpack_from("<IHHH", pot.blob, 0)[:4]
 if struct.unpack_from("<H", pot.blob, 8)[0] != 3:
     print("test_anim_rules.py: the pot's matrix is not as wide as the pack's events")
     failed += 1
+# the matrix as its rules: only the cells that mean something, sorted by script and then event; the header says how many
+done = assemble("event e0, e1, e2, e3\nscript a\n    hold\nscript b\n    hold\nscript c\n    hold\ngroup ab: a, b\n"
+                "on e3: ab -> c now\non e1: c -> a branch\non e0: b -> a end\n", events=["x0", "x1"])
+version, n_scripts, n_events, _, size, n_rules = struct.unpack_from("<HHHHHH", done.blob, 4)
+rules = [struct.unpack_from("<BBBB", done.blob, 20 + 2 * n_scripts + 4 * i) for i in range(n_rules)]
+if version != 12 or n_events != 6 or n_rules != 4 or rules != [(0, 5, 3, 0), (1, 2, 1, 2), (1, 5, 3, 0), (2, 3, 1, 1)]:
+    print(f"test_anim_rules.py: the rules of the matrix {version} {n_events} {rules}")
+    failed += 1
+if code_of(done.blob) != bytes([OP["HOLD"]]) * 3:
+    print(f"test_anim_rules.py: the code past the rules {code_of(done.blob).hex()}")
+    failed += 1
 try:  # a rule needs the event declared by its own text
     assemble("script a\n    hold\non taken: a -> a now\n", events=["taken"])
     print("test_anim_rules.py: a rule on an event not declared taken")
@@ -286,8 +297,8 @@ except AnimError:
 # pockets, stack in the header, keep a step; goto if to a label and to a script, the expression after; draw, stow, count by the kinds
 done = assemble("pockets 6\nstack 10\nscript a\n    keep\nlabel top\n    goto top if count(SWORD) == 0\n    goto b if 1 < 2\n"
                 "    draw hand SWORD\n    stow hand\n    hold\nscript b\n    hold\n", {}, {"hand": 4}, kinds={"SWORD": 9})
-header = struct.unpack_from("<IHHHHIBBBB", done.blob, 0)
-if header[1] != 11 or header[6:10] != (6, 10, 0, 0):
+header = struct.unpack_from("<IHHHHHHBBBB", done.blob, 0)
+if header[1] != 12 or header[7:11] != (6, 10, 0, 0):
     print(f"test_anim_rules.py: header {header}")
     failed += 1
 code = done.blob[20 + 2 * 2:]
@@ -383,7 +394,7 @@ want = (bytes([OP["FRAME_MS"], 0, 0]) + num(-1) + speed
         + struct.pack("<BHH", OP["FRAME"], 10, 80) + struct.pack("<BHHbb", OP["FRAME_AT"], 10, 40, 1, 1)
         + bytes([OP["FRAME_X"], 83, 0]) + Expr("10 + amount", {}, {}, False, "t").code() + bytes([OP["HOLD"]]))
 code = done.blob[20 + 2 + 4:]
-if OP["FRAME_MS"] != 44 or code != want or done.blob[4] != 11:
+if OP["FRAME_MS"] != 44 or code != want or done.blob[4] != 12:
     print(f"test_anim_rules.py: a frame's time by an expression {code.hex()} not {want.hex()}")
     failed += 1
 # a radius of a sense worked out at the step (flag 4, its expression after where); a number as before (no flag, no expression)

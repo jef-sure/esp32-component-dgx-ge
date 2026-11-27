@@ -275,6 +275,51 @@ int main(int argc, char **argv)
     dgx_ge_anim_t  anim;
     CHECK(blob && dgx_ge_anim_open(&anim, blob, n));
     CHECK(anim.scripts == 29 && anim.events == 6 && anim.params == 3);
+    CHECK(blob[4] == 12 && anim.sparse && anim.rules > 0 && anim.rules < anim.scripts * anim.events);
+
+    /*
+     * The matrix as its rules (version 12) and as every cell (11, made before 0.7.6): the same blob both ways, each
+     * script on each event goes where the other goes, at the same moment, to the same place
+     */
+    {
+        const size_t   head = 20 + 2u * anim.scripts + 2u * anim.params, dense = 2u * anim.scripts * anim.events;
+        const size_t   rest = n - head - 4u * anim.rules, size11 = head + dense + rest;
+        uint8_t       *old  = calloc(1, size11);
+        memcpy(old, blob, head);
+        old[4] = 11, old[5] = 0;
+        old[12] = (uint8_t)anim.code_size, old[13] = (uint8_t)(anim.code_size >> 8), old[14] = old[15] = 0; /* its size u32 */
+        for (int i = 0; i < anim.rules; ++i) {
+            const uint8_t *r = anim.matrix + 4 * i;
+            old[head + 2 * (r[0] * anim.events + r[1])] = r[2], old[head + 2 * (r[0] * anim.events + r[1]) + 1] = r[3];
+        }
+        memcpy(old + head + dense, anim.code, rest);
+        dgx_ge_anim_t eleven;
+        CHECK(dgx_ge_anim_open(&eleven, old, size11) && !eleven.sparse && eleven.rules == 0 && eleven.code_size == anim.code_size);
+        int same = 0, meant = 0;
+        for (int sc = 0; sc < anim.scripts; ++sc)
+            for (int e = 0; e < anim.events; ++e) {
+                dgx_ge_actor_t x, y;
+                dgx_ge_actor_start(&x, &anim, sc, 10, 50, 0), dgx_ge_actor_start(&y, &eleven, sc, 10, 50, 0);
+                const bool tx = dgx_ge_actor_event(&x, e, 30, NULL, NULL), ty = dgx_ge_actor_event(&y, e, 30, NULL, NULL);
+                dgx_ge_actor_advance(&x, 200, NULL, NULL), dgx_ge_actor_advance(&y, 200, NULL, NULL);
+                same += tx == ty && x.script == y.script && x.image == y.image && x.x == y.x && x.y == y.y;
+                meant += tx;
+            }
+        CHECK(same == anim.scripts * anim.events && meant > 0);
+        /* rules out of order, a rule twice, a target that is no script, a when that is none: refused */
+        uint8_t *bad = malloc(n);
+        for (int k = 0; k < 4; ++k) {
+            memcpy(bad, blob, n);
+            uint8_t *r = bad + head;
+            if (k == 0) memcpy(r, anim.matrix + 4, 4), memcpy(r + 4, anim.matrix, 4); /* the first two swapped */
+            if (k == 1) memcpy(r + 4, r, 4);                                         /* the first twice */
+            if (k == 2) r[2] = (uint8_t)(anim.scripts + 1);
+            if (k == 3) r[3] = 3;
+            dgx_ge_anim_t t;
+            CHECK(anim.rules >= 2 && !dgx_ge_anim_open(&t, bad, n));
+        }
+        free(bad), free(old);
+    }
 
     /* a run: frames at their times, the moves between them */
     dgx_ge_actor_t a;

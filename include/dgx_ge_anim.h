@@ -40,7 +40,8 @@ extern "C" {
  *
  * The blob ("DGAN"), little-endian, read where it lies:
  *
- *   header   20 bytes: "DGAN", version, scripts, events, params, size of code;
+ *   header   20 bytes: "DGAN", version, scripts, events, params, size of code u16,
+ *            rules u16 (of the matrix);
  *            pockets u8 (places a character has), stack u8 (how many of the kind
  *            go into one place, 0 as 1), keys u16: where in the code the table of
  *            the keys rules lies + 1 (0 none; a blob made before them has 0): a
@@ -51,11 +52,16 @@ extern "C" {
  *            the taker u8 (0xFF none), the talk u16 (a blob, 0xFFFF none)
  *   scripts  2 bytes each: where in the code the script begins
  *   params   2 bytes each: the value it starts with
- *   matrix   scripts * events cells of 2 bytes: target script + 1 (0 empty), when
+ *   matrix   the rules, 4 bytes each, sorted by script and then event, each pair
+ *            once: script u8, event u8, target script + 1 u8, when u8; a pair
+ *            of no rule means nothing there. A blob of version 11 (made before
+ *            0.7.6) is read as it was: the code's size u32 there, and a matrix
+ *            of every cell, scripts * events of 2 bytes, target + 1 (0 empty),
+ *            when
  *   code     the steps, see dgx_ge_anim.c
  */
 #define DGX_GE_ANIM_MAGIC   0x4E414744u /* "DGAN" */
-#define DGX_GE_ANIM_VERSION 11u
+#define DGX_GE_ANIM_VERSION 12u
 
 /* How many points an actor holds things at (carry): a sword and a shield. */
 #ifndef DGX_GE_ANIM_CARRIED
@@ -102,6 +108,8 @@ typedef enum {
 typedef struct {
     const uint8_t *base;
     uint16_t       scripts, events, params;
+    uint16_t       rules;   /* of a sparse matrix (version 12), 4 bytes each; 0 of a full one (11) */
+    bool           sparse;  /* the matrix as rules (12), not every cell (11) */
     uint16_t       id;      /* the kind it is: its blob in the pack (dgx_ge_kind), 0xFFFF not known */
     uint8_t        pockets; /* places for things of a character, 0 none */
     uint8_t        stack;   /* how many of a thing of this kind go into one place */

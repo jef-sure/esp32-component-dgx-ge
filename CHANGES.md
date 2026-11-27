@@ -21,10 +21,19 @@
 - **The bar under the answer chosen goes from the frame's border**, as
   before 0.7.0, the answer's text where the line's stands: a row of the
   answers begins inside the border with an indent under the bar.
+- **Changed (format): the matrix of an animation as its rules.** DGAN 12:
+  only the cells that mean something, 4 bytes each (script, event, target,
+  when), sorted, looked for by halves; the header's code size u16 and the
+  rules' count u16 where the code size's u32 was. An event of the pack a kind
+  never answers costs it nothing (it cost 2 bytes a script before). DGAN 11
+  is read as it was: a pack made before plays as before, no repack;
+  `dgx_ge_anim_t.rules`, `.sparse`. `code_of(blob)` in `dgx_ge_anim.py` for
+  tools that read a blob's code.
 - **Tests:** the keyboard of a talk's field in `test_talk_view.c`, over
   DGX-DI's keyboard when DGX-DI is found; a tap in `test_keys.c`; DGX's
   pictures by their fields' names in the tests, no warning on DGX 0.12.9 and
-  later.
+  later; the matrix of version 12 against 11 on every script and event in
+  `test_anim.c`, its rules in `test_anim_rules.py`.
 
 ## 0.7.5 - 2026-11-27
 

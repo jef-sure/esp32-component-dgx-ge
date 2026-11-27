@@ -9,7 +9,7 @@ import struct
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "tools"))
-from dgx_ge_anim import EXPR, K, KEYS, USE_BACK, USE_FWD, AnimError, Expr, assemble  # noqa: E402
+from dgx_ge_anim import EXPR, K, KEYS, USE_BACK, USE_FWD, AnimError, Expr, assemble, code_of  # noqa: E402
 from dgx_ge_dialog import Strings, assemble_dialog  # noqa: E402
 from dgx_ge_explain import explain  # noqa: E402
 
@@ -86,9 +86,10 @@ on jump: s -> t now
 """
 done = assemble(TEXT)
 blob = done.blob
-scripts, events, params, code_size = struct.unpack_from("<HHHI", blob, 6)
+scripts = struct.unpack_from("<H", blob, 6)[0]
 at = struct.unpack_from("<H", blob, 18)[0]
-code = blob[20 + 2 * scripts + 2 * params + 2 * scripts * events:][:code_size]
+code = code_of(blob)
+code_size = len(code)
 check(at and at - 1 + 2 * scripts == code_size, "the table at the end of the code")
 table = struct.unpack_from(f"<{scripts}H", code, at - 1)
 check(table[1] == 0 and table[0], f"rules of s, none of t: {table}")
@@ -118,8 +119,8 @@ refused(TEXT.replace("use arrows back", "use tap"), "use of the pointer")
 refused(TEXT.replace("keys alive", "keys s"), "two blocks of one script (a piece named as a script is rules of it)")
 # a group gives its scripts the same block
 grouped = assemble(TEXT.replace("keys s\n", "keys both\n").replace("on jump", "group both: s, t\non jump")).blob
-scripts, events, params, code_size = struct.unpack_from("<HHHI", grouped, 6)
-gcode = grouped[20 + 2 * scripts + 2 * params + 2 * scripts * events:][:code_size]
+scripts = struct.unpack_from("<H", grouped, 6)[0]
+gcode = code_of(grouped)
 gtable = struct.unpack_from("<2H", gcode, struct.unpack_from("<H", grouped, 18)[0] - 1)
 check(gtable[0] == gtable[1] != 0, f"a group: one block for its scripts {gtable}")
 # a statement of the animation ends the rules (a param after a block is a param); event is a line of them, so events are

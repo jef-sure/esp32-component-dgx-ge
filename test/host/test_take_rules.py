@@ -9,6 +9,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "tools"))
 from dgx_ge_anim import TAKE, AnimError, assemble  # noqa: E402
+from dgx_ge_anim import code_of as anim_code_of  # noqa: E402
 from dgx_ge_explain import explain  # noqa: E402
 
 failed = []
@@ -25,8 +26,7 @@ BODY = "script lying\n    frame 0 100ms\n    hold\n"
 
 
 def code_of(blob):
-    scripts, events, params, size = struct.unpack_from("<HHHI", blob, 6)
-    return blob[20 + 2 * scripts + 2 * params + 2 * scripts * events:][:size], scripts
+    return anim_code_of(blob), struct.unpack_from("<H", blob, 6)[0]
 
 
 check(TAKE == {"pockets": 1, "hand": 2, "search": 3}, "the ways of take")

@@ -162,7 +162,7 @@ import struct
 from collections import namedtuple
 
 MAGIC = 0x4E414744  # "DGAN"
-VERSION = 11
+VERSION = 12
 PARAMS_MAX = 255  # the blob; the runtime keeps DGX_GE_ANIM_PARAMS of them an actor
 
 OP = {
@@ -699,6 +699,18 @@ class Expr:
         if high > STACK_MAX or len(out) > 255:
             raise AnimError(f"{self.where}: the expression is too large")
         return bytes([len(out)]) + bytes(out)
+
+
+def code_of(blob):
+    """The code of a blob of animation, past its header, scripts, params and matrix (of version 12, or 11 as before)."""
+    version, scripts, events, params = struct.unpack_from("<HHHH", blob, 4)
+    if version >= 12:
+        size, rules = struct.unpack_from("<HH", blob, 12)
+        at = 20 + 2 * scripts + 2 * params + 4 * rules
+    else:
+        size = struct.unpack_from("<I", blob, 12)[0]
+        at = 20 + 2 * scripts + 2 * params + 2 * scripts * events
+    return blob[at:at + size]
 
 
 def half_away(value):
@@ -1596,10 +1608,16 @@ def assemble(text, images=None, points=None, events=None, kinds=None, timers=Non
             matrix[index[r]][events.index(event)] = cell
 
     names = sorted(params, key=lambda n: params[n][0])
-    blob = struct.pack("<IHHHHIBBH", MAGIC, VERSION, len(scripts), len(events), len(params), len(code), pockets, stack, keys_at)
+    # the matrix as its rules: a cell that means something, by script and then event (the engine looks by halves)
+    cells = [(r, e, t, w) for r, row in enumerate(matrix) for e, (t, w) in enumerate(row) if t]
+    if any(e > 255 for _, e, _, _ in cells):
+        raise AnimError(f"a rule of event {events[max(e for _, e, _, _ in cells)]}: 256 events at most")
+    if len(code) > 65535 or len(cells) > 65535:
+        raise AnimError("the code or the matrix is too large")
+    blob = struct.pack("<IHHHHHHBBH", MAGIC, VERSION, len(scripts), len(events), len(params), len(code), len(cells), pockets, stack, keys_at)
     blob += b"".join(struct.pack("<H", script_at[s]) for s in scripts)
     blob += b"".join(struct.pack("<h", params[n][1]) for n in names)
-    blob += b"".join(struct.pack("<BB", t, w) for row in matrix for t, w in row)
+    blob += b"".join(struct.pack("<BBBB", r, e, t, w) for r, e, t, w in cells)
     blob += bytes(code)
     blob += bytes(table_bytes)  # none: the blob as it was without tables
     at_code = len(blob) - len(table_bytes) - len(code)

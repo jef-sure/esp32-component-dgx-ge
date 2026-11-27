@@ -11,7 +11,7 @@ import struct
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "tools"))
-from dgx_ge_anim import EXPR, OP, AnimError, Expr, assemble  # noqa: E402
+from dgx_ge_anim import EXPR, OP, AnimError, Expr, assemble, code_of as anim_code_of  # noqa: E402
 from dgx_ge_dialog import DialogError, Strings, assemble_dialog  # noqa: E402
 from dgx_ge_explain import explain, explain_dialog  # noqa: E402
 from dgx_ge_pack import Pack  # noqa: E402
@@ -42,10 +42,8 @@ def refused(what, call, words=()):
 
 
 def code_of(blob):
-    """The code of a blob of one script and no params, events or tables: past the header, the script's start, the matrix."""
-    scripts, events, params, size = struct.unpack_from("<HHHI", blob, 6)
-    at = 20 + 2 * scripts + 2 * params + 2 * scripts * events
-    return blob[at:at + size]
+    """The code of a blob: past the header, the scripts' starts, the params, the matrix (as the assembler reads it)."""
+    return anim_code_of(blob)
 
 
 def num(v):

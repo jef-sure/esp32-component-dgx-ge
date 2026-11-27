@@ -226,12 +226,12 @@ int main(int argc, char **argv)
         uint8_t       *copy = malloc(n);
         memcpy(copy, hb, n);
         dgx_ge_anim_t t;
-        const uint32_t code_size = (uint32_t)(copy[12] | copy[13] << 8 | copy[14] << 16 | (uint32_t)copy[15] << 24);
+        const uint32_t code_size = hero.code_size;
         copy[18] = (uint8_t)(code_size & 0xFF), copy[19] = (uint8_t)(code_size >> 8); /* its table past the end */
         CHECK(!dgx_ge_anim_open(&t, copy, n));
         memcpy(copy, hb, n);
         const uint32_t table = (uint32_t)(copy[18] | copy[19] << 8) - 1;
-        uint8_t       *row   = copy + 20 + 2 * hero.scripts + 2 * hero.params + 2 * hero.scripts * hero.events + table;
+        uint8_t       *row   = copy + (hero.code - hero.base) + table;
         row[0] = (uint8_t)((code_size + 1) & 0xFF), row[1] = (uint8_t)((code_size + 1) >> 8); /* a block past the end */
         CHECK(!dgx_ge_anim_open(&t, copy, n));
         memcpy(copy, hb, n);
