@@ -46,6 +46,7 @@ void dgx_ge_di_turned(void);
 bool     dgx_ge_pad_show(dgx_screen_t *display, const uint8_t *layout, size_t size, uint8_t alpha);
 void     dgx_ge_pad_hide(dgx_screen_t *display);
 uint32_t dgx_ge_pad_buttons(void);
+bool     dgx_ge_pad_shown(void); /* whether it is shown now (the keyboard of a talk hides it: dgx_ge_talk_keyboard) */
 
 /*
  * The keyboard on the display (DGX-DI's: opaque, in a band of its own at the bottom of the display, at the top when the
@@ -68,9 +69,10 @@ void dgx_ge_keyboard_type(uint32_t c);
  * played: a field edited, the keyboard opened away from it (the pad hidden first: never both), its labels in the
  * field's font (dgx_ge_talk_view_field_font), its band covered in the frame (dgx_ge_frame_cover); what it types given
  * to the talk (dgx_ge_talk_view_type, at now and the world's moment); the field no more edited, it is closed and its
- * band the frame's again. A keyboard that cannot open (the layout not one, not fitting) cancels the edit (U+001B). True
- * while it is open: the game shows its pad again (dgx_ge_pad_show) when it is no more. No touch (a board without it, or
- * DGX-DI not started): nothing, false; the field is the pad's and the keys' then.
+ * band the frame's again. A keyboard that cannot open (the layout not one, not fitting) cancels the edit (U+001B): the
+ * pad is hidden all the same. True while it is open; false, the game shows its pad again where it wants one and it is
+ * not shown (dgx_ge_pad_shown): after the keyboard closed, or after it could not open. No touch (a board without it,
+ * or DGX-DI not started): nothing, false; the field is the pad's and the keys' then.
  */
 bool dgx_ge_talk_keyboard(dgx_ge_frame_t *frame, dgx_ge_talk_view_t *view, dgx_ge_talk_t *talk, const uint8_t *layout, size_t size,
                           uint32_t now_ms, uint32_t world_ms);

@@ -380,6 +380,7 @@ int main(int argc, char **argv)
         dgx_ge_talk_view_event(&v, &tn, DGX_GE_UI_ACTIVATE, 490, 490);
         tick(&v, &tn, &strings, scene, 490);
         CHECK(tn.editing && !dgx_ge_talk_keyboard(frame, &v, &tn, (const uint8_t *)"none", 4, 495, 495) && !tn.editing && name[strlen(name) - 1] == 'q');
+        CHECK(!dgx_ge_pad_shown()); /* hidden (none was shown here): the game's to show again */
         dgx_ge_di_start(NULL, 0, 0);
         tick(&v, &tn, &strings, scene, 497);
 #endif

@@ -8,7 +8,8 @@
   away from the field as it is edited, the pad hidden, the band covered in
   the frame; what it types given to the talk; closed when the field is
   done; an edit cancelled when it cannot open; nothing without touch. What
-  a game wrote itself over `dgx_ge_keyboard_*`.
+  a game wrote itself over `dgx_ge_keyboard_*`. `dgx_ge_pad_shown()`:
+  whether the pad is shown, for the game to show it again after.
 - **Tests:** the keyboard of a talk's field in `test_talk_view.c`, over
   DGX-DI's keyboard when DGX-DI is found.
 

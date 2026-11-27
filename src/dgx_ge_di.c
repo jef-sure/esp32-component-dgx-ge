@@ -37,6 +37,11 @@ uint32_t dgx_ge_pad_buttons(void)
     return 0;
 }
 
+bool dgx_ge_pad_shown(void)
+{
+    return false;
+}
+
 bool dgx_ge_keyboard_open(dgx_screen_t *display, const uint8_t *layout, size_t size, const dgx_font_t *font, dgx_ge_rect_t field, dgx_ge_rect_t *band)
 {
     return false;
@@ -125,6 +130,11 @@ void dgx_ge_pad_hide(dgx_screen_t *display)
 uint32_t dgx_ge_pad_buttons(void)
 {
     return padded ? pad.buttons : 0;
+}
+
+bool dgx_ge_pad_shown(void)
+{
+    return padded;
 }
 
 /* ---- the keyboard: its struct and what it typed for the game to take, only while it is open ---- */
