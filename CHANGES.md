@@ -14,6 +14,10 @@
   touched since the last look, `key(tap)` down. `examples/hello`: its hop at a
   tap is a keys rule of `BOT.anim` too, its last C of control gone; it moves
   as before, tick for tick.
+- **Fixed: `tools/dgx_ge_new.py` refused hello and every game of 0.7.4**:
+  it took today's `dgx_ge_board.h` (the board's buttons as keys) for the
+  engine's boards of before 0.5.0. Those are found by their calls now
+  (`board_pace`, `board_buttons`, `board_pad_show`, ...). `test_new.py`.
 - **The bar under the answer chosen goes from the frame's border**, as
   before 0.7.0, the answer's text where the line's stands: a row of the
   answers begins inside the border with an indent under the bar.

@@ -138,11 +138,15 @@ def example_files(src):
 def boards_of(src):
     """The example's boards, as board_select.py of jef-sure/boards wrote them into it: its files sdkconfig.defaults.<board>
     (their first line the command that made them) and CMakePresets.json; the boards, the current one first. An example
-    on the engine's boards of before (dgx_ge_board.h, a table of GAME_BOARD in its CMakeLists.txt) stops this."""
+    on the engine's boards of before 0.5.0 (their calls, board_pace, board_buttons, board_pad_show ..., which neither
+    jef-sure/boards nor the engine has; today's dgx_ge_board.h is the board's buttons as keys) stops this."""
+    old = re.compile(r"\b(board_pace|board_buttons|board_pad_show|board_pad_hide|board_pad_buttons|board_pointer_start|board_keyboard_open|"
+                     r"board_keyboard_typed|board_keyboard_close|board_turn|board_orient|board_touch_device)\s*\(")
     for root, _, names in os.walk(os.path.join(src, "main")):
         for n in names:
-            if n.endswith((".c", ".h")) and '"dgx_ge_board.h"' in read(os.path.join(root, n)):
-                raise Stop(f"{os.path.join(root, n)}: on the engine's boards of before (dgx_ge_board.h), which DGX-GE has no "
+            m = old.search(read(os.path.join(root, n))) if n.endswith((".c", ".h")) else None
+            if m:
+                raise Stop(f"{os.path.join(root, n)}: on the engine's boards of before 0.5.0 ({m.group(1)}), which DGX-GE has no "
                            "more; the game moves to jef-sure/boards first (README of the engine: the boards)")
     boards = sorted(f[len("sdkconfig.defaults."):] for f in os.listdir(src)
                     if f.startswith("sdkconfig.defaults.") and read(os.path.join(src, f)).startswith("# board_select.py"))
