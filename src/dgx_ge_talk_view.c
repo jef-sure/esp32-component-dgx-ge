@@ -14,7 +14,8 @@
 
 #define SCROLL_W 5   /* points: the bar of the answers that scroll, inside the box's right edge */
 #define SCROLL_GAP 1  /* points between the scroll bar and the frame's border */
-#define SCROLL_ROOM 2 /* points between the scroll bar and the rows of the answers: their controls, fields, the bar under one */
+#define SCROLL_ROOM 2 /* points between the scroll bar and what the rows of the answers hold: their controls, fields */
+#define BAR_ROOM    1 /* points between the scroll bar and the bar under the answer chosen: its row reaches past what it holds */
 #define BLINK_MS 500 /* the caret of a field edited shows so long and hides so long */
 #define BUFFER   4   /* rows of the display the paint's buffer holds: the pictures of 8 bits and the frame of nine drawn through it */
 
@@ -301,7 +302,7 @@ static bool lay_answers(dgx_ge_talk_view_t *v, const dgx_ge_talk_t *t, const dgx
     v->row_count = n;
     const int u = v->ui.unit, lh = small_line_points(v);
     /* a row as wide as the box less the scroll bar and the room beside it; the text as the row less what stands at its right, in points */
-    const int inside = v->answers.want_w - SCROLL_W - SCROLL_ROOM;
+    const int inside = v->answers.want_w - SCROLL_W - BAR_ROOM, held = inside - (SCROLL_ROOM - BAR_ROOM); /* the row, what it holds */
     for (int a = 0; a < n; ++a) {
         struct dgx_ge_talk_answer *r = &v->rows[a];
         r->w_row = r->w_text = r->w_control = -1, r->image_id = -1;
@@ -315,7 +316,7 @@ static bool lay_answers(dgx_ge_talk_view_t *v, const dgx_ge_talk_t *t, const dgx
             r->is_field    = true;
             dgx_ui_textbox_init(&r->field_box, r->field, size, 1, &v->small_style); /* empty: the game's text after it */
             copy_field(r->field, f->text, size);
-            cw = inside / 2, ch = lh;
+            cw = held / 2, ch = lh;
             r->control = (dgx_ui_widget_t){.kind = DGX_UI_INPUT, .want_w = (int16_t)cw, .want_h = (int16_t)ch, .text = &r->field_box, .look = &v->field_look,
                                            .tag = TAG(ROLE_FIELD, a), .on_event = told, .ctx = v};
         } else if (take_control(v, t, a), r->image_id >= 0) {
@@ -329,7 +330,7 @@ static bool lay_answers(dgx_ge_talk_view_t *v, const dgx_ge_talk_t *t, const dgx
                                            .step = (int16_t)(ranged ? step : 0), .value = ranged ? &r->value : NULL, .picture = &r->picture,
                                            .look = &v->control_look, .tag = TAG(ROLE_CONTROL, a), .on_event = told, .ctx = v};
         }
-        const int tw    = inside - v->indent - cw;
+        const int tw    = held - v->indent - cw;
         const int lines = lines_of(v, text, (tw > 1 ? tw : 1) * u);
         r->box          = (dgx_ui_textbox_t)DGX_UI_TEXT_CONST(text, lines, &v->small_style);
         const int rh    = lines * lh > ch ? lines * lh : ch;
@@ -342,6 +343,9 @@ static bool lay_answers(dgx_ge_talk_view_t *v, const dgx_ge_talk_t *t, const dgx
             (v->indent > 0 && dgx_ui_add(&v->ui, r->w_row, &r->indent) < 0) || (r->w_text = (int16_t)dgx_ui_add(&v->ui, r->w_row, &r->text)) < 0)
             return false;
         if (cw && (r->w_control = (int16_t)dgx_ui_add(&v->ui, r->w_row, &r->control)) < 0) return false;
+        /* the room before the scroll bar under the bar too: the bar ends a point short of it, what the row holds two */
+        r->tail = (dgx_ui_widget_t){.kind = DGX_UI_BOX, .flags = DGX_UI_STRETCH, .want_w = SCROLL_ROOM - BAR_ROOM, .look = &v->row_look};
+        if (dgx_ui_add(&v->ui, r->w_row, &r->tail) < 0) return false;
     }
     v->pick = t->pick;
     return true;

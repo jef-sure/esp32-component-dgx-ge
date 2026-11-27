@@ -18,9 +18,11 @@
   it took today's `dgx_ge_board.h` (the board's buttons as keys) for the
   engine's boards of before 0.5.0. Those are found by their calls now
   (`board_pace`, `board_buttons`, `board_pad_show`, ...). `test_new.py`.
-- **The bar under the answer chosen goes from the frame's border**, as
-  before 0.7.0, the answer's text where the line's stands: a row of the
-  answers begins inside the border with an indent under the bar.
+- **The bar under the answer chosen goes from the frame's border to a
+  point short of the scroll bar**, as before 0.7.0, the answer's text where
+  the line's stands, its control and field two points short of the scroll
+  bar as they were: a row of the answers begins inside the border with an
+  indent under the bar, and ends with a point of room under it.
 - **Changed (format): the matrix of an animation as its rules.** DGAN 12:
   only the cells that mean something, 4 bytes each (script, event, target,
   when), sorted, looked for by halves; the header's code size u16 and the

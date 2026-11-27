@@ -108,7 +108,8 @@ void dgx_ge_style_of(const uint8_t *styles, size_t size, int number, dgx_ge_styl
 
 /* An answer shown: its row, its text, its control or field, the widgets of them and their numbers in the tree. */
 struct dgx_ge_talk_answer {
-    dgx_ui_widget_t  row, indent, text, control; /* indent: from the frame's border to the text, under the bar */
+    dgx_ui_widget_t  row, indent, text, control, tail; /* indent: from the frame's border to the text, under the bar; tail: the
+                                                          bar's reach past the control, toward the scroll bar */
     dgx_ui_textbox_t box, field_box;
     char             field[DGX_GE_FIELD_BYTES];     /* a field's text as it is shown and typed, its 0 too */
     dgx_ui_picture_t picture;                       /* a control's picture, as its value is */

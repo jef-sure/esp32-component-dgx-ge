@@ -286,7 +286,8 @@ int main(int argc, char **argv)
     CHECK(sw && sw->w == v.rows[0].image.width && sw->h == row0->h && sw->y == row0->y && sw->x > text0->x + text0->w - 1);
     CHECK(pixels_of(display, rect_of(sw), frame, v.colors[3]) > 0); /* the bar under the answer chosen around its picture too */
     /* the rows short of the scroll bar by 2 points (5 of the bar), the box as many whole lines as it holds */
-    CHECK(answers->x + answers->w - (row0->x + row0->w) == 5 + 2 && answers->h % row0->h == 0 && answers->h >= 2 * row0->h);
+    CHECK(answers->x + answers->w - (row0->x + row0->w) == 5 + 1 && answers->h % row0->h == 0 && answers->h >= 2 * row0->h);
+    CHECK(answers->x + answers->w - (sw->x + sw->w) == 5 + 2); /* the bar a point short of the scroll bar, the switch two */
     /* the default style: its text 6 in, its border 1: the row from inside the border, the text 5 further, the bar under it all */
     {
         const dgx_ui_node_t *root = dgx_ui_node(&v.ui, 0), *text0 = node_of(&v, ROLE_TEXT, 0);
