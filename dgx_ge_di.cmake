@@ -1,5 +1,6 @@
 # The touch of the display as the game's (src/dgx_ge_di.c, dgx_ge_input_di.h: the board's pointer of DGX-DI, the pad
-# and the keyboard on the display), for a game's main/CMakeLists.txt: include this before its idf_component_register,
+# and the keyboard on the display), and the board's buttons as the engine's keys when the game has jef-sure/boards
+# (src/dgx_ge_board.c, dgx_ge_board.h), for a game's main/CMakeLists.txt: include this before its idf_component_register,
 # then give it DGX_GE_DI_SRCS among its SRCS. DGX-DI comes by the manifests, not by this: jef-sure/boards brings it for a
 # board with touch, a game of its own hardware names jef-sure/dgx-di in its main/idf_component.yml. Not in the
 # engine's library, which does not depend on DGX-DI. DGX_GE_DI_REQUIRES is empty, for the CMakeLists that still name it.
@@ -15,6 +16,6 @@ else()
 endif()
 if(NOT CMAKE_BUILD_EARLY_EXPANSION)
 	set(DGX_GE_DI_SRCS ${CMAKE_CURRENT_BINARY_DIR}/dgx_ge_di_of_game.c)
-	file(CONFIGURE OUTPUT ${DGX_GE_DI_SRCS} CONTENT "${dgx_ge_di_none}#include \"${CMAKE_CURRENT_LIST_DIR}/src/dgx_ge_di.c\"\n")
+	file(CONFIGURE OUTPUT ${DGX_GE_DI_SRCS} CONTENT "${dgx_ge_di_none}#include \"${CMAKE_CURRENT_LIST_DIR}/src/dgx_ge_di.c\"\n#include \"${CMAKE_CURRENT_LIST_DIR}/src/dgx_ge_board.c\"\n")
 endif()
 set(DGX_GE_DI_REQUIRES "")

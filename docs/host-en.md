@@ -230,7 +230,7 @@ makes the computer's compiler look for its linker in `/usr/bin` before the
 
 The game itself needs nothing more. Its parts are asked for as on any board,
 its buttons by their names (`board_button_find`, `board_button_name`; the
-engine's `dgx_ge_key_named` gives the bit of a gamepad's name), and a part
+engine's `dgx_ge_board_keys` reads them as the engine's keys, `dgx_ge_key_named` gives the bit of a gamepad's name), and a part
 the computer has not answers `false` there as it does on a board without it.
 
 ## 5. How the computer stands in for a board

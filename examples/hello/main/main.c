@@ -17,6 +17,7 @@
 #include "boards.h"
 #include "boards_dgx.h"
 #include "dgx_ge_anim.h"
+#include "dgx_ge_board.h"
 #include "dgx_ge_frame.h"
 #include "dgx_ge_freertos.h"
 #include "dgx_ge_glue.h"
@@ -119,22 +120,6 @@ static void tapped(const dgx_ge_input_t *input, uint32_t now)
     if (input->pointer.pressed) dgx_ge_actor_event(&bot, HELLO_BOT_EVENT_HOP, now, say, NULL);
 }
 
-/*
- * The board's buttons held now, as the engine's: those of a gamepad's names (up, left, a, start…, on the computer its
- * keys) as their bits, another (BOOT) as A.
- */
-static uint32_t board_keys(void)
-{
-    uint32_t held = 0;
-    for (int i = 0; i < board_button_count(); ++i) {
-        bool down = false;
-        if (!board_button_at(i, &down) || !down) continue;
-        const uint32_t key = dgx_ge_key_named(board_button_name(i));
-        held |= key ? key : DGX_GE_KEY_A;
-    }
-    return held;
-}
-
 void app_main(void)
 {
 #if HELLO_TOUCH_FW
@@ -196,7 +181,7 @@ void app_main(void)
 
     /* the pointer, where the board has one (a touch; the computer's mouse), and the pad on the display over it where the
        board has no arrows of its own (the computer's are its keys) */
-    const bool arrows   = board_button_find("left") >= 0 && board_button_find("right") >= 0;
+    const bool arrows   = (dgx_ge_board_key_set() & (DGX_GE_KEY_LEFT | DGX_GE_KEY_RIGHT)) == (DGX_GE_KEY_LEFT | DGX_GE_KEY_RIGHT);
     bool       pointing = false, padded = false;
 #if CONFIG_BOARD_TOUCH
     board_touch_t touch;
@@ -224,7 +209,7 @@ void app_main(void)
             const bool down = dgx_ge_di_read(now, &x, &y);
             dgx_ge_input_pointer(&input, x, y, down);
         }
-        dgx_ge_input_update(&input, board_keys() | dgx_ge_pad_buttons());
+        dgx_ge_input_update(&input, dgx_ge_board_keys(DGX_GE_KEY_A) | dgx_ge_pad_buttons()); /* the board's buttons, BOOT as A */
 
         /* the steps whose time has come first, then what the buttons and a tap make of what it now is */
         dgx_ge_actor_advance(&bot, now, say, NULL);

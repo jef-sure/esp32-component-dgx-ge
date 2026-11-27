@@ -1813,21 +1813,19 @@ DGX-DI, стоит под `#if CONFIG_BOARD_TOUCH`, как выше.
 У кнопок платы есть имена (`board_button_name`, `board_button_find`), и у
 тех, что управляют программой, это имена кнопок геймпада: `up`, `down`,
 `left`, `right`, `a`, `b`, `start`, `select`. `dgx_ge_key_named` даёт бит
-каждой, так что кнопки любой платы становятся кнопками игры без своей
-таблицы:
+каждой, а `dgx_ge_board_keys` (`dgx_ge_board.h`; собирается вместе с тачем
+через `dgx_ge_di.cmake`, когда у игры есть jef-sure/boards) читает их все,
+так что кнопки любой платы становятся кнопками игры без своей таблицы;
+кнопка без такого имени (BOOT) даёт то, что скажет игра:
 
 ```c
-uint32_t held = 0;
-for (int i = 0; i < board_button_count(); ++i) {
-    bool down;
-    if (board_button_at(i, &down) && down) held |= dgx_ge_key_named(board_button_name(i));
-}
-dgx_ge_input_update(&input, held | dgx_ge_pad_buttons());
+dgx_ge_input_update(&input, dgx_ge_board_keys(DGX_GE_KEY_A) | dgx_ge_pad_buttons());  /* BOOT как A; 0 — не игры */
 ```
 
 У большинства плат есть только BOOT, и стрелки игра берёт с геймпада на
 дисплее (`dgx_ge_pad_buttons`), который показывает там, где своих стрелок у
-платы нет (`board_button_find("left") < 0`). На компьютере кнопки — его
+платы нет (в `dgx_ge_board_key_set()`, клавишах, для которых есть кнопки,
+нет `DGX_GE_KEY_LEFT`). На компьютере кнопки — его
 клавиши ([host-ru.md](host-ru.md), раздел 5).
 
 **Конец прохода цикла.** `dgx_ge_pace(t0, period_us)` ждёт, сколько

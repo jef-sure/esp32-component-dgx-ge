@@ -1873,21 +1873,19 @@ CONFIG_BOARD_TOUCH`, as above.
 A board's buttons have names (`board_button_name`, `board_button_find`),
 and those that control a program have the names of a gamepad's: `up`,
 `down`, `left`, `right`, `a`, `b`, `start`, `select`. `dgx_ge_key_named`
-gives each its bit, so the buttons of any board become the game's with no
-table of its own:
+gives each its bit, and `dgx_ge_board_keys` (`dgx_ge_board.h`, compiled
+with the touch by `dgx_ge_di.cmake` when the game has jef-sure/boards) reads
+them all, so the buttons of any board become the game's with no table of
+its own; a button of no such name (BOOT) gives what the game says:
 
 ```c
-uint32_t held = 0;
-for (int i = 0; i < board_button_count(); ++i) {
-    bool down;
-    if (board_button_at(i, &down) && down) held |= dgx_ge_key_named(board_button_name(i));
-}
-dgx_ge_input_update(&input, held | dgx_ge_pad_buttons());
+dgx_ge_input_update(&input, dgx_ge_board_keys(DGX_GE_KEY_A) | dgx_ge_pad_buttons());  /* BOOT as A; 0: not the game's */
 ```
 
 Most boards have only BOOT, and a game takes its arrows from the gamepad on
 the display (`dgx_ge_pad_buttons`), shown where the board has no arrows of
-its own (`board_button_find("left") < 0`). On the computer the buttons are
+its own (`dgx_ge_board_key_set()`, the keys it has buttons for, lacks
+`DGX_GE_KEY_LEFT`). On the computer the buttons are
 its keys ([host-en.md](host-en.md), section 5).
 
 **The end of a pass of the loop.** `dgx_ge_pace(t0, period_us)` waits for

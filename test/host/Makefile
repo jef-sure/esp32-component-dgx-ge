@@ -12,7 +12,7 @@ CFLAGS  += -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare
 PYTHON  ?= python3
 BUILD   := build
 
-TESTS := test_pack test_scene test_frame test_anim test_mask test_tiles test_world test_save test_shots test_pockets test_cells test_graph test_timers test_show test_chase test_walk test_walk_bind test_dialog test_text test_label test_sound test_mixer test_music test_music_chip test_synth test_synth_chip test_synth_default test_talk_view test_crowd test_input test_layout test_hits test_now test_now_2 test_glue test_freertos test_freertos_mute test_game_vars test_orient test_keys test_going
+TESTS := test_pack test_scene test_frame test_anim test_mask test_tiles test_world test_save test_shots test_pockets test_cells test_graph test_timers test_show test_chase test_walk test_walk_bind test_dialog test_text test_label test_sound test_mixer test_music test_music_chip test_synth test_synth_chip test_synth_default test_talk_view test_crowd test_input test_layout test_hits test_now test_now_2 test_glue test_freertos test_freertos_mute test_game_vars test_orient test_keys test_going test_board
 
 # what of DGX the engine stands on, as DGX gives it for a computer (DGX 0.8: host/dgx_host.mk, its sources by group, the
 # stubs of ESP-IDF); its fonts each test names
@@ -93,6 +93,9 @@ run-test_crowd: $(BUILD)/test_crowd $(BUILD)/test.pack
 
 run-test_orient: $(BUILD)/test_orient $(BUILD)/orient/orient.pack
 	./$(BUILD)/test_orient $(BUILD)/orient/orient.pack
+
+run-test_board: $(BUILD)/test_board
+	./$<
 
 run-test_going: $(BUILD)/test_going $(BUILD)/test.pack
 	./$(BUILD)/test_going $(BUILD)/test.pack
@@ -317,6 +320,10 @@ $(BUILD)/orient/orient.pack $(BUILD)/orient/orient_pack.h &: make_orient_pack.py
 ORIENT_SRCS := $(ROOT)/src/dgx_ge_crowd.c $(ROOT)/src/dgx_ge_tiles.c $(ROOT)/src/dgx_ge_show.c $(ROOT)/src/dgx_ge_glue.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(ENGINE_SRCS)
 $(BUILD)/test_orient: test_orient.c $(ORIENT_SRCS) $(BUILD)/orient/orient_pack.h $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) -I$(BUILD)/orient $(CFLAGS) test_orient.c $(ORIENT_SRCS) $(DGX_SRCS) -lm -o $@
+
+# the board's buttons as the engine's keys, over a board made by the test (board_stub/boards.h)
+$(BUILD)/test_board: test_board.c $(ROOT)/src/dgx_ge_board.c $(ROOT)/src/dgx_ge_input.c board_stub/boards.h $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) -Iboard_stub $(CFLAGS) test_board.c $(ROOT)/src/dgx_ge_board.c $(ROOT)/src/dgx_ge_input.c -lm -o $@
 
 # tints of the frame in layers, transitions between scenes played on it, a script's tint
 $(BUILD)/test_going: test_going.c $(ENGINE_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)

@@ -8,6 +8,13 @@
   `dgx_ge_state_save`, `dgx_ge_state_load_check`, `dgx_ge_state_load` (all
   or nothing: every part checked first). The game's own chunk stays the
   game's. The format of saves is as it was.
+- **New: the board's buttons as the engine's keys.** `dgx_ge_board_keys(unnamed)`
+  (the keys held: a button of a gamepad's name its bit, another what the
+  game says) and `dgx_ge_board_key_set()` (the keys the board has buttons
+  for), `dgx_ge_board.h`. Compiled by the game's main with the touch of the
+  display (`dgx_ge_di.cmake`, as before) when the game has jef-sure/boards;
+  the engine's library still knows no board. `examples/hello` takes them
+  instead of its own `board_keys()`.
 
 ## 0.7.3 - 2026-11-27
 
