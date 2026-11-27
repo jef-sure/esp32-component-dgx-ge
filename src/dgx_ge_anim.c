@@ -52,6 +52,16 @@
  *   HITS      count u8, then each: mask u8, on u16, damage s16, event u8, recoil u8 (0xFF none)
  *                                               what masks do when they meet others, until the next MASKS or HITS
  *
+ * The keys rules of a script (keys of the language, dgx_ge_actor_control), in the code after the scripts: lines, each
+ *
+ *   K_LINE    skip u16, expr (length 0: always)  a line: its condition, then so many bytes of what it does
+ *   K_EVENT   event u8                           an event to the actor, at now
+ *   K_USE     keys u32                           these buttons used (DGX_GE_KEY_*; bit 30 the arrow forward, 31 back)
+ *   K_SIGNAL  u8                                 tell the game, at now
+ *   K_STOP                                       no line after this one
+ *
+ * and K_END after the last line.
+ *
  * An expression: its length u8, then steps for a stack of floats: NUM f32,
  * PARAM u8 (a param of the actor), T (the time of the path), VX VY (its
  * velocity now, points a second), the operators
@@ -110,6 +120,11 @@ enum {
     OP_ROTATE,
     OP_ROTATE_X,
 };
+
+/* The keys rules (dgx_ge_actor_control). */
+enum { K_END, K_LINE, K_EVENT, K_USE, K_SIGNAL, K_STOP };
+#define USE_FWD  (1u << 30)
+#define USE_BACK (1u << 31)
 
 /* The ways of steer; its exprs: speed, force (the most the velocity changes at one steer), then seek, flee: dx, dy; arrive: the radius of
    slowing, dx, dy; pursue, evade: dx, dy, its vx, vy; wander: the spread of the angle, degrees */
@@ -213,6 +228,14 @@ bool dgx_ge_anim_open(dgx_ge_anim_t *anim, const void *data, size_t size)
     if (size > need) anim->tables = anim->code + code_size, anim->tables_size = (uint32_t)(size - need);
     for (uint32_t i = 0; i < scripts; ++i)
         if (u16_at(anim->table + 2 * i) >= code_size) return memset(anim, 0, sizeof(*anim)), false;
+    const uint32_t keys = u16_at(p + 18);
+    if (keys) {
+        /* the table of the keys rules, a u16 a script, inside the code, and every block it names */
+        if (keys - 1 + 2ull * scripts > code_size) return memset(anim, 0, sizeof(*anim)), false;
+        anim->keys = anim->code + keys - 1;
+        for (uint32_t i = 0; i < scripts; ++i)
+            if (u16_at(anim->keys + 2 * i) > code_size) return memset(anim, 0, sizeof(*anim)), false;
+    }
     return true;
 }
 
@@ -1307,6 +1330,55 @@ void dgx_ge_actor_rehearse(dgx_ge_actor_t *actor, uint32_t now_ms)
 bool dgx_ge_actor_event(dgx_ge_actor_t *actor, int event, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx)
 {
     return send_event(actor, event, now_ms, say, ctx, false);
+}
+
+bool dgx_ge_actor_control(dgx_ge_actor_t *actor, dgx_ge_input_t *input, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx)
+{
+    const dgx_ge_anim_t *anim = actor->anim;
+    if (!anim || !anim->keys || !input || actor->script >= anim->scripts) return false;
+    const uint32_t block = u16_at(anim->keys + 2 * actor->script);
+    if (!block) return false;
+    /* key() of the lines, and of the steps their events make, read this input */
+    const dgx_ge_input_t *before = dgx_ge_expr_input;
+    dgx_ge_expr_input            = input;
+    const uint8_t *p = anim->code + block - 1, *const end = anim->code + anim->code_size;
+    bool           sent = false, stop = false;
+    while (!stop && p + 4 <= end && p[0] == K_LINE && p + 4 + p[3] <= end) {
+        const uint8_t *line = p + 3 + 1 + p[3], *const next = line + u16_at(p + 1);
+        if (next > end) break;
+        /* its condition, of the actor as it is now: its params, its place, the moment of now */
+        bool yes = true;
+        if (p[3]) {
+            dgx_ge_expr_ctx_t c = ctx_of(actor, 0);
+            c.now_ms            = now_ms;
+            yes                 = dgx_ge_expr_eval(p + 3, &c) != 0;
+        }
+        for (const uint8_t *q = line; yes && q < next;) {
+            if (q[0] == K_EVENT && q + 2 <= next) {
+                sent |= dgx_ge_actor_event(actor, q[1], now_ms, say, ctx);
+                q += 2;
+            } else if (q[0] == K_USE && q + 5 <= next) {
+                /* forward and back by the way it faces now: after an event, the way the script it went into turned it */
+                const uint32_t keys = u32_at(q + 1), named = (keys & ~(USE_FWD | USE_BACK)) |
+                                                           ((keys & USE_FWD) ? dgx_ge_expr_arrow(actor, false) : 0) |
+                                                           ((keys & USE_BACK) ? dgx_ge_expr_arrow(actor, true) : 0);
+                input->used |= named & input->held; /* as dgx_ge_input_use: of those held */
+                q += 5;
+            } else if (q[0] == K_SIGNAL && q + 2 <= next) {
+                if (say) say(actor, DGX_GE_ANIM_SIGNAL, q[1], now_ms, ctx);
+                q += 2;
+            } else if (q[0] == K_STOP) {
+                stop = true;
+                ++q;
+            } else {
+                stop = true; /* broken: no more of it */
+                break;
+            }
+        }
+        p = next;
+    }
+    dgx_ge_expr_input = before;
+    return sent;
 }
 
 bool dgx_ge_actor_rehearse_event(dgx_ge_actor_t *actor, int event, uint32_t now_ms)

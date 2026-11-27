@@ -16,7 +16,9 @@ computer showing the 10".
 Its data are a game of the sprite editor,
 [dgx-ge-editor](https://github.com/jef-sure/dgx-ge-editor), laid out as the
 editor's [workflow.md](https://github.com/jef-sure/dgx-ge-editor/blob/main/workflow.md)
-says a game is: open `game_data/` in the editor to change them.
+says a game is: open `game_data/` in the editor to change them. The robot's
+buttons are keys rules of its script (DGX-GE 0.7.2), which the editor does
+not read yet: until it does, `BOT.anim` is changed as text.
 
 ## What is where
 
@@ -26,7 +28,7 @@ says a game is: open `game_data/` in the editor to change them.
 | `game_data/` | the data, the folder the editor keeps: |
 | `game_data/hello.json` | the document: the kinds, the game's screen (320x200) and its colors (the palette UI: the sky, the label's ink), the sound's name |
 | `game_data/BOT/*.png`, `game_data/GROUND/ground.png` | the robot's pictures and the ground, PNGs of a palette |
-| `game_data/BOT.anim` | what the robot does: its pictures, strides, the hop, its sound and its signal, the rules between them |
+| `game_data/BOT.anim` | what the robot does: its pictures, strides, the hop, its sound and its signal, the rules between them, what its buttons do (keys) |
 | `game_data/sounds/hop.wav` | the chirp of a hop |
 | `tools/pack.py` | the engine's packer over `game_data/`: `main/assets/hello.pack` and `hello_pack.h` (the build runs it) |
 | `CMakeLists.txt`, `main/CMakeLists.txt`, `main/idf_component.yml`, `sdkconfig.defaults` | the build, for a board and for the computer |

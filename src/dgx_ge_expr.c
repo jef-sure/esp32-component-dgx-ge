@@ -34,8 +34,28 @@ static float its_value(unsigned k)
     }
 }
 
+/* The arrow that points forward of an actor (back: the other way), as it faces now in the scene; no actor: none. */
+uint32_t dgx_ge_expr_arrow(const dgx_ge_actor_t *who, bool back)
+{
+    if (!who) return 0;
+    int32_t x = back ? -1 : 1, y = 0;
+    dgx_ge_orient_apply(dgx_ge_actor_orient(who), &x, &y);
+    return x > 0 ? DGX_GE_KEY_RIGHT : x < 0 ? DGX_GE_KEY_LEFT : y > 0 ? DGX_GE_KEY_DOWN : DGX_GE_KEY_UP;
+}
+
+/* key(), fresh(), pressed() of a button of the input the game gave: 1 or 0. */
+static float key_value(unsigned code, const dgx_ge_actor_t *who)
+{
+    const dgx_ge_input_t *in = dgx_ge_expr_input;
+    const unsigned        k = code & 31u, how = code >> 5 & 3u;
+    const uint32_t        key = k == KEY_FWD ? dgx_ge_expr_arrow(who, false) : k == KEY_BACK ? dgx_ge_expr_arrow(who, true) : k < 30 ? 1u << k : 0;
+    if (!in) return 0;
+    const uint32_t keys = how == KEY_HELD ? in->held : how == KEY_FRESH ? in->held & ~in->used : how == KEY_PRESSED ? in->pressed : 0;
+    return (keys & key) ? 1.0f : 0.0f;
+}
+
 /*
- * One switch on the code of a step: the codes are dense (1..55), so it is a table of jumps, not a chain of comparisons.
+ * One switch on the code of a step: the codes are dense (1..58), so it is a table of jumps, not a chain of comparisons.
  * Each step checks what it needs (the bytes after it, the stack) itself; broken, the value is 0.
  */
 float dgx_ge_expr_eval(const uint8_t *p, const dgx_ge_expr_ctx_t *c)
@@ -112,6 +132,24 @@ float dgx_ge_expr_eval(const uint8_t *p, const dgx_ge_expr_ctx_t *c)
             break;
         case E_MUSIC: PUSHES(0); stack[depth++] = (float)dgx_ge_sound_music_now(dgx_ge_expr_sound); break;
         case E_ROTATION: PUSHES(0); stack[depth++] = c->who ? (float)dgx_ge_actor_rotation(c->who) : 0; break;
+        case E_KEY:
+            PUSHES(1);
+            stack[depth++] = key_value(p[i++], c->who);
+            break;
+        case E_IMAGE: PUSHES(0); stack[depth++] = c->who ? (float)c->who->image : -1; break;
+        case E_IN: {
+            /* one of a table of the animation (u16 length, int16 values); no such table: none */
+            if (depth < 1 || i + 2 > n + 1) return 0;
+            const uint32_t at = (uint32_t)(p[i] | p[i + 1] << 8);
+            i += 2;
+            float         *x   = &stack[depth - 1];
+            const uint32_t len = c->tables && at + 2 <= c->tables_size ? (uint32_t)(c->tables[at] | c->tables[at + 1] << 8) : 0;
+            bool           in  = false;
+            for (uint32_t k = 0; k < len && !in && at + 2 + 2 * k + 2 <= c->tables_size; ++k)
+                in = *x == (float)(int16_t)(c->tables[at + 2 + 2 * k] | c->tables[at + 3 + 2 * k] << 8);
+            *x = in;
+            break;
+        }
         case E_VAR:
             PUSHES(1);
             stack[depth++] = (float)dgx_ge_var(dgx_ge_game_vars, p[i++]);

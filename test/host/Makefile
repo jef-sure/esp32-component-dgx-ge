@@ -12,7 +12,7 @@ CFLAGS  += -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare
 PYTHON  ?= python3
 BUILD   := build
 
-TESTS := test_pack test_scene test_frame test_anim test_mask test_tiles test_world test_save test_shots test_pockets test_cells test_graph test_timers test_show test_chase test_walk test_walk_bind test_dialog test_text test_label test_sound test_mixer test_music test_music_chip test_synth test_synth_chip test_synth_default test_talk_view test_crowd test_input test_layout test_hits test_now test_now_2 test_glue test_freertos test_freertos_mute test_game_vars test_orient
+TESTS := test_pack test_scene test_frame test_anim test_mask test_tiles test_world test_save test_shots test_pockets test_cells test_graph test_timers test_show test_chase test_walk test_walk_bind test_dialog test_text test_label test_sound test_mixer test_music test_music_chip test_synth test_synth_chip test_synth_default test_talk_view test_crowd test_input test_layout test_hits test_now test_now_2 test_glue test_freertos test_freertos_mute test_game_vars test_orient test_keys
 
 # what of DGX the engine stands on, as DGX gives it for a computer (DGX 0.8: host/dgx_host.mk, its sources by group, the
 # stubs of ESP-IDF); its fonts each test names
@@ -49,7 +49,7 @@ UI_LIB  := $(BUILD)/libdgx_ui.a
 ENGINE_SRCS := $(addprefix $(ROOT)/src/, dgx_ge_image.c dgx_ge_frame.c dgx_ge_scene.c) $(UI_LIB)
 HEADERS := $(wildcard $(ROOT)/include/*.h) $(wildcard $(ROOT)/src/*.h) check.h
 
-all: $(addprefix run-, $(TESTS)) run-rules run-sprites run-scenes run-explain run-dialog-rules run-text-layout run-pack-rules run-palettes run-music-rules run-now-rules run-game-vars run-orient-rules
+all: $(addprefix run-, $(TESTS)) run-rules run-sprites run-scenes run-explain run-dialog-rules run-text-layout run-pack-rules run-palettes run-music-rules run-now-rules run-game-vars run-orient-rules run-keys-rules
 
 $(BUILD)/dgx_ui/%.o: $(DGX_UI_ROOT)/src/%.c | $(BUILD)
 	@mkdir -p $(dir $@)
@@ -93,6 +93,9 @@ run-test_crowd: $(BUILD)/test_crowd $(BUILD)/test.pack
 
 run-test_orient: $(BUILD)/test_orient $(BUILD)/orient/orient.pack
 	./$(BUILD)/test_orient $(BUILD)/orient/orient.pack
+
+run-test_keys: $(BUILD)/test_keys $(BUILD)/keys/keys.pack
+	./$(BUILD)/test_keys $(BUILD)/keys/keys.pack
 
 run-test_hits: $(BUILD)/test_hits $(BUILD)/test.pack
 	./$(BUILD)/test_hits $(BUILD)/test.pack
@@ -260,6 +263,10 @@ run-explain:
 run-orient-rules:
 	$(PYTHON) -I test_orient_rules.py
 
+# the keys rules in the tools: key(), fresh(), pressed(), image, in() of expressions, keys blocks, the explainer
+run-keys-rules:
+	$(PYTHON) -I test_keys_rules.py
+
 run-sprites: | $(BUILD)
 	$(PYTHON) -I test_sprites.py
 
@@ -303,6 +310,13 @@ $(BUILD)/orient/orient.pack $(BUILD)/orient/orient_pack.h &: make_orient_pack.py
 ORIENT_SRCS := $(ROOT)/src/dgx_ge_crowd.c $(ROOT)/src/dgx_ge_tiles.c $(ROOT)/src/dgx_ge_show.c $(ROOT)/src/dgx_ge_glue.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(ENGINE_SRCS)
 $(BUILD)/test_orient: test_orient.c $(ORIENT_SRCS) $(BUILD)/orient/orient_pack.h $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) -I$(BUILD)/orient $(CFLAGS) test_orient.c $(ORIENT_SRCS) $(DGX_SRCS) -lm -o $@
+
+# the keys rules of an animation: what the buttons make of an actor once a tick (a pack of its own)
+$(BUILD)/keys/keys.pack $(BUILD)/keys/keys_pack.h &: make_keys_pack.py $(ROOT)/tools/dgx_ge_pack.py $(ROOT)/tools/dgx_ge_anim.py | $(BUILD)
+	mkdir -p $(BUILD)/keys
+	$(PYTHON) -I make_keys_pack.py $(BUILD)/keys/keys.pack $(BUILD)/keys/keys_pack.h
+$(BUILD)/test_keys: test_keys.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(ROOT)/src/dgx_ge_input.c $(BUILD)/keys/keys_pack.h $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) -I$(BUILD)/keys $(CFLAGS) test_keys.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(ROOT)/src/dgx_ge_input.c -lm -o $@
 
 $(BUILD)/test_show: test_show.c $(ROOT)/src/dgx_ge_show.c $(ROOT)/src/dgx_ge_glue.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) test_show.c $(ROOT)/src/dgx_ge_show.c $(ROOT)/src/dgx_ge_glue.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(ENGINE_SRCS) $(DGX_SRCS) -lm -o $@

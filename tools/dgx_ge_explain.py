@@ -47,6 +47,13 @@ T = {
     "lost_sigs": {"ru": "сигналы {n}", "en": "signals {n}"},
     "lost_or": {"ru": " или ", "en": " or "},
     "between": {"ru": "События между видами", "en": "Events between kinds"},
+    "keys": {"ru": "Кнопки (раз в тик, строки по порядку)", "en": "Buttons (once a tick, the lines in order)"},
+    "keys_piece": {"ru": "кусок {n}, его вставляют в правила", "en": "the piece {n}, included in rules"},
+    "keys_if": {"ru": "если {c}: {a}", "en": "if {c}: {a}"},
+    "keys_event": {"ru": "событие {e}", "en": "the event {e}"},
+    "keys_use": {"ru": "занять {k} до отпускания", "en": "use {k} until let go"},
+    "keys_stop": {"ru": "дальше не смотреть", "en": "no more lines"},
+    "keys_include": {"ru": "правила {n}", "en": "the rules {n}"},
     "starts": {"ru": "в начале {v}", "en": "starts at {v}"},
     "masks": {"ru": "активны: {m}", "en": "active: {m}"},
     "no_masks": {"ru": "масок нет", "en": "no masks"},
@@ -191,14 +198,23 @@ class Kind:
         self.events, self.params, self.defines, self.groups = [], {}, {}, {}
         self.rules, self.scripts = [], []  # rules: (event, source, target, when); scripts: (name, [(word, rest)])
         self.pockets, self.stack = None, None
-        current = None
+        self.keys = []  # the keys rules: (names, [lines])
+        current, keys = None, None
         for raw in text.splitlines():
             line = raw.split("#", 1)[0].strip()
             if not line:
                 continue
             word, _, rest = line.partition(" ")
             rest = rest.strip()
-            if word == "event":
+            if keys is not None and word in ("event", "use", "signal", "stop", "include"):
+                keys.append(line)
+                continue
+            keys = None
+            if word == "keys":
+                keys = []
+                self.keys.append(([n.strip() for n in rest.split(",")], keys))
+                current = None
+            elif word == "event":
                 self.events += [e.strip() for e in rest.split(",") if e.strip()]
             elif word == "param":
                 name, _, value = rest.partition(" ")
@@ -634,6 +650,28 @@ def lost_answers(text):
     return out
 
 
+def _keys_line(line, t):
+    """A line of keys rules in words: what it does, and when."""
+    word, _, rest = line.partition(" ")
+    if word == "include":
+        return _t("keys_include", t.lang, n=t.label(rest.strip()))
+    m = re.fullmatch(r"(.*?)\s+if\s+(.+)", line)
+    actions, condition = (m.group(1), m.group(2)) if m else (line, None)
+    done = []
+    for part in (p.strip() for p in actions.split(",")):
+        what, _, operand = part.partition(" ")
+        if what == "event":
+            done.append(_t("keys_event", t.lang, e=t.word(operand.strip())))
+        elif what == "use":
+            done.append(_t("keys_use", t.lang, k=", ".join(operand.split())))
+        elif what == "signal":
+            done.append(_t("signal", t.lang, n=t.value(operand)))
+        elif what == "stop":
+            done.append(_t("keys_stop", t.lang))
+    told = ", ".join(done)
+    return _t("keys_if", t.lang, c=condition.strip(), a=told) if condition else told
+
+
 def explain(text, lang="ru", words=None, masks=None, title=None):
     """One kind in words: markdown."""
     kind = Kind(text)
@@ -683,6 +721,13 @@ def explain(text, lang="ru", words=None, masks=None, title=None):
             else:
                 source = t.plain(src)
             out.append("- " + _t("rule", lang, e=t.word(e), src=source, dst=t.plain(dst), when=when[w]))
+    if kind.keys:
+        out.append(f"\n### {T['keys'][lang]}\n")
+        scripts = set(names) | set(kind.groups)
+        for block_names, lines in kind.keys:
+            piece = len(block_names) == 1 and block_names[0] not in scripts
+            head = _t("keys_piece", lang, n=t.label(block_names[0])) if piece else ", ".join(t.plain(n) for n in block_names)
+            out.append(f"- **{head}**: " + "; ".join(_keys_line(line, t) for line in lines) + ".")
     deaf = [e for e in kind.events if not any(r[0] == e for r in kind.rules)]
     if deaf:
         out.append(f"\n**{T['deaf'][lang]}:** " + ", ".join(t.word(e) for e in deaf) + ".")

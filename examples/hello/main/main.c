@@ -111,21 +111,12 @@ static void say(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, ui
 }
 
 /*
- * The buttons and the pointer, made the robot's events. An arrow: it turns that way if it stands, and walks, unless the
- * edge of the frame is in front of it; no arrow: it stops (after the stride it is in). A tap or A or B: a hop. The events it has no rule for where it is (walk while it walks, a hop in the air) do nothing:
- * bot.anim decides.
+ * A tap on the display: a hop, as A or B. What the buttons do is the robot's own, its keys rules in BOT.anim
+ * (dgx_ge_actor_control); a tap is no button of a pad, so the game tells it.
  */
-static void control(const dgx_ge_input_t *input, uint32_t now)
+static void tapped(const dgx_ge_input_t *input, uint32_t now)
 {
-    const int  dir   = input->held & DGX_GE_KEY_LEFT ? -1 : input->held & DGX_GE_KEY_RIGHT ? 1 : 0;
-    const int  x     = dgx_ge_actor_x(&bot);
-    /* it stops so far from a side that a hop on the way (12 points forward) still lands in the frame */
-    const bool edge  = (dir < 0 && x <= 22) || (dir > 0 && x >= FRAME_W - 22);
-    const bool stand = bot.script == HELLO_BOT_SCRIPT_STAND;
-    if (dir && stand && !edge) bot.flip = dir < 0; /* its pictures face right */
-    if (dir && !edge && (dir < 0) == bot.flip) dgx_ge_actor_event(&bot, HELLO_BOT_EVENT_WALK, now, say, NULL);
-    else dgx_ge_actor_event(&bot, HELLO_BOT_EVENT_STOP, now, say, NULL);
-    if ((input->pressed & (DGX_GE_KEY_A | DGX_GE_KEY_B)) || input->pointer.pressed) dgx_ge_actor_event(&bot, HELLO_BOT_EVENT_HOP, now, say, NULL);
+    if (input->pointer.pressed) dgx_ge_actor_event(&bot, HELLO_BOT_EVENT_HOP, now, say, NULL);
 }
 
 /*
@@ -235,9 +226,10 @@ void app_main(void)
         }
         dgx_ge_input_update(&input, board_keys() | dgx_ge_pad_buttons());
 
-        /* the steps whose time has come first, then the decisions on what it now is */
+        /* the steps whose time has come first, then what the buttons and a tap make of what it now is */
         dgx_ge_actor_advance(&bot, now, say, NULL);
-        control(&input, now);
+        dgx_ge_actor_control(&bot, &input, now, say, NULL);
+        tapped(&input, now);
 
         /* what is seen in this frame: the robot and the label */
         dgx_ge_scene_actors_begin(scene);

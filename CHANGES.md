@@ -1,5 +1,49 @@
 # Changes
 
+## 0.7.2 - 2026-11-27
+
+Buttons in scripts: a hero's control by its buttons written as data, by the
+scripts it belongs to. Nothing breaks: a pack made before reads and plays
+as before, DGAN stays 11. The components as in 0.7.1.
+
+- **New: buttons in expressions.** `key(<name>)` held now, `fresh(<name>)`
+  held and not used by a move, `pressed(<name>)` went down since the last
+  look, 1 or 0, of the input the game gives (`dgx_ge_expr_input`). The names
+  of a gamepad's buttons, and `fwd`, `back`: the arrow the actor faces and
+  the one behind it, by its mirror and its turn (here `back` is that arrow;
+  the gamepad's BACK is `select`). Not in a path, tiles or a dialog's
+  condition. Steps 56 (`KEY`), 57, 58.
+- **New: `image`**, the picture the actor shows now, and **`in(<table>,
+  <value>)`**, 1 when the value is one of the table's numbers, in
+  expressions.
+- **New: keys rules.** `keys <scripts or groups>` and lines under it: what
+  a line does, by commas (`event <name>`, `use <buttons>`, `signal <n>`,
+  `stop`), and `if` a condition. `dgx_ge_actor_control(actor, input, now,
+  say, ctx)`, once a tick before `dgx_ge_actor_advance`, goes through the
+  lines of the script the actor is in, in order; a line without `stop` goes
+  on to the next, and reads the actor as an event before it left it.
+  `include <piece>` puts in the lines of a `keys` block of one name that is
+  no script, when the pack is made. The table of the rules lies in the two
+  spare bytes of the blob's header (0: none). 0 bytes of an actor's RAM.
+- **New: a button used by a move** counts again only once let go:
+  `dgx_ge_input_t.used`, cleared by `dgx_ge_input_update` for the buttons
+  let go, set by `use` of a rule or by `dgx_ge_input_use(input, keys)`.
+  `dgx_ge_input_t` is 48 bytes (44 before).
+- **`examples/hello`: the robot's buttons are keys rules of `BOT.anim`**
+  (a turn, a walk, a stop at a side, a hop), its `control()` gone; the game
+  tells it only of a tap. It moves as before, tick for tick. The sprite
+  editor does not read keys rules yet: until it does, `BOT.anim` is changed
+  as text.
+- **`dgx_ge_explain.py` tells the keys rules**, a section of their own, and
+  no longer counts their lines as the last script's.
+- **Docs:** the animation guide, "Buttons: `keys`", and buttons in
+  expressions; the overview beside the axes.
+- **Tests:** `test_keys.c` (the rules, forward and back mirrored and
+  turned, a piece, a table, a signal the game answers, lines that go on,
+  a button read by a step, a table of rules out of its code refused) and
+  `test_keys_rules.py` (the assembler's code of them, what it refuses, the
+  explainer).
+
 ## 0.7.1 - 2026-11-26
 
 The talk view of 0.7.0 laid as the view before it: a line's time, the

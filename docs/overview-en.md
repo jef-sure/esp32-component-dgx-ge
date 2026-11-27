@@ -1335,6 +1335,16 @@ The game says once which input the scripts see:
 `dgx_ge_expr_input = &input;`. A `dgx_ge_input_t` is one player: for a
 second gamepad you set up a second one.
 
+The buttons are read in scripts the same way: `key(up)` (held), `fresh(up)`
+(held and not used by a move yet), `pressed(up)` (just pressed), with `fwd`
+and `back` for the arrows ahead of the actor and behind it. What the buttons
+make of a hero, once a tick, can be data too: the **keys rules** of an
+animation, lines of "event, use, signal, stop if a condition" by the script
+the actor is in, run by `dgx_ge_actor_control(&actor, &input, now, say, ctx)`
+before `dgx_ge_actor_advance`. A button that began a move counts again only
+once let go (`use` of a rule, `dgx_ge_input_use` from C). How the rules are
+written: the animation guide, "Buttons: `keys`".
+
 #### Touch and mouse
 
 The **pointer** is a single point: where it is on the display (in pixels)

@@ -347,6 +347,26 @@ with no input the axes are 0. This works only in animation scripts: not in
 again only when it changes, so the stick would be seen as it was back then)
 and not in dialog conditions.
 
+A button of the same input is `key(<name>)`, `fresh(<name>)` or
+`pressed(<name>)`, 1 or 0: held now; held and not yet used by a move (see
+`use` below); went down since the last look. The names are those of a
+gamepad (`left`, `right`, `up`, `down`, `a` or `action`, `b`, `x`, `y`,
+`start`, `select`, `home`, `lb`, `rb`, `lt`, `rt`, `l3`, `r3`) and two more:
+`fwd`, the arrow the actor faces, and `back`, the arrow behind it. Facing
+right, `fwd` is the right arrow; mirrored, the left; turned 90, the down
+arrow. (The gamepad's BACK button is `select` here.) With no input, every
+button is 0; not in `path`, tiles or dialog conditions, for the same
+reasons as axes.
+
+```
+goto leap if key(fwd) and pressed(a)
+```
+
+`image` is the picture the actor shows now (its number in the pack, −1 for
+none), and `in(<table>, <value>)` is 1 when the value is one of a table's
+numbers: `in(stands, image)` asks whether the actor stands in any of the
+pictures of the table `stands`.
+
 `music` is the music playing now: its number in the pack, or −1 when none
 plays (it ended, or was stopped; during a fade, the one fading out). A
 script waits for a music to end with it, with no C: a title waits for its
@@ -766,6 +786,75 @@ transition would happen at the end of the round, on `goto run` at 240.
   `goto` or `hold`. The last script has nothing to run on into: an empty
   one is an error of the build.
 
+### Buttons: `keys`
+
+A game whose hero answers buttons decides once a tick what the buttons make
+of it: forward and up at once is a jump, back is a turn, nothing held stops
+a run, but only at two frames of its stride. These decisions can be data,
+next to the scripts they belong to: **keys rules**.
+
+```
+table stands 15 50 51 52
+
+keys alive                     # a piece, put into rules by include
+    event dying, stop if dead and in(stands, image)
+    stop if dead
+
+keys stand, turn_end           # the rules of these scripts (a group works too)
+    include alive
+    signal OFFGUARD if game.sees < 2               # does, and goes on
+    event shoot, stop if pressed(select)
+    signal CAREFUL, stop if key(action) and fresh(fwd)
+    event jump, use up fwd, stop if fresh(fwd) and fresh(up)
+    event turn, use arrows, stop if key(back)
+```
+
+The game calls, once a tick, before it moves the actor on:
+
+```c
+dgx_ge_input_update(&kid_input, buttons);
+dgx_ge_actor_control(&kid, &kid_input, now_ms, say, ctx);
+dgx_ge_actor_advance(&kid, now_ms, say, ctx);
+```
+
+The engine takes the rules of the script the actor is in and goes through
+their lines in order, as through the steps of a script. A line is what it
+does, by commas, and `if` a condition; with no `if` it always does it:
+
+| part of a line | what it does |
+| --- | --- |
+| `event jump` | the event, at once, as `dgx_ge_actor_event` at the tick's moment; the matrix says what follows |
+| `use up fwd` | these buttons, of those held, are used: `key()` still sees them, `fresh()` does not until they are let go; `arrows` is the four arrows |
+| `signal 3` | tell the game (its `say`, at the tick's moment); what the game sends from there is taken at that moment too |
+| `stop` | no line after this one is looked at |
+
+- A line without `stop` lets the next ones be looked at: "do and go on".
+  `stop if <condition>` alone is "nothing, and no more": a dead hero, or one
+  stunned, ignores the buttons.
+- A line reads the actor as it is when the line comes. After an event the
+  actor is in the script the event led to (its first step made, as in the
+  matrix), and the next line reads that script's picture. The lines are
+  still those of the script the actor was in when the tick began.
+- `use` is the rule "a button that began a move counts again only once it is
+  let go": a jump with forward and up held does not repeat while they stay
+  held. A button let go is fresh again by itself (`dgx_ge_input_update`). C
+  can use a button too: `dgx_ge_input_use(&input, keys)`, for a move the game
+  decides itself after a `signal`.
+- `include <piece>` puts the lines of a piece in its place when the pack is
+  made: what many scripts begin with (dead, stunned, the sword out) is
+  written once. A piece is a block of `keys` whose one name is no script and
+  no group; a piece no rules include is an error. There is no "every
+  script" here either: a script with no rules ignores the buttons, which can
+  be seen.
+- Every actor that has buttons has an input of its own: the player's hero
+  the player's buttons (rearranged by the game while he is drunk, none
+  during a talk), a guard what his mind presses, updated each tick.
+- `event` in a block is a line of the rules, so the events are declared
+  before the rules. A statement of the animation (`script`, `on`, `param`,
+  another `keys`) ends a block.
+- A rule costs an actor nothing: it lies in the blob. A blob made before the
+  rules has none, and `dgx_ge_actor_control` does nothing for it.
+
 ---
 
 ## 5. What a script tells the game
@@ -1075,7 +1164,8 @@ one from the prince's.
 
 - The engine's host test, `test/host/test_anim.c`, covers the timeline of
   steps, the now/branch/end transitions, turning and moving, and params;
-  `test/host/test_orient.c` the eight ways an actor faces, drawn and moved.
+  `test/host/test_orient.c` the eight ways an actor faces, drawn and moved;
+  `test/host/test_keys.c` the keys rules.
 - The sprite editor ([dgx-ge-editor](https://github.com/jef-sure/dgx-ge-editor), a separate program, the
   Animations tab). Its player
   repeats the engine's `dgx_ge_actor_event()`: you can send events with

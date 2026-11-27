@@ -90,6 +90,12 @@ The language, a statement a line, '#' to the end of a line is a comment:
                                     (dgx_ge_timers.h; -1 when it is not going)
         velocity axis(lx) * 120, 0  axis(NAME): an axis of the player's pad (dgx_ge_input.h) at the moment of
                                     the step: lx ly rx ry -1..1, the triggers lt rt 0..1; not in a path
+        goto leap if key(fwd) and pressed(a)   a button of the same input, 1 or 0: key() held, fresh() held and not
+                                    used by a move (use, below), pressed() went down since the last look; the names
+                                    of a pad (left right up down a action b x y start select home lb rb lt rt l3 r3)
+                                    and fwd, back: the arrow the actor faces, the one behind it; not in a path
+        goto lies if in(down_pictures, image)   image: the picture the actor shows now (-1 none);
+                                    in(TABLE, value): 1 when the value is one of the table's numbers
         timer start bomb            a timer of the pack (pack.add_timer) started, its owner the one whose script
                                     this is (an actor, a life of a cell, the rules): its event comes back to it;
                                     timer stop, hold (its time stands), go (on from where it stood)
@@ -111,6 +117,16 @@ The language, a statement a line, '#' to the end of a line is a comment:
     on hit: air -> knocked now      for every script of the group: at once
     on stop: run -> stopping branch at the next branch point (or the end)
     on jump: stand -> leap end      where the script would go on to another or hold
+
+    keys alive                      a piece of keys rules (one name, no script or group): put in by include
+        stop if dead
+    keys stand, run                 the keys rules of these scripts (or groups), looked at once a tick by
+        include alive               dgx_ge_actor_control, line by line: what a line does by commas, if a
+        signal 7 if pressed(select) condition (none: always); event <name> (at once, by the matrix), use
+        event jump, use up fwd, stop if fresh(fwd) and fresh(up)    <buttons> (of those held: not fresh until
+                                    let go; arrows: the four), signal <n>, stop (no line after it); a line
+                                    without stop goes on to the next. A line is of the rules while its word
+                                    is one of theirs (event too: the events are declared before the rules)
 
 The rules fill a matrix, script by event, and nothing else: no rule is above
 another and their order means nothing. A cell two rules give different
@@ -162,7 +178,7 @@ EXPR = {"num": 1, "param": 2, "t": 3, "+": 4, "-": 5, "*": 6, "/": 7, "neg": 8,
         "%": 31, "&": 32, "|": 33, "rnd": 34, "timer": 35, "?": 36, "x": 37, "y": 38, "smoothstep": 39,
         "xor": 40, "bits": 41, "bit": 42, "bitfield": 43, "table": 44, "its": 45, "game": 46,
         "and_then": 47, "or_else": 48, "truth": 49, "if_not": 50, "jump": 51, "axis": 52, "music": 53, "game_var": 54,
-        "rotation": 55}
+        "rotation": 55, "key": 56, "image": 57, "in": 58}
 COMPARE = ("<", "<=", ">", ">=", "==", "!=")
 VELOCITY_NAMES = ("vx", "vy")  # the velocity of the actor now, points a second, x forward
 POSITION_NAMES = ("x", "y")    # where the actor is now, points of the scene (x not forward: as it stands in the scene)
@@ -171,6 +187,12 @@ FUNCS = {"min": 2, "max": 2, "abs": 1, "sin": 1, "cos": 1, "sqrt": 1, "exp": 1, 
 FUNC_OPS = {"field": "bitfield"}  # a name of the language whose step is named otherwise ("field" is the step of a word's field)
 UNFOLDED = ("rnd",)  # never worked out at assembly: the dice of the game, cast anew every time
 AXES = ("lx", "ly", "rx", "ry", "lt", "rt")  # axis(NAME): the axes of a pad in the order of DGX_GE_AXIS_* (dgx_ge_input.h)
+# the buttons of a pad by their names and the numbers of their bits (DGX_GE_KEY_*, as dgx_ge_key_named names them, but
+# for back: here the arrow back, by the way the actor faces, as fwd is the arrow forward; the button BACK is select)
+KEYS = {"left": 0, "right": 1, "up": 2, "down": 3, "action": 4, "a": 4, "start": 5, "select": 6, "b": 7, "x": 8, "y": 9,
+        "home": 10, "lb": 11, "rb": 12, "lt": 13, "rt": 14, "l3": 15, "r3": 16, "fwd": 30, "back": 31}
+KEY_HOW = {"key": 0, "fresh": 1, "pressed": 2}  # key(): held; fresh(): held and not used by a move; pressed(): went down this tick
+ARROWS = (0, 1, 2, 3)
 WORDS = ("and", "or", "not", "its", "game", "game_var")  # of the language: no name may be one
 # what its. names beyond the params of the one a sense found, by what it is: a body (an actor) or a cell
 ITS_BODY = {"vx": 0xF0, "vy": 0xF1, "image": 0xF2, "script": 0xF3, "flip": 0xF4, "rotation": 0xF8}
@@ -383,6 +405,35 @@ class Expr:
             if name not in AXES:
                 raise AnimError(f"{self.where}: axis({name}): no such axis ({', '.join(AXES)})")
             return ("axis", AXES.index(name))
+        if tok in KEY_HOW and self.peek() == "(" and tok not in self.defines and tok not in self.fields and not (self.params and tok in self.params):
+            if not self.actor or self.params is None or not self.animation:
+                # a tile is laid again only when its cell changes, a dialog's condition is looked at when shown: a button in
+                # them would be seen as it was then
+                raise AnimError(f"{self.where}: {tok} is read by a script of an animation, there is none here")
+            if self.allow_t:
+                raise AnimError(f"{self.where}: {tok} is not for a path: its formula gives the place by t alone")
+            self.take("(")
+            name = self.take()
+            self.take(")")
+            if name not in KEYS:
+                raise AnimError(f"{self.where}: {tok}({name}): no such button ({', '.join(KEYS)})")
+            return ("key", KEY_HOW[tok] << 5 | KEYS[name])
+        if tok == "in" and self.peek() == "(":
+            self.take("(")
+            name = self.take()
+            if name not in self.tables:
+                raise AnimError(f"{self.where}: in(<table>, <value>): no table '{name}' (declared before it is read)")
+            self.take(",")
+            value = self.choice()
+            self.take(")")
+            return ("in", name, value)
+        if tok == "image" and tok not in self.defines and tok not in self.fields and not (self.params and tok in self.params):
+            # the picture the actor shows now
+            if not self.actor or self.params is None:
+                raise AnimError(f"{self.where}: image is the picture of an actor, there is none here")
+            if self.allow_t:
+                raise AnimError(f"{self.where}: image is not for a path: its formula gives the place by t alone")
+            return ("image",)
         if tok == "its" and self.peek() == ".":
             self.take(".")
             name = self.take()
@@ -520,6 +571,11 @@ class Expr:
                 values, k = self.tables[node[1]][1], int(index[1])
                 return ("num", float(values[k]) if 0 <= k < len(values) else 0.0)
             return ("table", node[1], index)
+        if node[0] == "in":
+            value = self.fold(node[2])
+            if value[0] == "num":
+                return ("num", float(value[1] in [float(v) for v in self.tables[node[1]][1]]))
+            return ("in", node[1], value)
         if node[0] == "truth":
             inner = self.fold(node[1])
             return ("num", float(inner[1] != 0)) if inner[0] == "num" else ("truth", inner)
@@ -564,7 +620,7 @@ class Expr:
             elif node[0] == "param":
                 out.extend(struct.pack("<BB", EXPR["param"], node[1]))
                 depth += 1
-            elif node[0] in ("t", "vx", "vy", "now", "amount", "x", "y", "music", "rotation"):
+            elif node[0] in ("t", "vx", "vy", "now", "amount", "x", "y", "music", "rotation", "image"):
                 out.append(EXPR[node[0]])
                 depth += 1
             elif node[0] == "count":
@@ -576,6 +632,12 @@ class Expr:
             elif node[0] == "axis":
                 out.extend(struct.pack("<BB", EXPR["axis"], node[1]))
                 depth += 1
+            elif node[0] == "key":
+                out.extend(struct.pack("<BB", EXPR["key"], node[1]))
+                depth += 1
+            elif node[0] == "in":
+                emit(node[2])
+                out.extend(struct.pack("<BH", EXPR["in"], self.tables[node[1]][0]))
             elif node[0] == "field":
                 out.extend(struct.pack("<BBBB", EXPR["field"], node[1], node[2], node[3]))
                 depth += 1
@@ -647,6 +709,131 @@ def whole(value, low, high, where):
     return v
 
 
+KEYS_WORDS = ("event", "use", "signal", "stop", "include")  # what a line of keys rules does
+USE_FWD, USE_BACK = 1 << 30, 1 << 31  # use: the arrow forward, back (as the actor faces when the line does it)
+K = {"end": 0, "line": 1, "event": 2, "use": 3, "signal": 4, "stop": 5}
+
+
+def keys_line(line, where):
+    """A line of keys rules: ("include", name, where), or ([(what, operand)], condition text or None, where)."""
+    word, _, rest = line.partition(" ")
+    if word == "include":
+        if not re.fullmatch(r"\w+", rest.strip()):
+            raise AnimError(f"{where}: include <keys piece>, alone on its line")
+        return ("include", rest.strip(), where)
+    m = re.fullmatch(r"(.*?)\s+if\s+(.+)", line)
+    actions, condition = (m.group(1), m.group(2)) if m else (line, None)
+    done = []
+    for part in split_top(actions):
+        what, _, operand = part.partition(" ")
+        operand = operand.strip()
+        if what == "stop" and not operand:
+            done.append(("stop", None))
+        elif what == "event" and re.fullmatch(r"\w+", operand):
+            done.append(("event", operand))
+        elif what == "signal" and operand:
+            done.append(("signal", operand))
+        elif what == "use" and operand:
+            bits = 0
+            for name in operand.replace(",", " ").split():
+                if name == "arrows":
+                    bits |= sum(1 << k for k in ARROWS)
+                elif name in KEYS:
+                    bits |= USE_FWD if name == "fwd" else USE_BACK if name == "back" else 1 << KEYS[name]
+                else:
+                    raise AnimError(f"{where}: use {name}: no such button ({', '.join(KEYS)}, arrows)")
+            done.append(("use", bits))
+        else:
+            raise AnimError(f"{where}: '{part}': a line of keys rules is event <name>, use <buttons>, signal <n>, stop, "
+                            "by commas, then if <condition> (events are declared before the keys rules)")
+    return (done, condition, where)
+
+
+def keys_code(code, blocks, index, groups, declared, events, defines, params, kinds, timers, tables, games, game_vars):
+    """
+    The keys rules into the code, after the scripts: a block for each that names scripts (its includes put in), then
+    the table of them, a u16 a script (where its block begins + 1, 0 none). Where the table begins.
+    """
+    pieces, rows = {}, []
+    for names, lines, where in blocks:
+        if len(names) == 1 and names[0] not in index and names[0] not in groups:
+            if names[0] in pieces:
+                raise AnimError(f"{where}: keys {names[0]}: a piece of that name is already at {pieces[names[0]][1]}")
+            pieces[names[0]] = (lines, where)
+        else:
+            rows.append((names, lines, where))
+    included = set()
+
+    def flat(lines, chain):
+        out = []
+        for line in lines:
+            if line[0] == "include":
+                name, where = line[1], line[2]
+                if name not in pieces:
+                    raise AnimError(f"{where}: include {name}: no keys piece of that name (keys {name}, not a script or group)")
+                if name in chain:
+                    raise AnimError(f"{where}: include {name}: it includes itself")
+                included.add(name)
+                out += flat(pieces[name][0], chain + (name,))
+            else:
+                out.append(line)
+        return out
+
+    given = {}  # script -> where its rules are
+    table = [0] * len(index)
+    for names, lines, where in rows:
+        members = []
+        for n in names:
+            if n in groups:
+                members += groups[n]
+            elif n in index:
+                members.append(n)
+            else:
+                raise AnimError(f"{where}: keys {', '.join(names)}: no script or group '{n}'")
+        block = bytearray()
+        for actions, condition, at in flat(lines, ()):
+            body = bytearray()
+            for what, operand in actions:
+                if what == "stop":
+                    body.append(K["stop"])
+                elif what == "event":
+                    if operand not in declared:
+                        raise AnimError(f"{at}: event {operand}: no such event of this animation")
+                    body += struct.pack("<BB", K["event"], events.index(operand))
+                elif what == "signal":
+                    e = Expr(operand, defines, None, False, at, tables=tables, games=games, game_vars=game_vars)
+                    if e.constant() is None:
+                        raise AnimError(f"{at}: signal {operand}: must be a constant")
+                    body += struct.pack("<BB", K["signal"], whole(e.constant(), 0, 255, at))
+                else:
+                    body += struct.pack("<BI", K["use"], operand)
+            cond = b"\x00"
+            if condition is not None:
+                e = Expr(condition, defines, params, False, at, kinds=kinds, timers=timers, tables=tables, games=games, game_vars=game_vars)
+                if e.constant() is not None and e.constant() == 0:
+                    continue  # never: nothing to keep
+                cond = b"\x00" if e.constant() is not None else e.code()
+            block += struct.pack("<BH", K["line"], len(body)) + cond + body
+        block.append(K["end"])
+        at = len(code)
+        code += block
+        for m in members:
+            if m not in index:
+                raise AnimError(f"{where}: group of keys has '{m}', which is no script")
+            if m in given:
+                raise AnimError(f"{where}: script {m} has keys rules already at {given[m]}")
+            given[m] = where
+            table[index[m]] = at + 1
+    for name, (lines, where) in pieces.items():
+        if name not in included:
+            raise AnimError(f"{where}: keys {name}: no script or group of that name, and no include of it")
+    at = len(code)
+    code += b"".join(struct.pack("<H", t) for t in table)
+    if len(code) > 65535:
+        raise AnimError("the code is too large with its keys rules")
+    return at
+
+
 def assemble(text, images=None, points=None, events=None, kinds=None, timers=None, kind_params=None, own=None, constants=None, masks=None,
              musics=None, game_vars=None):
     """
@@ -703,6 +890,8 @@ def assemble(text, images=None, points=None, events=None, kinds=None, timers=Non
     fixups = []           # (offset of the operand, target name, op offset, where)
     event_fixups = []     # (offset of an event of a hit, its name, where): events may come after the scripts
     hits_at = None        # where the HITS being written begins, while hit lines follow one another
+    keys_blocks = []      # the keys rules: (names, [lines], where); a line: ("include", name, where) or (actions, condition, where)
+    in_keys = None        # the lines of the keys block being written, while its lines follow
     current = None
     pockets, stack = 0, 0
 
@@ -740,6 +929,21 @@ def assemble(text, images=None, points=None, events=None, kinds=None, timers=Non
         rest = rest.strip()
         if word != "hit":
             hits_at = None  # hits go together only one line after another
+        if in_keys is not None and word in KEYS_WORDS:
+            in_keys.append(keys_line(line, where))
+            continue
+        if word in ("keys", "script", "label", "on", "group", "event", "param", "define", "table", "game", "pockets", "stack"):
+            in_keys = None
+        elif in_keys is not None:
+            raise AnimError(f"{where}: '{word}' in keys rules: event, use, signal, stop or include")
+        if word == "keys":
+            names = [n.strip() for n in rest.split(",")]
+            if not rest or not all(re.fullmatch(r"\w+", n) for n in names):
+                raise AnimError(f"{where}: keys <script or group>, ...; or keys <name> of a piece to include")
+            in_keys = []
+            keys_blocks.append((names, in_keys, where))
+            current = None
+            continue
         if word == "event":
             for e in (x.strip() for x in rest.split(",")):
                 if not re.fullmatch(r"\w+", e) or e in declared:
@@ -1272,6 +1476,10 @@ def assemble(text, images=None, points=None, events=None, kinds=None, timers=Non
             raise AnimError(f"{where}: no script or label '{name}'")
 
     index = {s: i for i, s in enumerate(scripts)}
+    keys_at = 0
+    if keys_blocks:
+        keys_at = keys_code(code, keys_blocks, index, groups, declared, events, defines, params, kinds, timers, tables, games, game_vars) + 1
+
     matrix = [[(0, 0)] * len(events) for _ in scripts]
     filled = {}  # (script, event) -> where it was filled
     for event, source, target, when, where in rules:
@@ -1298,7 +1506,7 @@ def assemble(text, images=None, points=None, events=None, kinds=None, timers=Non
             matrix[index[r]][events.index(event)] = cell
 
     names = sorted(params, key=lambda n: params[n][0])
-    blob = struct.pack("<IHHHHIBBxx", MAGIC, VERSION, len(scripts), len(events), len(params), len(code), pockets, stack)
+    blob = struct.pack("<IHHHHIBBH", MAGIC, VERSION, len(scripts), len(events), len(params), len(code), pockets, stack, keys_at)
     blob += b"".join(struct.pack("<H", script_at[s]) for s in scripts)
     blob += b"".join(struct.pack("<h", params[n][1]) for n in names)
     blob += b"".join(struct.pack("<BB", t, w) for row in matrix for t, w in row)

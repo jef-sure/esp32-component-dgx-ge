@@ -88,13 +88,14 @@ typedef struct {
 
 /*
  * One player's input: the buttons held now, and those that went down and up since the last look; the pointer, when
- * the platform has one; the axes of a pad, when it has one (a second pad: a second of these). RAM: 44 bytes.
+ * the platform has one; the axes of a pad, when it has one (a second pad: a second of these). RAM: 48 bytes.
  */
 typedef struct {
     uint32_t         held;
     uint32_t         pressed;
     uint32_t         released;
     uint32_t         spent; /* done something already (closed a menu, went on in a talk): unseen until let go */
+    uint32_t         used;  /* began a move (dgx_ge_input_use, use of a script): still held, fresh again once let go */
     dgx_ge_pointer_t pointer;
     int16_t          axes[DGX_GE_AXES]; /* the dead zone off; the left stick moved by the arrows (DGX_GE_BRIDGE_KEYS_STICK) */
     uint16_t         dead;   /* the dead zone of the game, of DGX_GE_AXIS_MAX; 0: DGX_GE_AXIS_DEAD, 1: none to speak of */
@@ -121,6 +122,13 @@ void dgx_ge_input_update(dgx_ge_input_t *input, uint32_t held);
  * not held, nor pressed, nor released, so that the hero does not take the same press (a jump as the menu closes).
  */
 void dgx_ge_input_spend(dgx_ge_input_t *input, uint32_t keys);
+
+/*
+ * These buttons, of those held now, began a move: they stay held (key() of a script sees them), but are not fresh
+ * (fresh() does not) until they are let go and pressed anew, so that one press makes one move. The use of the keys
+ * rules of an animation (dgx_ge_actor_control) does the same; a game whose own C begins a move does it so.
+ */
+void dgx_ge_input_use(dgx_ge_input_t *input, uint32_t keys);
 
 /* Take the pointer as it is now: where, and whether it is down; pressed and released are worked out from the last time. */
 void dgx_ge_input_pointer(dgx_ge_input_t *input, int x, int y, bool down);

@@ -28,7 +28,8 @@ extern "C" {
  * Passing between scripts is a matrix: for a script and an event, the script
  * to go to and when: at once, at the next branch point of the script, or at
  * its end. An empty cell: the event means nothing there. Nothing else decides;
- * conditions are the game's, checked before it sends an event.
+ * conditions are the game's, checked before it sends an event, or the keys
+ * rules' of a script, which send events by the buttons (dgx_ge_actor_control).
  *
  * Params: numbers every actor keeps for itself (lives, what it is doing),
  * declared with the scripts, with the values they start with; scripts set and
@@ -41,7 +42,9 @@ extern "C" {
  *
  *   header   20 bytes: "DGAN", version, scripts, events, params, size of code;
  *            pockets u8 (places a character has), stack u8 (how many of the kind
- *            go into one place, 0 as 1), two bytes to spare
+ *            go into one place, 0 as 1), keys u16: where in the code the table of
+ *            the keys rules lies + 1 (0 none; a blob made before them has 0): a
+ *            u16 a script, where its rules begin in the code + 1, 0 none
  *   scripts  2 bytes each: where in the code the script begins
  *   params   2 bytes each: the value it starts with
  *   matrix   scripts * events cells of 2 bytes: target script + 1 (0 empty), when
@@ -101,6 +104,7 @@ typedef struct {
     uint32_t       code_size;
     const uint8_t *table, *initial, *matrix, *code;
     const uint8_t *tables;      /* its constant tables, after the code (table name 1 2 3): NULL none */
+    const uint8_t *keys;        /* its keys rules by script (dgx_ge_actor_control), in the code: NULL none */
     uint32_t       tables_size;
 } dgx_ge_anim_t;
 
@@ -467,7 +471,8 @@ extern void         *dgx_ge_expr_ask_ctx;
 
 /*
  * axis(lx) of an expression: an axis of the pad of this input (dgx_ge_input.h), -1..1, a trigger 0..1, as it is at
- * the moment of the step; the game gives the input of its player once (NULL: every axis 0).
+ * the moment of the step; the game gives the input of its player once (NULL: every axis 0). key(), fresh(), pressed()
+ * read its buttons the same way (NULL: 0); in dgx_ge_actor_control, the input given there.
  */
 extern const dgx_ge_input_t *dgx_ge_expr_input;
 
@@ -499,6 +504,19 @@ void dgx_ge_actor_start(dgx_ge_actor_t *actor, const dgx_ge_anim_t *anim, int sc
  * made since stay made).
  */
 bool dgx_ge_actor_event(dgx_ge_actor_t *actor, int event, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx);
+
+/*
+ * The keys rules of the script the actor is in (keys <scripts> of the animation): what the buttons of this input make
+ * of it, worked out once a tick, before the actor is moved on to the tick (dgx_ge_actor_advance), as a game looks at
+ * its buttons and then steps. Its lines in order, each one whose condition is true doing what it says: an event
+ * (dgx_ge_actor_event at now), a use (dgx_ge_input_use of these buttons), a signal (the game's say at now, which may
+ * send events itself: they are taken at now, as from the game), a stop (no line after it is looked at). A line reads
+ * the actor as it is when it comes: after an event, in the script the event led to. key(), fresh() and pressed() of
+ * its expressions read this input; no rules there, nothing is done. Each actor that has buttons has an input of its
+ * own: a hero the player's buttons, another what its mind presses, each given by dgx_ge_input_update once a tick. True
+ * when an event of its lines was taken.
+ */
+bool dgx_ge_actor_control(dgx_ge_actor_t *actor, dgx_ge_input_t *input, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx);
 
 /*
  * The actor as it is at now: what it shows, where it is, how fast it moves.

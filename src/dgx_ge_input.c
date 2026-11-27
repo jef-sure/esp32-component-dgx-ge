@@ -75,6 +75,7 @@ void dgx_ge_input_update(dgx_ge_input_t *input, uint32_t held)
         held |= by_axis(input->axes[DGX_GE_AXIS_LT], DGX_GE_KEY_LT, was) | by_axis(input->axes[DGX_GE_AXIS_RT], DGX_GE_KEY_RT, was);
     input->spent &= held;
     held &= ~input->spent;
+    input->used &= held; /* a button let go is fresh again */
     input->pressed  = held & ~input->held;
     input->released = input->held & ~held;
     input->held     = held;
@@ -85,6 +86,11 @@ void dgx_ge_input_spend(dgx_ge_input_t *input, uint32_t keys)
     keys &= input->held | input->pressed;
     input->spent |= keys;
     input->held &= ~keys, input->pressed &= ~keys, input->released &= ~keys;
+}
+
+void dgx_ge_input_use(dgx_ge_input_t *input, uint32_t keys)
+{
+    input->used |= keys & input->held;
 }
 
 uint32_t dgx_ge_input_scripted(const dgx_ge_input_step_t *steps, int count, uint32_t since_ms)

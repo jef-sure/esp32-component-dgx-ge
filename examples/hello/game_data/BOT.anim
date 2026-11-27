@@ -1,10 +1,32 @@
 # The one actor of hello: it stands, walks while an arrow is held, hops at a tap or a button.
-# What it does is here, as data; the game only tells it what happened (its events) and hears
-# what it says (a sound to play, a signal that it has hopped).
-event walk, stop, hop
+# What it does is here, as data, its buttons too (keys, below); the game gives it the buttons, tells
+# it of a tap (hop) and hears what it says (a sound to play, a signal that it has hopped).
+event walk, stop, hop, turn
+
+# it stops so far from a side of the game's screen (320 points wide, hello.json) that a hop on the
+# way (12 points forward) still lands in it
+define WIDTH 320
+define SIDE 22
+
+# what the buttons do, once a tick: an arrow turns it that way if it stands and walks on, unless the
+# side of the screen is ahead; no arrow forward, or the side ahead: it stops (after the stride it is
+# in); A or B: a hop. An event it has no rule for where it is (a hop in the air) does nothing.
+keys stand
+    event turn if key(back) and not (key(left) and x <= SIDE) and not (key(right) and x >= WIDTH - SIDE)
+    event walk if key(fwd) and not (key(left) and x <= SIDE) and not (key(right) and x >= WIDTH - SIDE)
+    event hop if pressed(a) or pressed(b)
+
+keys walk
+    event stop if not key(fwd) or (key(left) and x <= SIDE) or (key(right) and x >= WIDTH - SIDE)
+    event hop if pressed(a) or pressed(b)
 
 script stand
     frame BOT_STAND 1000ms
+    goto stand
+
+# turned round where it stands (its pictures face right), and standing again at once
+script turn
+    flip
     goto stand
 
 # a stride: two pictures, 2 points forward each (back when it faces left: dx is forward)
@@ -90,6 +112,7 @@ script leap
     dy 6
     goto stand
 
+on turn: stand -> turn now
 on walk: stand -> walk now
 on stop: walk -> stand branch
 on hop: stand -> hop now

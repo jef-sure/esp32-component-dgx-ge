@@ -19,7 +19,7 @@ static void axes(dgx_ge_input_t *in, int lx, int ly, int rx, int ry, int lt, int
 int main(void)
 {
     /* one player's input is no bigger than said (with the pointer's swipe) */
-    CHECK(sizeof(dgx_ge_input_t) == 44);
+    CHECK(sizeof(dgx_ge_input_t) == 48);
     /* the seven buttons stay where they were; A and BACK are their other names; the new ones go on, none twice */
     CHECK(DGX_GE_KEY_ACTION == 1u << 4 && DGX_GE_KEY_SELECT == 1u << 6 && DGX_GE_KEY_A == DGX_GE_KEY_ACTION && DGX_GE_KEY_BACK == DGX_GE_KEY_SELECT);
     CHECK(DGX_GE_KEY_B == 1u << 7 && DGX_GE_KEY_R3 == 1u << 16);
