@@ -1,6 +1,11 @@
 # Changes
 
-## 0.7.4 - unreleased
+## 0.7.4 - 2026-11-27
+
+The engine's state saved in one call, the board's buttons as the engine's
+keys, and what is done with a thing taken as its kind's data. Nothing
+breaks: a pack made before reads and plays as before, DGAN stays 11. The
+components as in 0.7.3.
 
 - **New: the engine's state saved and loaded in one.** `dgx_ge_state_t`
   names the parts a game keeps (the world, the cells, the timers, the
