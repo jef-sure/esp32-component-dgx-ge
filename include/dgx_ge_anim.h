@@ -52,16 +52,28 @@ extern "C" {
  *            the taker u8 (0xFF none), the talk u16 (a blob, 0xFFFF none)
  *   scripts  2 bytes each: where in the code the script begins
  *   params   2 bytes each: the value it starts with
- *   matrix   the rules, 4 bytes each, sorted by script and then event, each pair
- *            once: script u8, event u8, target script + 1 u8, when u8; a pair
- *            of no rule means nothing there. A blob of version 11 (made before
- *            0.7.6) is read as it was: the code's size u32 there, and a matrix
- *            of every cell, scripts * events of 2 bytes, target + 1 (0 empty),
+ *   matrix   the rules as written (on), 4 bytes each, each once, sorted by
+ *            event and then source (the scripts, then the groups): event u8,
+ *            source u8 (a script, or a group with DGX_GE_ANIM_RULE_GROUP in
+ *            when), target script + 1 u8, when u8 (DGX_GE_WHEN_*, and
+ *            DGX_GE_ANIM_RULE_GROUP); then the groups the rules name, each the
+ *            bits of its scripts, (scripts + 7) / 8 bytes (script s: bit s & 7
+ *            of byte s >> 3), as many as one more than the highest group a rule
+ *            names (none when no rule names one). A script on an event goes
+ *            where the first of the event's rules that names it, by itself or
+ *            in a group, says (they all say the same); none: the event means
+ *            nothing there. Blobs made before are read as they were: version
+ *            12 (0.7.6) a rule a cell, script u8, event u8, target + 1 u8,
+ *            when u8, sorted by script and then event, no groups; version 11
+ *            (before 0.7.6) the code's size u32 in the header, and a matrix of
+ *            every cell, scripts * events of 2 bytes, target + 1 (0 empty),
  *            when
  *   code     the steps, see dgx_ge_anim.c
  */
 #define DGX_GE_ANIM_MAGIC   0x4E414744u /* "DGAN" */
-#define DGX_GE_ANIM_VERSION 12u
+#define DGX_GE_ANIM_VERSION 13u
+/* In the when of a rule of the blob (version 13): its source is a group, by its number among those after the rules. */
+#define DGX_GE_ANIM_RULE_GROUP 0x80u
 
 /* How many points an actor holds things at (carry): a sword and a shield. */
 #ifndef DGX_GE_ANIM_CARRIED
@@ -108,8 +120,12 @@ typedef enum {
 typedef struct {
     const uint8_t *base;
     uint16_t       scripts, events, params;
-    uint16_t       rules;   /* of a sparse matrix (version 12), 4 bytes each; 0 of a full one (11) */
-    bool           sparse;  /* the matrix as rules (12), not every cell (11) */
+    uint16_t       rules;   /* of the matrix kept as rules (versions 12, 13), 4 bytes each; 0 of a full one (11) */
+    bool           sparse;  /* the matrix as rules (12, 13), not every cell (11) */
+    uint8_t        version; /* of the blob: 13, or 12 and 11 made before */
+    uint8_t        group_bytes;  /* of a group of the rules (version 13): (scripts + 7) / 8 */
+    uint16_t       group_count;  /* the groups the rules name (version 13), 0 none */
+    const uint8_t *groups;       /* their bits, after the rules: NULL none */
     uint16_t       id;      /* the kind it is: its blob in the pack (dgx_ge_kind), 0xFFFF not known */
     uint8_t        pockets; /* places for things of a character, 0 none */
     uint8_t        stack;   /* how many of a thing of this kind go into one place */

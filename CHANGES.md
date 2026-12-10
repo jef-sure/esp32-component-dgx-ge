@@ -1,5 +1,25 @@
 # Changes
 
+## Unreleased
+
+- **Changed (format): the rules of an animation kept as written.** DGAN 13:
+  a rule of `on` is 4 bytes as the text has it (event, source, target, when),
+  sorted by event and looked for by halves; a rule for a group names the group,
+  and each group the rules name is kept once after them, a bit a script of the
+  kind. A rule for a group of a hundred scripts is 4 bytes and the group's 13,
+  where 0.7.6 kept 400. What a script does on an event is the same as before:
+  two rules that answer it otherwise are still an error of the assembler. A
+  pack made before (DGAN 12 and 11) reads and plays as before, no repack;
+  `dgx_ge_anim_t.version`, `.groups`, `.group_count`, `.group_bytes`,
+  `DGX_GE_ANIM_RULE_GROUP`, `groups_of(blob)` in `dgx_ge_anim.py`. Prince of
+  Persia's matrices, 53 animations, go from 129,320 bytes to 1,734, its pack
+  from 955,296 to 827,712; its code and every cell the same.
+- **Tests:** the matrix of version 13 against 12 and 11, made from it, on
+  every script and event, and blobs with rules out of order, twice, of a
+  source, an event, a target or a when that is none refused, in
+  `test_anim.c`; the rules kept once, the groups only those rules name, a
+  group over more bytes, rules that differ, in `test_anim_rules.py`.
+
 ## 0.7.6 - 2026-11-27
 
 The matrix of an animation as its rules (DGAN 12: a pack made before reads

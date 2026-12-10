@@ -212,14 +212,25 @@ bool dgx_ge_anim_open(dgx_ge_anim_t *anim, const void *data, size_t size)
     memset(anim, 0, sizeof(*anim));
     const uint8_t *p = data;
     const unsigned version = p && size >= HEADER_BYTES ? u16_at(p + 4) : 0;
-    if (!p || size < HEADER_BYTES || u32_at(p) != DGX_GE_ANIM_MAGIC || (version != DGX_GE_ANIM_VERSION && version != 11)) return false;
-    /* version 12: the code's size u16 and the rules of a sparse matrix u16; 11: the code's size u32, a matrix of every cell */
-    const bool     sparse  = version == DGX_GE_ANIM_VERSION;
+    if (!p || size < HEADER_BYTES || u32_at(p) != DGX_GE_ANIM_MAGIC || version < 11 || version > DGX_GE_ANIM_VERSION) return false;
+    /*
+     * version 13: the code's size u16 and the rules u16, as written, then the groups they name; 12: the same header,
+     * the rules a cell each; 11: the code's size u32, a matrix of every cell
+     */
+    const bool     sparse  = version >= 12;
     const uint32_t scripts = u16_at(p + 6), events = u16_at(p + 8), params = u16_at(p + 10);
     const uint32_t code_size = sparse ? u16_at(p + 12) : u32_at(p + 12), rules = sparse ? u16_at(p + 14) : 0;
-    const uint64_t matrix = sparse ? 4ull * rules : 2ull * scripts * events;
-    const uint64_t need   = HEADER_BYTES + 2ull * scripts + 2ull * params + matrix + code_size;
-    if (!scripts || scripts > 255 || params > DGX_GE_ANIM_PARAMS || need > size) return false;
+    const uint32_t head = HEADER_BYTES + 2 * scripts + 2 * params, group_bytes = (scripts + 7) / 8;
+    if (!scripts || scripts > 255 || params > DGX_GE_ANIM_PARAMS || (uint64_t)head + (sparse ? 4ull * rules : 0) > size) return false;
+    /* the groups of version 13 lie after its rules: as many as one more than the highest a rule names */
+    uint32_t groups = 0;
+    for (uint32_t i = 0; version >= 13 && i < rules; ++i) {
+        const uint8_t *r = p + head + 4 * i;
+        if ((r[3] & DGX_GE_ANIM_RULE_GROUP) && r[1] + 1u > groups) groups = r[1] + 1u;
+    }
+    const uint64_t matrix = sparse ? 4ull * rules + (uint64_t)groups * group_bytes : 2ull * scripts * events;
+    const uint64_t need   = head + matrix + code_size;
+    if (need > size) return false;
     anim->base      = p;
     anim->scripts   = (uint16_t)scripts;
     anim->events    = (uint16_t)events;
@@ -233,12 +244,27 @@ bool dgx_ge_anim_open(dgx_ge_anim_t *anim, const void *data, size_t size)
     anim->matrix    = anim->initial + 2 * params;
     anim->rules     = (uint16_t)rules;
     anim->sparse    = sparse;
+    anim->version   = (uint8_t)version;
     anim->code      = anim->matrix + matrix;
-    /* the rules of a sparse matrix: by script, then event, each once (looked for by halves), to a script there is */
+    if (version >= 13) {
+        anim->groups      = groups ? anim->matrix + 4 * rules : NULL;
+        anim->group_count = (uint16_t)groups;
+        anim->group_bytes = (uint8_t)group_bytes;
+    }
+    /*
+     * the rules: of 12 by script, then event; of 13 by event, then source (a script, then the groups); each once
+     * (looked for by halves), to a script there is, from a script or a group there is
+     */
     for (uint32_t i = 0; i < rules; ++i) {
         const uint8_t *r = anim->matrix + 4 * i;
-        if (r[0] >= scripts || r[2] == 0 || r[2] > scripts || r[3] > DGX_GE_WHEN_END ||
-            (i && (r[-4] > r[0] || (r[-4] == r[0] && r[-3] >= r[1]))))
+        if (version >= 13) {
+            const unsigned key = (unsigned)r[0] << 9 | (unsigned)(r[3] >> 7) << 8 | r[1], when = r[3] & (uint8_t)~DGX_GE_ANIM_RULE_GROUP;
+            const unsigned before = i ? (unsigned)r[-4] << 9 | (unsigned)(r[-1] >> 7) << 8 | r[-3] : 0;
+            if (r[0] >= events || (!(r[3] & DGX_GE_ANIM_RULE_GROUP) && r[1] >= scripts) || r[2] == 0 || r[2] > scripts ||
+                when > DGX_GE_WHEN_END || (i && before >= key))
+                return memset(anim, 0, sizeof(*anim)), false;
+        } else if (r[0] >= scripts || r[2] == 0 || r[2] > scripts || r[3] > DGX_GE_WHEN_END ||
+                   (i && (r[-4] > r[0] || (r[-4] == r[0] && r[-3] >= r[1]))))
             return memset(anim, 0, sizeof(*anim)), false;
     }
     if (size > need) anim->tables = anim->code + code_size, anim->tables_size = (uint32_t)(size - need);
@@ -409,14 +435,34 @@ static bool take_pending(dgx_ge_actor_t *a, bool at_end)
     return true;
 }
 
+/* A cell of the matrix: the script to go to + 1 (0: the event means nothing there), and when. */
+typedef struct {
+    uint8_t to, when;
+} cell_t;
+
 /*
- * The cell of the matrix for an event in the script the actor is in (target + 1, when); NULL when it means nothing
- * there. A sparse matrix: its rule, found by halves among those sorted by script and event, the cell its last two bytes.
+ * The cell of the matrix for an event in the script the actor is in. Version 13: the first of the event's rules
+ * (found by halves among those sorted by event) that names the script, by itself or in its group; they all agree.
+ * Version 12: its rule, found by halves among those sorted by script and event. 11: the cell of the full matrix.
  */
-static const uint8_t *cell_of(const dgx_ge_actor_t *a, int event)
+static cell_t cell_of(const dgx_ge_actor_t *a, int event)
 {
     const dgx_ge_anim_t *anim = a->anim;
-    if (event < 0 || event >= anim->events) return NULL;
+    if (event < 0 || event >= anim->events) return (cell_t){0, 0};
+    if (anim->version >= 13) {
+        int lo = 0, hi = anim->rules;
+        while (lo < hi) {
+            const int mid = (lo + hi) / 2;
+            if (anim->matrix[4 * mid] < event) lo = mid + 1;
+            else hi = mid;
+        }
+        for (const uint8_t *r = anim->matrix + 4 * lo; r < anim->matrix + 4 * anim->rules && r[0] == event; r += 4) {
+            const bool named = (r[3] & DGX_GE_ANIM_RULE_GROUP) ? anim->groups[r[1] * anim->group_bytes + (a->script >> 3)] >> (a->script & 7) & 1
+                                                                : r[1] == a->script;
+            if (named) return (cell_t){r[2], (uint8_t)(r[3] & (uint8_t)~DGX_GE_ANIM_RULE_GROUP)};
+        }
+        return (cell_t){0, 0};
+    }
     if (anim->sparse) {
         const unsigned key = (unsigned)a->script << 8 | (unsigned)event;
         int            lo = 0, hi = anim->rules - 1;
@@ -424,14 +470,14 @@ static const uint8_t *cell_of(const dgx_ge_actor_t *a, int event)
             const int      mid = (lo + hi) / 2;
             const uint8_t *r   = anim->matrix + 4 * mid;
             const unsigned k   = (unsigned)r[0] << 8 | r[1];
-            if (k == key) return r + 2;
+            if (k == key) return (cell_t){r[2], r[3]};
             if (k < key) lo = mid + 1;
             else hi = mid - 1;
         }
-        return NULL;
+        return (cell_t){0, 0};
     }
     const uint8_t *cell = anim->matrix + 2 * ((uint32_t)a->script * anim->events + (uint32_t)event);
-    return cell[0] && cell[0] <= anim->scripts ? cell : NULL;
+    return cell[0] && cell[0] <= anim->scripts ? (cell_t){cell[0], cell[1]} : (cell_t){0, 0};
 }
 
 /* How many events at once its own say gave wait in turn. */
@@ -456,14 +502,14 @@ static bool take_now(dgx_ge_actor_t *a, bool holding)
         const int event = a->now[0] - 1;
         memmove(a->now, a->now + 1, sizeof(a->now) - sizeof(a->now[0]));
         a->now[DGX_GE_ANIM_NOW_EVENTS - 1] = 0;
-        const uint8_t *cell = cell_of(a, event);
-        if (!cell) continue;
-        if (cell[1] == DGX_GE_WHEN_NOW || holding) {
-            enter(a, cell[0] - 1);
+        const cell_t cell = cell_of(a, event);
+        if (!cell.to) continue;
+        if (cell.when == DGX_GE_WHEN_NOW || holding) {
+            enter(a, cell.to - 1);
             return true;
         }
-        a->pending      = cell[0];
-        a->pending_when = cell[1];
+        a->pending      = cell.to;
+        a->pending_when = cell.when;
     }
     return false;
 }
@@ -1455,11 +1501,11 @@ static bool send_event(dgx_ge_actor_t *actor, int event, uint32_t now_ms, dgx_ge
     const bool own = in_its_step(actor);
     /* sent from what its own step says behind others at once: what it means is of the script those before lead to */
     if (own && actor->now[0]) return wait_now(actor, event);
-    const uint8_t *cell = cell_of(actor, event);
-    if (!cell) return false;
+    const cell_t cell = cell_of(actor, event);
+    if (!cell.to) return false;
     /* sent from what its own step says: taken at that step's moment, at its next command (make_steps) */
-    if (own && cell[1] == DGX_GE_WHEN_NOW) return wait_now(actor, event);
-    if (cell[1] == DGX_GE_WHEN_NOW || actor->holding) {
+    if (own && cell.when == DGX_GE_WHEN_NOW) return wait_now(actor, event);
+    if (cell.when == DGX_GE_WHEN_NOW || actor->holding) {
         /*
          * from before the moment the motion has come to (a step of another actor, made late in a long call; a
          * game starting a script a tick back): the motion is taken back to it, so the new script begins there in
@@ -1475,12 +1521,12 @@ static bool send_event(dgx_ge_actor_t *actor, int event, uint32_t now_ms, dgx_ge
          */
         advance(actor, now_ms - 1, say, ctx, rehearsal);
         actor->due_ms = now_ms;
-        enter(actor, cell[0] - 1);
+        enter(actor, cell.to - 1);
         advance(actor, now_ms, say, ctx, rehearsal);
         return true;
     }
-    actor->pending      = cell[0];
-    actor->pending_when = cell[1];
+    actor->pending      = cell.to;
+    actor->pending_when = cell.when;
     return true;
 }
 

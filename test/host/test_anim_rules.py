@@ -4,7 +4,7 @@ import struct
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "tools"))
-from dgx_ge_anim import code_of, AnimError, assemble  # noqa: E402
+from dgx_ge_anim import WHEN_GROUP, code_of, groups_of, AnimError, assemble  # noqa: E402
 
 BASE = """
 event hit
@@ -246,16 +246,68 @@ _, _, _, n_events = struct.unpack_from("<IHHH", pot.blob, 0)[:4]
 if struct.unpack_from("<H", pot.blob, 8)[0] != 3:
     print("test_anim_rules.py: the pot's matrix is not as wide as the pack's events")
     failed += 1
-# the matrix as its rules: only the cells that mean something, sorted by script and then event; the header says how many
+# the matrix as its rules, as written: sorted by event, then source (scripts, then groups); a group's rule once, its
+# source the group's number with WHEN_GROUP in when; the groups after the rules, a bit a script; the header says how many
 done = assemble("event e0, e1, e2, e3\nscript a\n    hold\nscript b\n    hold\nscript c\n    hold\ngroup ab: a, b\n"
                 "on e3: ab -> c now\non e1: c -> a branch\non e0: b -> a end\n", events=["x0", "x1"])
 version, n_scripts, n_events, _, size, n_rules = struct.unpack_from("<HHHHHH", done.blob, 4)
 rules = [struct.unpack_from("<BBBB", done.blob, 20 + 2 * n_scripts + 4 * i) for i in range(n_rules)]
-if version != 12 or n_events != 6 or n_rules != 4 or rules != [(0, 5, 3, 0), (1, 2, 1, 2), (1, 5, 3, 0), (2, 3, 1, 1)]:
+if version != 13 or n_events != 6 or n_rules != 3 or rules != [(2, 1, 1, 2), (3, 2, 1, 1), (5, 0, 3, WHEN_GROUP | 0)]:
     print(f"test_anim_rules.py: the rules of the matrix {version} {n_events} {rules}")
+    failed += 1
+if done.blob[20 + 2 * n_scripts + 4 * n_rules] != 0b011 or groups_of(done.blob) != 1:
+    print(f"test_anim_rules.py: the group after the rules {done.blob[20 + 2 * n_scripts + 4 * n_rules:].hex()}")
     failed += 1
 if code_of(done.blob) != bytes([OP["HOLD"]]) * 3:
     print(f"test_anim_rules.py: the code past the rules {code_of(done.blob).hex()}")
+    failed += 1
+
+
+def cells(blob):
+    """Each script on each event of a blob of version 13: where to and when, by the first of the event's rules that
+    names the script, as the engine reads it; (0, 0) none."""
+    scripts, events, params, _, rules = struct.unpack_from("<HHHHH", blob, 6)
+    at, width = 20 + 2 * scripts + 2 * params, (scripts + 7) // 8
+    bits = blob[at + 4 * rules:at + 4 * rules + groups_of(blob) * width]
+    out = {}
+    for i in range(rules):
+        e, src, to, when = blob[at + 4 * i:at + 4 * i + 4]
+        for s in ([s for s in range(scripts) if bits[src * width + (s >> 3)] >> (s & 7) & 1] if when & WHEN_GROUP else [src]):
+            out.setdefault((s, e), (to, when & ~WHEN_GROUP))
+    return out
+
+
+# a rule written twice is kept once; a group no rule names (one of keys rules only) is not kept; a group two events
+# name is kept once; a script's own rule beside its group's, saying the same, is kept as written
+done = assemble("event e0, e1\nscript a\n    hold\nscript b\n    hold\nscript c\n    hold\ngroup idle: c\ngroup ab: a, b\n"
+                "group bc: b, c\nkeys idle\n    event e0 if 1\n"
+                "on e1: bc -> a now\non e0: ab -> c end\non e1: bc -> a now\non e1: c -> a now\non e0: c -> b branch\n"
+                "on e1: ab -> a now\n")
+scripts, events, params, _, n_rules = struct.unpack_from("<HHHHH", done.blob, 6)
+rules = [struct.unpack_from("<BBBB", done.blob, 20 + 2 * scripts + 4 * i) for i in range(n_rules)]
+want = [(0, 2, 2, 1), (0, 0, 3, WHEN_GROUP | 2), (1, 2, 1, 0), (1, 0, 1, WHEN_GROUP), (1, 1, 1, WHEN_GROUP)]
+if rules != want or groups_of(done.blob) != 2 or done.blob[20 + 2 * scripts + 4 * n_rules:][:2] != bytes([0b011, 0b110]):
+    print(f"test_anim_rules.py: rules kept once, the groups they name {rules} {done.blob[20 + 2 * scripts + 4 * n_rules:].hex()}")
+    failed += 1
+if cells(done.blob) != {(0, 0): (3, 2), (1, 0): (3, 2), (2, 0): (2, 1), (0, 1): (1, 0), (1, 1): (1, 0), (2, 1): (1, 0)}:
+    print(f"test_anim_rules.py: the cells of the rules {cells(done.blob)}")
+    failed += 1
+if code_of(done.blob)[:3] != bytes([OP["HOLD"]]) * 3:
+    print(f"test_anim_rules.py: the code past the groups {code_of(done.blob).hex()}")
+    failed += 1
+for text in ("on e0: ab -> c now\non e0: a -> b now\n", "on e0: ab -> c now\non e0: bc -> c end\n"):
+    try:  # two rules that give a script on an event otherwise: an error, by itself or in a group
+        assemble("event e0\nscript a\n    hold\nscript b\n    hold\nscript c\n    hold\ngroup ab: a, b\ngroup bc: b, c\n" + text)
+        print(f"test_anim_rules.py: rules that differ taken: {text!r}")
+        failed += 1
+    except AnimError:
+        pass
+# a group of more scripts than a byte holds: its bits over the bytes, script s at byte s >> 3, bit s & 7
+many = "".join(f"script s{i}\n    hold\n" for i in range(19))
+done = assemble("event e0\n" + many + "group odd: " + ", ".join(f"s{i}" for i in range(1, 19, 2)) + "\non e0: odd -> s0 now\n")
+at = 20 + 2 * 19 + 4
+if done.blob[at:at + 3] != bytes([0b10101010, 0b10101010, 0b00000010]) or code_of(done.blob) != bytes([OP["HOLD"]]) * 19:
+    print(f"test_anim_rules.py: a group of 19 scripts {done.blob[at:at + 3].hex()}")
     failed += 1
 try:  # a rule needs the event declared by its own text
     assemble("script a\n    hold\non taken: a -> a now\n", events=["taken"])
@@ -298,7 +350,7 @@ except AnimError:
 done = assemble("pockets 6\nstack 10\nscript a\n    keep\nlabel top\n    goto top if count(SWORD) == 0\n    goto b if 1 < 2\n"
                 "    draw hand SWORD\n    stow hand\n    hold\nscript b\n    hold\n", {}, {"hand": 4}, kinds={"SWORD": 9})
 header = struct.unpack_from("<IHHHHHHBBBB", done.blob, 0)
-if header[1] != 12 or header[7:11] != (6, 10, 0, 0):
+if header[1] != 13 or header[7:11] != (6, 10, 0, 0):
     print(f"test_anim_rules.py: header {header}")
     failed += 1
 code = done.blob[20 + 2 * 2:]
@@ -394,7 +446,7 @@ want = (bytes([OP["FRAME_MS"], 0, 0]) + num(-1) + speed
         + struct.pack("<BHH", OP["FRAME"], 10, 80) + struct.pack("<BHHbb", OP["FRAME_AT"], 10, 40, 1, 1)
         + bytes([OP["FRAME_X"], 83, 0]) + Expr("10 + amount", {}, {}, False, "t").code() + bytes([OP["HOLD"]]))
 code = done.blob[20 + 2 + 4:]
-if OP["FRAME_MS"] != 44 or code != want or done.blob[4] != 12:
+if OP["FRAME_MS"] != 44 or code != want or done.blob[4] != 13:
     print(f"test_anim_rules.py: a frame's time by an expression {code.hex()} not {want.hex()}")
     failed += 1
 # a radius of a sense worked out at the step (flag 4, its expression after where); a number as before (no flag, no expression)

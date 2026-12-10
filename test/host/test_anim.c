@@ -275,50 +275,76 @@ int main(int argc, char **argv)
     dgx_ge_anim_t  anim;
     CHECK(blob && dgx_ge_anim_open(&anim, blob, n));
     CHECK(anim.scripts == 29 && anim.events == 6 && anim.params == 3);
-    CHECK(blob[4] == 12 && anim.sparse && anim.rules > 0 && anim.rules < anim.scripts * anim.events);
+    CHECK(blob[4] == 13 && anim.version == 13 && anim.sparse && anim.rules > 0 && anim.group_count == 1 && anim.group_bytes == 4 && anim.groups);
 
     /*
-     * The matrix as its rules (version 12) and as every cell (11, made before 0.7.6): the same blob both ways, each
-     * script on each event goes where the other goes, at the same moment, to the same place
+     * The matrix as its rules as written, groups apart (version 13), as a rule a cell (12, made by 0.7.6) and as every
+     * cell (11, made before): the same blob three ways, each script on each event goes where the others go, at the
+     * same moment, to the same place
      */
     {
-        const size_t   head = 20 + 2u * anim.scripts + 2u * anim.params, dense = 2u * anim.scripts * anim.events;
-        const size_t   rest = n - head - 4u * anim.rules, size11 = head + dense + rest;
-        uint8_t       *old  = calloc(1, size11);
-        memcpy(old, blob, head);
-        old[4] = 11, old[5] = 0;
-        old[12] = (uint8_t)anim.code_size, old[13] = (uint8_t)(anim.code_size >> 8), old[14] = old[15] = 0; /* its size u32 */
+        const size_t head = 20 + 2u * anim.scripts + 2u * anim.params, groups = (size_t)anim.group_count * anim.group_bytes;
+        const size_t rest = n - head - 4u * anim.rules - groups; /* the code and what follows it */
+        /* the cells, read from the rules apart from the engine: the first of an event's rules that names a script */
+        uint8_t *cells = calloc((size_t)anim.scripts * anim.events, 2);
+        int      count = 0;
         for (int i = 0; i < anim.rules; ++i) {
             const uint8_t *r = anim.matrix + 4 * i;
-            old[head + 2 * (r[0] * anim.events + r[1])] = r[2], old[head + 2 * (r[0] * anim.events + r[1]) + 1] = r[3];
+            for (int sc = 0; sc < anim.scripts; ++sc) {
+                const bool named = (r[3] & DGX_GE_ANIM_RULE_GROUP) ? anim.groups[r[1] * anim.group_bytes + sc / 8] >> (sc % 8) & 1 : r[1] == sc;
+                uint8_t   *c     = cells + 2 * (sc * anim.events + r[0]);
+                if (!named) continue;
+                if (c[0]) CHECK(c[0] == r[2] && c[1] == (r[3] & 0x7F)); /* two rules of a script on an event agree */
+                else c[0] = r[2], c[1] = r[3] & 0x7F, ++count;
+            }
         }
-        memcpy(old + head + dense, anim.code, rest);
-        dgx_ge_anim_t eleven;
-        CHECK(dgx_ge_anim_open(&eleven, old, size11) && !eleven.sparse && eleven.rules == 0 && eleven.code_size == anim.code_size);
+        CHECK(count > anim.rules); /* the group says for five scripts what its one rule says */
+        const size_t size12 = head + 4u * count + rest, size11 = head + 2u * anim.scripts * anim.events + rest;
+        uint8_t     *twelve = calloc(1, size12), *old = calloc(1, size11);
+        memcpy(twelve, blob, head), memcpy(old, blob, head);
+        twelve[4] = 12, twelve[14] = (uint8_t)count, twelve[15] = (uint8_t)(count >> 8);
+        for (int sc = 0, k = 0; sc < anim.scripts; ++sc)
+            for (int e = 0; e < anim.events; ++e) {
+                const uint8_t *c = cells + 2 * (sc * anim.events + e);
+                if (c[0]) memcpy(twelve + head + 4 * k++, (const uint8_t[]){(uint8_t)sc, (uint8_t)e, c[0], c[1]}, 4);
+            }
+        memcpy(twelve + head + 4u * count, anim.code, rest);
+        old[4] = 11, old[5] = 0;
+        old[12] = (uint8_t)anim.code_size, old[13] = (uint8_t)(anim.code_size >> 8), old[14] = old[15] = 0; /* its size u32 */
+        memcpy(old + head, cells, 2u * anim.scripts * anim.events);
+        memcpy(old + head + 2u * anim.scripts * anim.events, anim.code, rest);
+        dgx_ge_anim_t twelve_anim, eleven;
+        CHECK(dgx_ge_anim_open(&twelve_anim, twelve, size12) && twelve_anim.version == 12 && twelve_anim.sparse && twelve_anim.rules == count &&
+              !twelve_anim.groups && twelve_anim.code_size == anim.code_size);
+        CHECK(dgx_ge_anim_open(&eleven, old, size11) && eleven.version == 11 && !eleven.sparse && eleven.rules == 0 && eleven.code_size == anim.code_size);
         int same = 0, meant = 0;
         for (int sc = 0; sc < anim.scripts; ++sc)
             for (int e = 0; e < anim.events; ++e) {
-                dgx_ge_actor_t x, y;
-                dgx_ge_actor_start(&x, &anim, sc, 10, 50, 0), dgx_ge_actor_start(&y, &eleven, sc, 10, 50, 0);
-                const bool tx = dgx_ge_actor_event(&x, e, 30, NULL, NULL), ty = dgx_ge_actor_event(&y, e, 30, NULL, NULL);
-                dgx_ge_actor_advance(&x, 200, NULL, NULL), dgx_ge_actor_advance(&y, 200, NULL, NULL);
-                same += tx == ty && x.script == y.script && x.image == y.image && x.x == y.x && x.y == y.y;
+                dgx_ge_actor_t x, y, z;
+                dgx_ge_actor_start(&x, &anim, sc, 10, 50, 0), dgx_ge_actor_start(&y, &twelve_anim, sc, 10, 50, 0), dgx_ge_actor_start(&z, &eleven, sc, 10, 50, 0);
+                const bool tx = dgx_ge_actor_event(&x, e, 30, NULL, NULL), ty = dgx_ge_actor_event(&y, e, 30, NULL, NULL), tz = dgx_ge_actor_event(&z, e, 30, NULL, NULL);
+                dgx_ge_actor_advance(&x, 200, NULL, NULL), dgx_ge_actor_advance(&y, 200, NULL, NULL), dgx_ge_actor_advance(&z, 200, NULL, NULL);
+                same += tx == ty && tx == tz && x.script == y.script && x.script == z.script && x.image == y.image && x.image == z.image &&
+                        x.x == y.x && x.x == z.x && x.y == y.y && x.y == z.y;
                 meant += tx;
             }
-        CHECK(same == anim.scripts * anim.events && meant > 0);
-        /* rules out of order, a rule twice, a target that is no script, a when that is none: refused */
+        CHECK(same == anim.scripts * anim.events && meant == count);
+        /* rules out of order, a rule twice, a target that is no script, a when that is none, a source that is no script,
+         * an event that is none: refused */
         uint8_t *bad = malloc(n);
-        for (int k = 0; k < 4; ++k) {
+        for (int k = 0; k < 6; ++k) {
             memcpy(bad, blob, n);
             uint8_t *r = bad + head;
             if (k == 0) memcpy(r, anim.matrix + 4, 4), memcpy(r + 4, anim.matrix, 4); /* the first two swapped */
             if (k == 1) memcpy(r + 4, r, 4);                                         /* the first twice */
             if (k == 2) r[2] = (uint8_t)(anim.scripts + 1);
-            if (k == 3) r[3] = 3;
+            if (k == 3) r[3] = (uint8_t)((r[3] & DGX_GE_ANIM_RULE_GROUP) | 3);
+            if (k == 4) r[1] = (uint8_t)anim.scripts, r[3] &= 0x7F;
+            if (k == 5) memcpy(r + 4u * (anim.rules - 1), (const uint8_t[]){(uint8_t)anim.events, 0, 1, 0}, 4);
             dgx_ge_anim_t t;
             CHECK(anim.rules >= 2 && !dgx_ge_anim_open(&t, bad, n));
         }
-        free(bad), free(old);
+        free(bad), free(old), free(twelve), free(cells);
     }
 
     /* a run: frames at their times, the moves between them */

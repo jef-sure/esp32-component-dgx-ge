@@ -162,7 +162,8 @@ import struct
 from collections import namedtuple
 
 MAGIC = 0x4E414744  # "DGAN"
-VERSION = 12
+VERSION = 13
+WHEN_GROUP = 0x80  # a rule of the blob whose source is a group (its number among those kept), not a script
 PARAMS_MAX = 255  # the blob; the runtime keeps DGX_GE_ANIM_PARAMS of them an actor
 
 OP = {
@@ -701,12 +702,21 @@ class Expr:
         return bytes([len(out)]) + bytes(out)
 
 
+def groups_of(blob):
+    """How many groups a blob of version 13 keeps after its rules: one more than the highest a rule names."""
+    scripts, _, params, _, rules = struct.unpack_from("<HHHHH", blob, 6)
+    at = 20 + 2 * scripts + 2 * params
+    return max((blob[at + 4 * i + 1] + 1 for i in range(rules) if blob[at + 4 * i + 3] & WHEN_GROUP), default=0)
+
+
 def code_of(blob):
-    """The code of a blob of animation, past its header, scripts, params and matrix (of version 12, or 11 as before)."""
+    """The code of a blob of animation, past its header, scripts, params and matrix (of version 13, or 12 and 11 as before)."""
     version, scripts, events, params = struct.unpack_from("<HHHH", blob, 4)
     if version >= 12:
         size, rules = struct.unpack_from("<HH", blob, 12)
         at = 20 + 2 * scripts + 2 * params + 4 * rules
+        if version >= 13:
+            at += groups_of(blob) * ((scripts + 7) // 8)
     else:
         size = struct.unpack_from("<I", blob, 12)[0]
         at = 20 + 2 * scripts + 2 * params + 2 * scripts * events
@@ -1608,16 +1618,28 @@ def assemble(text, images=None, points=None, events=None, kinds=None, timers=Non
             matrix[index[r]][events.index(event)] = cell
 
     names = sorted(params, key=lambda n: params[n][0])
-    # the matrix as its rules: a cell that means something, by script and then event (the engine looks by halves)
-    cells = [(r, e, t, w) for r, row in enumerate(matrix) for e, (t, w) in enumerate(row) if t]
-    if any(e > 255 for _, e, _, _ in cells):
-        raise AnimError(f"a rule of event {events[max(e for _, e, _, _ in cells)]}: 256 events at most")
-    if len(code) > 65535 or len(cells) > 65535:
+    # the rules as written, each once, by event and then source (the engine finds an event's by halves), and the
+    # groups they name, each a bitmap of its scripts, in the order the groups are declared
+    named = [g for g in groups if any(source == g for _, source, _, _, _ in rules)]
+    kept = sorted({(events.index(event), 1 if source in groups else 0, named.index(source) if source in groups else index[source],
+                    index[target] + 1, when) for event, source, target, when, _ in rules})
+    if any(e > 255 for e, _, _, _, _ in kept):
+        raise AnimError(f"a rule of event {events[max(e for e, _, _, _, _ in kept)]}: 256 events at most")
+    if len(named) > 256:
+        raise AnimError("the rules name more than 256 groups")
+    if len(code) > 65535 or len(kept) > 65535:
         raise AnimError("the code or the matrix is too large")
-    blob = struct.pack("<IHHHHHHBBH", MAGIC, VERSION, len(scripts), len(events), len(params), len(code), len(cells), pockets, stack, keys_at)
+    bitmaps = b""
+    for g in named:
+        bits = bytearray((len(scripts) + 7) // 8)
+        for m in groups[g]:
+            bits[index[m] >> 3] |= 1 << (index[m] & 7)
+        bitmaps += bytes(bits)
+    blob = struct.pack("<IHHHHHHBBH", MAGIC, VERSION, len(scripts), len(events), len(params), len(code), len(kept), pockets, stack, keys_at)
     blob += b"".join(struct.pack("<H", script_at[s]) for s in scripts)
     blob += b"".join(struct.pack("<h", params[n][1]) for n in names)
-    blob += b"".join(struct.pack("<BBBB", r, e, t, w) for r, e, t, w in cells)
+    blob += b"".join(struct.pack("<BBBB", e, s, t, w | (WHEN_GROUP if g else 0)) for e, g, s, t, w in kept)
+    blob += bitmaps
     blob += bytes(code)
     blob += bytes(table_bytes)  # none: the blob as it was without tables
     at_code = len(blob) - len(table_bytes) - len(code)
