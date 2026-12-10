@@ -1,6 +1,9 @@
 # Changes
 
-## Unreleased
+## 0.7.7 - 2026-12-10
+
+The rules of an animation kept as written (DGAN 13: a pack made before
+reads and plays as before). The components as in 0.7.6.
 
 - **Changed (format): the rules of an animation kept as written.** DGAN 13:
   a rule of `on` is 4 bytes as the text has it (event, source, target, when),
