@@ -497,11 +497,12 @@ static cell_t cell_of(const dgx_ge_actor_t *a, int event)
 }
 
 #if DGX_GE_TCL
-void dgx_ge_kind_tcl(dgx_ge_anim_t *kind, struct dgx_tcl_t *tcl, dgx_tcl_ooclass_t cls, const dgx_tcl_proc_t *methods,
+bool dgx_ge_kind_tcl(dgx_ge_anim_t *kind, struct dgx_tcl_t *tcl, dgx_tcl_ooclass_t cls, const dgx_tcl_proc_t *methods,
                      uint16_t scripts, const int32_t *initial, uint16_t params, const uint8_t *rules, uint16_t nrules,
                      const uint8_t *groups, uint16_t ngroups, uint16_t events)
 {
     memset(kind, 0, sizeof *kind);
+    if (params > DGX_GE_ANIM_PARAMS) return false;
     kind->is_tcl      = true;
     kind->tcl         = tcl;
     kind->cls         = cls;
@@ -519,6 +520,7 @@ void dgx_ge_kind_tcl(dgx_ge_anim_t *kind, struct dgx_tcl_t *tcl, dgx_tcl_ooclass
     kind->group_bytes = (uint8_t)((scripts + 7) / 8);
     kind->id          = 0xFFFF;
     kind->code        = NULL;
+    return true;
 }
 #endif
 

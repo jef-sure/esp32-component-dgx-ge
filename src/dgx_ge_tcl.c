@@ -25,6 +25,11 @@ static dgx_tcl_status_t into_script(dgx_tcl_call_t *call, dgx_ge_actor_t *a)
     return dgx_tcl_jump(call, a->anim->methods[a->script]);
 }
 
+bool dgx_ge_tcl_owner_fits(void)
+{
+    return dgx_ge_tcl_commands.owner && dgx_ge_tcl_commands.owner->nparams <= DGX_GE_ANIM_PARAMS;
+}
+
 /* what the scripts read of the actor: the place in points of the scene, the velocity along its own axes, the time of the step */
 dgx_tcl_number_t dgx_ge_tcl_field_get(void *owner, uint32_t field)
 {

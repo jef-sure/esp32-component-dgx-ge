@@ -62,7 +62,7 @@ static void kind_with(dgx_ge_anim_t *kind, dgx_tcl_t *tcl, const dgx_tcl_unit_t 
         CHECK(number >= 0);
         methods[i] = dgx_tcl_proc_at(tcl, unit, (uint32_t)number);
     }
-    dgx_ge_kind_tcl(kind, tcl, dgx_tcl_class_find(tcl, unit, cls, strlen(cls)), methods, (uint16_t)n, initial, params, NULL, 0, NULL, 0, 0);
+    CHECK(dgx_ge_kind_tcl(kind, tcl, dgx_tcl_class_find(tcl, unit, cls, strlen(cls)), methods, (uint16_t)n, initial, params, NULL, 0, NULL, 0, 0));
 }
 
 static void kind_of(dgx_ge_anim_t *kind, dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs, const char *cls,
@@ -73,7 +73,7 @@ static void kind_of(dgx_ge_anim_t *kind, dgx_tcl_t *tcl, const dgx_tcl_unit_t *u
         CHECK(number >= 0);
         methods[i] = dgx_tcl_proc_at(tcl, unit, (uint32_t)number);
     }
-    dgx_ge_kind_tcl(kind, tcl, dgx_tcl_class_find(tcl, unit, cls, strlen(cls)), methods, (uint16_t)n, NULL, 0, rules, nrules, NULL, 0, events);
+    CHECK(dgx_ge_kind_tcl(kind, tcl, dgx_tcl_class_find(tcl, unit, cls, strlen(cls)), methods, (uint16_t)n, NULL, 0, rules, nrules, NULL, 0, events));
 }
 
 /* the lines of the log a call writes (stderr), into a file of its own, and how many hold text */
@@ -542,6 +542,20 @@ static void rotate_to(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *pr
     CHECK(errors == 0);
 }
 
+/* a kind with more params than an actor holds is refused and left empty; the owner of the commands holds as many as the array */
+static void kind_too_wide(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
+{
+    static const int32_t initial[DGX_GE_ANIM_PARAMS + 1] = {0};
+    dgx_tcl_proc_t       methods[1] = {dgx_tcl_proc_at(tcl, unit, (uint32_t)method_number(procs, "PARAM", "hurt"))};
+    dgx_ge_anim_t        kind;
+
+    CHECK(dgx_ge_tcl_commands.owner->nparams == DGX_GE_ANIM_PARAMS);
+    CHECK(dgx_ge_tcl_owner_fits());
+    CHECK(dgx_ge_kind_tcl(&kind, tcl, dgx_tcl_class_find(tcl, unit, "PARAM", 5), methods, 1, initial, DGX_GE_ANIM_PARAMS, NULL, 0, NULL, 0, 0));
+    CHECK(!dgx_ge_kind_tcl(&kind, tcl, dgx_tcl_class_find(tcl, unit, "PARAM", 5), methods, 1, initial, DGX_GE_ANIM_PARAMS + 1, NULL, 0, NULL, 0, 0));
+    CHECK(!kind.is_tcl && kind.scripts == 0 && kind.params == 0);
+}
+
 /* a class with more variables than an actor holds is refused when the module is loaded, so its code never runs */
 static void too_many_variables(dgx_tcl_t *tcl, const char *path)
 {
@@ -602,6 +616,7 @@ static void link_and_load(const char *path, const char *procs, const char *big)
     param_said(&tcl, &unit, procs);
     fields_read(&tcl, &unit, procs);
     rotate_to(&tcl, &unit, procs);
+    kind_too_wide(&tcl, &unit, procs);
     hello_trace_equal(&tcl, &unit, procs);
     too_many_variables(&tcl, big);
     dgx_tcl_deinit(&tcl);

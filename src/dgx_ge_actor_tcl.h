@@ -12,6 +12,20 @@ typedef struct dgx_ge_actor dgx_ge_actor_t;
 
 #if DGX_GE_TCL
 /*
+ * The variables the owner line of src/tcl/dgx_ge_actor.tcmd gives the actor's commands: the interpreter reads a class's
+ * variables straight from params[], so the count must be that of the array. The stock description says 4, the default
+ * of DGX_GE_ANIM_PARAMS; a build with another count makes the description with its own and says it here (the host
+ * tests' Makefile does), or it does not compile.
+ */
+#ifndef DGX_GE_TCL_OWNER_PARAMS
+#define DGX_GE_TCL_OWNER_PARAMS 4
+#endif
+_Static_assert(DGX_GE_TCL_OWNER_PARAMS == DGX_GE_ANIM_PARAMS, "the owner line of dgx_ge_actor.tcmd must hold DGX_GE_ANIM_PARAMS variables: make the description with that count and pass DGX_GE_TCL_OWNER_PARAMS");
+
+/* True when the owner the commands were generated with holds no more variables than an actor has params (checks the generated table itself). */
+bool dgx_ge_tcl_owner_fits(void);
+
+/*
  * For the commands of src/dgx_ge_tcl.c, at a frame: the next event at once waiting taken, in turn, where the script
  * this one leads to ends the step; true when the actor is in a new script (whose method runs from its start).
  */

@@ -160,9 +160,9 @@ typedef struct {
  * Put together a kind of Tcl from its parts, in memory: the class and the methods of its scripts (scripts of them),
  * the params' starting values, and the rules of passing between scripts as the blob of version 13 keeps them (4 bytes
  * each, sorted by event; the groups they name, (scripts + 7) / 8 bytes each). Nothing is copied: the arrays stay as long
- * as the kind is used.
+ * as the kind is used. False, the kind left empty, when it has more params than an actor holds (DGX_GE_ANIM_PARAMS).
  */
-void dgx_ge_kind_tcl(dgx_ge_anim_t *kind, struct dgx_tcl_t *tcl, dgx_tcl_ooclass_t cls, const dgx_tcl_proc_t *methods,
+bool dgx_ge_kind_tcl(dgx_ge_anim_t *kind, struct dgx_tcl_t *tcl, dgx_tcl_ooclass_t cls, const dgx_tcl_proc_t *methods,
                      uint16_t scripts, const int32_t *initial, uint16_t params, const uint8_t *rules, uint16_t nrules,
                      const uint8_t *groups, uint16_t ngroups, uint16_t events);
 #endif

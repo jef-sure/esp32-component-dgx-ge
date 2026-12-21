@@ -24,6 +24,8 @@ CPPFLAGS += -I$(ROOT)/include -I$(BUILD) $(DGX_FLAGS)
 # game's build takes them from its pack (dgx_ge_params_of_pack)
 ANIM_PARAMS := 8
 CPPFLAGS += -DDGX_GE_ANIM_PARAMS=$(ANIM_PARAMS)
+# the count of the owner line of the actor's commands, which the Makefile writes into it below
+CPPFLAGS += -DDGX_GE_TCL_OWNER_PARAMS=$(ANIM_PARAMS)
 # the events at once an actor's own say may give in one step, as a game's build says them (dgx_ge_now_events): the
 # engine's default said aloud; test_now_2 is built with 2
 CPPFLAGS += -DDGX_GE_ANIM_NOW_EVENTS=4
