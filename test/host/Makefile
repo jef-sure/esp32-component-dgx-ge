@@ -12,7 +12,7 @@ CFLAGS  += -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare
 PYTHON  ?= python3
 BUILD   := build
 
-TESTS := test_pack test_scene test_frame test_anim test_mask test_tiles test_world test_save test_shots test_pockets test_cells test_graph test_timers test_show test_chase test_walk test_walk_bind test_dialog test_text test_label test_sound test_mixer test_music test_music_chip test_synth test_synth_chip test_synth_default test_talk_view test_crowd test_input test_layout test_hits test_now test_now_2 test_glue test_freertos test_freertos_mute test_game_vars test_orient test_keys test_going test_board test_take
+TESTS := test_pack test_scene test_frame test_anim test_mask test_tiles test_world test_save test_shots test_pockets test_cells test_graph test_timers test_show test_chase test_walk test_walk_bind test_dialog test_text test_label test_sound test_mixer test_music test_music_chip test_synth test_synth_chip test_synth_default test_talk_view test_crowd test_input test_layout test_hits test_now test_now_2 test_glue test_freertos test_freertos_mute test_game_vars test_orient test_keys test_going test_board test_take test_tcl_actor
 
 # what of DGX the engine stands on, as DGX gives it for a computer (DGX 0.8: host/dgx_host.mk, its sources by group, the
 # stubs of ESP-IDF); its fonts each test names
@@ -26,6 +26,8 @@ CPPFLAGS += -DDGX_GE_ANIM_PARAMS=8
 # the events at once an actor's own say may give in one step, as a game's build says them (dgx_ge_now_events): the
 # engine's default said aloud; test_now_2 is built with 2
 CPPFLAGS += -DDGX_GE_ANIM_NOW_EVENTS=4
+# the Tcl of the engine (src/dgx_ge_tcl.c) is built when a build says DGX_GE_TCL, as the host tests say it
+CPPFLAGS += -DDGX_GE_TCL=1
 # the synthesizers of music, as a game's build says them (dgx_ge_synths): all three; test_music_chip and
 # test_synth_chip are built with the chip alone (dgx_ge_synths(chip)), test_synth_default with none said (FM alone)
 SYNTHS   := -DDGX_GE_SYNTH_CHIP=1 -DDGX_GE_SYNTH_NES=1 -DDGX_GE_SYNTH_FM=1
@@ -422,3 +424,46 @@ $(BUILD)/test_talk_view: test_talk_view.c $(ROOT)/src/dgx_ge_input.c $(ROOT)/src
 # none said: FM alone, as a build of a game that does not call dgx_ge_synths
 $(BUILD)/test_synth_default: test_synth_default.c $(ROOT)/include/dgx_ge_synth.h | $(BUILD)
 	$(CC) $(NONE_CPPFLAGS) $(CFLAGS) test_synth_default.c -o $@
+
+# --- Tcl of DGX: the interpreter, the compiler of scripts, the commands of an actor -----------------------------------
+# DGX's Tcl built here once into a library of the tests' flags, and its compiler dgx_tclc of the same sources
+TCL_CPPFLAGS := $(DGX_HOST_CPPFLAGS_TCL) -I$(ROOT)/src
+TCL_OBJS     := $(patsubst $(DGX_ROOT)/src/tcl/%.c,$(BUILD)/dgx_tcl/%.o,$(DGX_HOST_SRCS_TCL))
+TCL_LIB      := $(BUILD)/libdgx_tcl.a
+TCLC         := $(BUILD)/dgx_tclc
+# the descriptions of the commands, and the names the C of their functions has: dgx_tclc -H makes the headers and the
+# tables of them. The tables take the names dgx_ge_*_cmds, since dgx_ge_actor_tcl.h of src/ is the file the
+# descriptions name in their include line and the table of the actor's commands must not shadow it
+TCMDS        := $(addprefix $(ROOT)/src/tcl/, dgx_ge_actor.tcmd dgx_ge_music.tcmd dgx_ge_timer.tcmd)
+TCL_CMDS     := $(BUILD)/dgx_ge_actor_cmds $(BUILD)/dgx_ge_music_cmds $(BUILD)/dgx_ge_timer_cmds
+TCL_GEN      := $(addsuffix .h,$(TCL_CMDS)) $(addsuffix .c,$(TCL_CMDS))
+TCL_SRCS     := $(ROOT)/src/dgx_ge_tcl.c $(addsuffix .c,$(TCL_CMDS)) $(TCL_LIB)
+
+$(BUILD)/dgx_tcl/%.o: $(DGX_ROOT)/src/tcl/%.c | $(BUILD)
+	@mkdir -p $(dir $@)
+	$(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) $(CFLAGS) -c $< -o $@
+
+$(TCL_LIB): $(TCL_OBJS)
+	$(AR) rcs $@ $^
+
+$(TCLC): $(DGX_ROOT)/tools/dgx_tclc.c $(TCL_LIB) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) $(CFLAGS) $< $(TCL_LIB) -lm -o $@
+
+$(BUILD)/dgx_ge_actor_cmds.h $(BUILD)/dgx_ge_actor_cmds.c &: $(ROOT)/src/tcl/dgx_ge_actor.tcmd $(ROOT)/src/tcl/dgx_ge_music.tcmd $(ROOT)/src/tcl/dgx_ge_timer.tcmd $(TCLC)
+	$(TCLC) -H $< -c $(ROOT)/src/tcl/dgx_ge_music.tcmd -c $(ROOT)/src/tcl/dgx_ge_timer.tcmd -o $(BUILD)/dgx_ge_actor_cmds
+
+$(BUILD)/dgx_ge_music_cmds.h $(BUILD)/dgx_ge_music_cmds.c &: $(ROOT)/src/tcl/dgx_ge_music.tcmd $(ROOT)/src/tcl/dgx_ge_actor.tcmd $(ROOT)/src/tcl/dgx_ge_timer.tcmd $(TCLC)
+	$(TCLC) -H $< -c $(ROOT)/src/tcl/dgx_ge_actor.tcmd -c $(ROOT)/src/tcl/dgx_ge_timer.tcmd -o $(BUILD)/dgx_ge_music_cmds
+
+$(BUILD)/dgx_ge_timer_cmds.h $(BUILD)/dgx_ge_timer_cmds.c &: $(ROOT)/src/tcl/dgx_ge_timer.tcmd $(ROOT)/src/tcl/dgx_ge_actor.tcmd $(ROOT)/src/tcl/dgx_ge_music.tcmd $(TCLC)
+	$(TCLC) -H $< -c $(ROOT)/src/tcl/dgx_ge_actor.tcmd -c $(ROOT)/src/tcl/dgx_ge_music.tcmd -o $(BUILD)/dgx_ge_timer_cmds
+
+# a module of a script, compiled against the descriptions of the actor's commands, and the procedures it holds
+$(BUILD)/%.dgxt $(BUILD)/%.procs &: %.tcl $(TCMDS) $(TCLC) | $(BUILD)
+	$(TCLC) $(addprefix -c ,$(TCMDS)) -g -p $(BUILD)/$*.procs -o $(BUILD)/$*.dgxt $<
+
+$(BUILD)/test_tcl_actor: test_tcl_actor.c $(TCL_SRCS) $(TCL_GEN) $(ROOT)/src/dgx_ge_actor_tcl.h $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) $(CFLAGS) test_tcl_actor.c $(TCL_SRCS) -lm -o $@
+
+run-test_tcl_actor: $(BUILD)/test_tcl_actor $(BUILD)/tcl_hop.dgxt
+	./$(BUILD)/test_tcl_actor $(BUILD)/tcl_hop.dgxt
