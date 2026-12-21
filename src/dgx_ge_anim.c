@@ -756,6 +756,8 @@ typedef struct in_step {
     const dgx_ge_actor_t *actor;
     struct in_step       *up;
     bool                  rehearsal; /* a step made to learn where the script comes to, not one of the game (dgx_ge_actor_rehearse) */
+    dgx_ge_anim_say_fn    say;       /* who hears what the step says, for the commands of a kind of Tcl */
+    void                 *ctx;
 } in_step_t;
 static in_step_t *stepping;
 
@@ -767,12 +769,36 @@ static bool in_its_step(const dgx_ge_actor_t *a)
 }
 
 #if DGX_GE_TCL
+bool dgx_ge_actor_tcl_take_pending(dgx_ge_actor_t *a, bool at_end)
+{
+    return take_pending(a, at_end);
+}
+
+void dgx_ge_actor_tcl_enter(dgx_ge_actor_t *a, int script)
+{
+    enter(a, script);
+}
+
+bool dgx_ge_actor_tcl_hold(dgx_ge_actor_t *a)
+{
+    return take_pending(a, true) || (a->now[0] && take_now(a, true));
+}
+
+bool dgx_ge_actor_tcl_say(dgx_ge_actor_t *a, dgx_ge_anim_say_t what, uint8_t value)
+{
+    const int waited = now_waiting(a);
+    if (stepping && stepping->actor == a && stepping->say) stepping->say(a, what, value, a->due_ms, stepping->ctx);
+    return now_waiting(a) > waited && take_now(a, false);
+}
+
 /*
  * The steps of a kind of Tcl, made by the light context of the actor: a command frame pauses it for the time of its
  * picture; the end of the method is the end of the script, where a transition waiting for the end is taken, or the
  * script is entered again at the same moment. A method that ends with no frame since its script was entered would
  * do so for ever: the actor holds, the log told once. An error of Tcl, or the steps running out, end the light
- * context (the error function of the interpreter told): the actor holds as well.
+ * context (the error function of the interpreter told): the actor holds as well. A command hold pauses it for good,
+ * the actor at its hold. A command that leads into another script (goto, branch, an event at once) jumps to its method
+ * inside the light context that runs; one that comes from outside, an event sent, enters the light context anew here.
  */
 static bool tcl_steps(dgx_ge_actor_t *a)
 {
@@ -787,7 +813,7 @@ static bool tcl_steps(dgx_ge_actor_t *a)
         int32_t ms = 0;
         switch (dgx_tcl_light_resume(anim->tcl, &a->steps.light, a, DGX_GE_TCL_STEPS, &ms)) {
         case DGX_TCL_LIGHT_PAUSED:
-            if (a->entering) continue; /* an event at once led into a new script at the frame: on from here */
+            if (a->holding) return false; /* at its hold, until an event its rules name */
             a->due_ms += (uint32_t)(ms < 0 ? 0 : ms);
             return true;
         case DGX_TCL_LIGHT_ENDED:
@@ -1236,7 +1262,7 @@ broken:
 /* Steps up to the next frame, made at the moment due_ms. False when the actor holds. */
 static bool step(dgx_ge_actor_t *a, dgx_ge_anim_say_fn say, void *ctx, bool rehearsal)
 {
-    in_step_t me = {a, stepping, rehearsal};
+    in_step_t me = {a, stepping, rehearsal, say, ctx};
     stepping     = &me;
     const bool shows = make_steps(a, say, ctx);
     stepping     = me.up;

@@ -16,4 +16,22 @@ typedef struct dgx_ge_actor dgx_ge_actor_t;
  * this one leads to ends the step; true when the actor is in a new script (whose method runs from its start).
  */
 bool dgx_ge_actor_tcl_take_now(dgx_ge_actor_t *a);
+
+/* A transition waiting taken: at the end of the script (goto) any, at a branch point one for it; true when taken. */
+bool dgx_ge_actor_tcl_take_pending(dgx_ge_actor_t *a, bool at_end);
+
+/* Into a script at the moment of the step, as an event would lead there (goto to a script). */
+void dgx_ge_actor_tcl_enter(dgx_ge_actor_t *a, int script);
+
+/*
+ * At a hold: a transition waiting for the end taken, or else the first event at once waiting that the script it is in
+ * answers, at any time of the rule; true when it is in a new script.
+ */
+bool dgx_ge_actor_tcl_hold(dgx_ge_actor_t *a);
+
+/*
+ * What the step says, told to the one that hears it (the say of the step), at the moment of the step; true when an
+ * event at once its answer gave leads into a new script, whose method runs from here instead of the rest of this one.
+ */
+bool dgx_ge_actor_tcl_say(dgx_ge_actor_t *a, dgx_ge_anim_say_t what, uint8_t value);
 #endif

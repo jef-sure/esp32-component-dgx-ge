@@ -14,6 +14,7 @@
 #include "dgx_ge_actor_cmds.h"
 #include "dgx_ge_music_cmds.h"
 #include "dgx_ge_timer_cmds.h"
+#include "hello_bot.h"
 
 static uint8_t *read_file(const char *path, size_t *size)
 {
@@ -167,6 +168,260 @@ static void steps(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
     error_holds(&kind);
 }
 
+/* the scripts of the class GO by their numbers, and its events */
+enum { GO_WALK, GO_STAND, GO_STRIDE, GO_HOP, GO_FALL, GO_SHOUT, GO_REST, GO_STAY, GO_LOOP, GO_SCRIPTS };
+enum { EV_STOP, EV_HIT, EV_POKE, EV_COUNT };
+
+/* the actor advanced to each of the moments from..until, step ms apart */
+static void advance_to(dgx_ge_actor_t *a, uint32_t from, uint32_t until, uint32_t step, dgx_ge_anim_say_fn say, void *ctx)
+{
+    for (uint32_t t = from; t <= until; t += step) dgx_ge_actor_advance(a, t, say, ctx);
+}
+
+/* an event for the end of the script, sent in the middle of a method: taken where the method ends */
+static void end_at_method_end(const dgx_ge_anim_t *kind)
+{
+    dgx_ge_actor_t a;
+
+    dgx_ge_actor_start(&a, kind, GO_WALK, 0, 0, 0);
+    advance_to(&a, 0, 150, 50, NULL, NULL);
+    CHECK(dgx_ge_actor_event(&a, EV_STOP, 150, NULL, NULL));
+    CHECK(a.script == GO_WALK);
+    dgx_ge_actor_advance(&a, 199, NULL, NULL);
+    CHECK(a.script == GO_WALK && a.image == 2);
+    dgx_ge_actor_advance(&a, 200, NULL, NULL);
+    CHECK(a.script == GO_STAND);
+    CHECK(a.image == 9);
+    CHECK(a.entered_ms == 200);
+    CHECK(dgx_ge_actor_x(&a) == 4);
+    CHECK(a.pending == 0);
+}
+
+/* an event for a branch point: taken at the branch of the method, the rest of it not made */
+static void branch_point(const dgx_ge_anim_t *kind)
+{
+    dgx_ge_actor_t a;
+
+    dgx_ge_actor_start(&a, kind, GO_STRIDE, 0, 0, 0);
+    advance_to(&a, 0, 100, 20, NULL, NULL);
+    CHECK(dgx_ge_actor_event(&a, EV_STOP, 100, NULL, NULL));
+    dgx_ge_actor_advance(&a, 159, NULL, NULL);
+    CHECK(a.script == GO_STRIDE && a.image == 2);
+    dgx_ge_actor_advance(&a, 160, NULL, NULL);
+    CHECK(a.script == GO_STAND);
+    CHECK(a.image == 9);
+    CHECK(a.entered_ms == 160);
+    CHECK(dgx_ge_actor_x(&a) == 4);
+}
+
+typedef struct {
+    dgx_ge_actor_t *other; /* the one signal 2 sends hit to */
+    int             said, meant; /* the signals heard, and the hits the other took */
+} saying_t;
+
+/* signal 1: hit to the actor itself, at once; signal 2: hit to the other one */
+static void say_hit(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
+{
+    saying_t *s = ctx;
+    if (what != DGX_GE_ANIM_SIGNAL) return;
+    s->said++;
+    if (value == 1) dgx_ge_actor_event(actor, EV_HIT, at_ms, say_hit, ctx);
+    if (value == 2 && s->other && dgx_ge_actor_event(s->other, EV_HIT, at_ms, say_hit, ctx)) s->meant++;
+}
+
+/* an event at once that the actor's own signal makes the game send: the new script from the moment of the step, the
+   rest of the step not made */
+static void now_from_own_step(const dgx_ge_anim_t *kind)
+{
+    dgx_ge_actor_t a;
+    saying_t       s = {NULL, 0, 0};
+
+    dgx_ge_actor_start(&a, kind, GO_HOP, 0, 0, 0);
+    dgx_ge_actor_advance(&a, 0, say_hit, &s);
+    CHECK(s.said == 1);
+    CHECK(a.script == GO_FALL);
+    CHECK(a.entered_ms == 0);
+    CHECK(dgx_ge_actor_x(&a) == 0);
+    CHECK(a.image == 3);
+    CHECK(a.due_ms == 100);
+    CHECK(a.now[0] == 0);
+}
+
+/* the signal of one actor makes the game send an event at once to another of Tcl: the other steps inside the step of
+   the first, into its new script at that moment */
+static void now_to_another(const dgx_ge_anim_t *kind)
+{
+    dgx_ge_actor_t a, b;
+    saying_t       s = {&b, 0, 0};
+
+    errors = 0;
+    dgx_ge_actor_start(&b, kind, GO_REST, 0, 0, 0);
+    advance_to(&b, 0, 40, 20, NULL, NULL);
+    dgx_ge_actor_start(&a, kind, GO_SHOUT, 0, 0, 40);
+    dgx_ge_actor_advance(&a, 40, say_hit, &s);
+    CHECK(s.said == 1 && s.meant == 1);
+    CHECK(a.script == GO_SHOUT && a.image == 1 && a.due_ms == 140);
+    CHECK(b.script == GO_FALL);
+    CHECK(b.image == 3);
+    CHECK(b.entered_ms == 40);
+    CHECK(b.due_ms == 140);
+    CHECK(!b.holding);
+    CHECK(errors == 0);
+    dgx_ge_actor_advance(&a, 240, say_hit, &s);
+    dgx_ge_actor_advance(&b, 240, NULL, NULL);
+    /* shouted again at 140 and 240: the other, falling, has no rule for a hit there */
+    CHECK(s.said == 3 && s.meant == 1);
+    CHECK(a.image == 1 && a.due_ms == 340 && !a.holding);
+    CHECK(b.image == 3 && b.due_ms == 340 && !b.holding);
+}
+
+/* a hold stays on its frame until an event its rules name comes; one waiting for the end is taken at the hold */
+static void holds(const dgx_ge_anim_t *kind)
+{
+    dgx_ge_actor_t a;
+
+    dgx_ge_actor_start(&a, kind, GO_STAY, 0, 0, 0);
+    advance_to(&a, 0, 500, 50, NULL, NULL);
+    CHECK(a.holding);
+    CHECK(a.image == 4);
+    CHECK(a.due_ms == 100);
+    CHECK(a.script == GO_STAY);
+    CHECK(dgx_ge_actor_event(&a, EV_POKE, 600, NULL, NULL));
+    CHECK(!a.holding);
+    CHECK(a.script == GO_REST && a.image == 5 && a.entered_ms == 600 && a.due_ms == 700);
+
+    dgx_ge_actor_start(&a, kind, GO_STAY, 0, 0, 0);
+    dgx_ge_actor_advance(&a, 50, NULL, NULL);
+    CHECK(dgx_ge_actor_event(&a, EV_POKE, 50, NULL, NULL));
+    CHECK(a.script == GO_STAY);
+    dgx_ge_actor_advance(&a, 100, NULL, NULL);
+    CHECK(!a.holding);
+    CHECK(a.script == GO_REST && a.image == 5 && a.entered_ms == 100);
+}
+
+/* a goto to a method the class does not export, a label: the same script goes on there; a transition waiting for the
+   end is taken at the goto */
+static void goto_label(const dgx_ge_anim_t *kind)
+{
+    dgx_ge_actor_t a;
+
+    dgx_ge_actor_start(&a, kind, GO_LOOP, 0, 0, 0);
+    advance_to(&a, 0, 450, 50, NULL, NULL);
+    CHECK(a.script == GO_LOOP);
+    CHECK(a.image == 2);
+    CHECK(dgx_ge_actor_x(&a) == 4);
+    CHECK(a.entered_ms == 0);
+    CHECK(dgx_ge_actor_event(&a, EV_STOP, 450, NULL, NULL));
+    dgx_ge_actor_advance(&a, 499, NULL, NULL);
+    CHECK(a.script == GO_LOOP);
+    dgx_ge_actor_advance(&a, 500, NULL, NULL);
+    CHECK(a.script == GO_STAND && a.image == 9 && a.entered_ms == 500);
+    CHECK(dgx_ge_actor_x(&a) == 4);
+}
+
+/* the actors of the class GO */
+static void transitions(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
+{
+    static const char *const names[] = {"walk", "stand", "stride", "hop", "fall", "shout", "rest", "stay", "loop"};
+    /* event, script, the script it leads to + 1, when; sorted by event */
+    static const uint8_t rules[] = {
+        EV_STOP, GO_WALK,   GO_STAND + 1, DGX_GE_WHEN_END,
+        EV_STOP, GO_STRIDE, GO_STAND + 1, DGX_GE_WHEN_BRANCH,
+        EV_STOP, GO_LOOP,   GO_STAND + 1, DGX_GE_WHEN_END,
+        EV_HIT,  GO_HOP,    GO_FALL + 1,  DGX_GE_WHEN_NOW,
+        EV_HIT,  GO_REST,   GO_FALL + 1,  DGX_GE_WHEN_NOW,
+        EV_POKE, GO_STAY,   GO_REST + 1,  DGX_GE_WHEN_END,
+    };
+    static dgx_tcl_proc_t methods[GO_SCRIPTS];
+    static dgx_ge_anim_t  kind;
+
+    kind_of(&kind, tcl, unit, procs, "GO", methods, names, GO_SCRIPTS, rules, sizeof rules / 4, EV_COUNT);
+    end_at_method_end(&kind);
+    branch_point(&kind);
+    now_from_own_step(&kind);
+    now_to_another(&kind);
+    holds(&kind);
+    goto_label(&kind);
+}
+
+/* frames out of range: a time within 1..65535 ms, a picture within -1..32767; a move out of -128..127 an error */
+static void clamps(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
+{
+    static const char *const names[] = {"quick", "far", "deep"};
+    static dgx_tcl_proc_t    methods[3];
+    static dgx_ge_anim_t     kind;
+    dgx_ge_actor_t           a;
+
+    kind_of(&kind, tcl, unit, procs, "CLAMP", methods, names, 3, NULL, 0, 0);
+    dgx_ge_actor_start(&a, &kind, 0, 0, 0, 0);
+    dgx_ge_actor_advance(&a, 0, NULL, NULL);
+    CHECK(a.image == INT16_MAX && a.due_ms == 1);
+    dgx_ge_actor_advance(&a, 1, NULL, NULL);
+    CHECK(a.image == -1 && a.due_ms == 1 + 65535);
+    for (int i = 1; i <= 2; i++) {
+        errors = 0;
+        dgx_ge_actor_start(&a, &kind, i, 0, 0, 0);
+        advance_to(&a, 0, 200, 50, NULL, NULL);
+        CHECK(a.holding);
+        CHECK(dgx_ge_actor_x(&a) == 0 && dgx_ge_actor_y(&a) == 0);
+        CHECK(errors == 1);
+    }
+    errors = 0;
+}
+
+/*
+ * The bot of hello twice, of its animation and of its class, on one tape of events: at every 5 ms both show the same
+ * picture at the same place, the same way round.
+ */
+static void hello_trace_equal(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
+{
+    static const struct {
+        uint32_t ms;
+        int      event;
+    } tape[] = {
+        {200, HELLO_BOT_HOP},  {900, HELLO_BOT_WALK},  {1350, HELLO_BOT_HOP},  {1360, HELLO_BOT_STOP}, {2000, HELLO_BOT_WALK},
+        {2450, HELLO_BOT_STOP}, {2900, HELLO_BOT_TURN}, {3100, HELLO_BOT_WALK}, {3550, HELLO_BOT_TURN}, {3700, HELLO_BOT_STOP},
+        {4100, HELLO_BOT_HOP},  {4300, HELLO_BOT_HOP},  {4400, HELLO_BOT_TURN}, {4700, HELLO_BOT_WALK}, {4800, HELLO_BOT_HOP},
+    };
+    static dgx_tcl_proc_t methods[HELLO_BOT_SCRIPTS];
+    static dgx_ge_anim_t  anim, kind;
+    dgx_ge_actor_t        old, tcl_bot;
+    int                   differ = 0, frames = 0, flips = 0, last = -1;
+    size_t                next   = 0;
+
+    CHECK(dgx_ge_anim_open(&anim, hello_bot, sizeof hello_bot));
+    CHECK(anim.version == 13);
+    kind_of(&kind, tcl, unit, procs, "BOT", methods, (const char *const *)hello_bot_scripts, HELLO_BOT_SCRIPTS, anim.matrix, anim.rules,
+            anim.events);
+    kind.groups      = anim.groups;
+    kind.group_count = anim.group_count;
+    dgx_ge_actor_start(&old, &anim, 0, 160, 100, 0);
+    dgx_ge_actor_start(&tcl_bot, &kind, 0, 160, 100, 0);
+    for (uint32_t t = 0; t <= 5000; t += 5) {
+        for (; next < sizeof tape / sizeof tape[0] && tape[next].ms == t; next++) {
+            const bool a = dgx_ge_actor_event(&old, tape[next].event, t, NULL, NULL);
+            const bool b = dgx_ge_actor_event(&tcl_bot, tape[next].event, t, NULL, NULL);
+            CHECK(a == b);
+        }
+        dgx_ge_actor_advance(&old, t, NULL, NULL);
+        dgx_ge_actor_advance(&tcl_bot, t, NULL, NULL);
+        if (old.image != tcl_bot.image || dgx_ge_actor_x(&old) != dgx_ge_actor_x(&tcl_bot) || dgx_ge_actor_y(&old) != dgx_ge_actor_y(&tcl_bot) ||
+            old.flip != tcl_bot.flip || old.script != tcl_bot.script || old.due_ms != tcl_bot.due_ms || old.holding != tcl_bot.holding) {
+            if (differ++ < 5)
+                fprintf(stderr, "hello at %u: image %d %d, x %d %d, y %d %d, flip %d %d, script %d %d, due %u %u\n", t, old.image, tcl_bot.image,
+                        dgx_ge_actor_x(&old), dgx_ge_actor_x(&tcl_bot), dgx_ge_actor_y(&old), dgx_ge_actor_y(&tcl_bot), old.flip, tcl_bot.flip,
+                        old.script, tcl_bot.script, old.due_ms, tcl_bot.due_ms);
+        }
+        if ((int)old.due_ms != last) last = (int)old.due_ms, frames++;
+        if (old.flip) flips++;
+    }
+    CHECK(differ == 0);
+    /* the tape takes it through every script: hops, strides, turns */
+    CHECK(frames > 60);
+    CHECK(flips > 0);
+    CHECK(errors == 0);
+}
+
 /* the interpreter takes the three sets, loads the module and finds the class HOP */
 static void link_and_load(const char *path, const char *procs)
 {
@@ -205,6 +460,9 @@ static void link_and_load(const char *path, const char *procs)
     }
     CHECK(errors == 0);
     steps(&tcl, &unit, procs);
+    transitions(&tcl, &unit, procs);
+    clamps(&tcl, &unit, procs);
+    hello_trace_equal(&tcl, &unit, procs);
     dgx_tcl_deinit(&tcl);
     free(module);
 }

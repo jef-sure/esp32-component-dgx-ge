@@ -1,8 +1,8 @@
 /*
  * The commands in C of an actor of Tcl (src/tcl/dgx_ge_actor.tcmd, dgx_ge_music.tcmd, dgx_ge_timer.tcmd): the functions
  * dgx_tclc -H declares for them. The owner of each is the actor whose light context runs the method of its script
- * (dgx_ge_anim.c, tcl_steps). A frame and the moves between frames do what the steps of the code do; the other
- * commands do nothing yet and answer OK, a field reads 0 and a param is taken.
+ * (dgx_ge_anim.c, tcl_steps). A frame, the moves between frames, signals and sounds, and the transitions do what the
+ * steps of the code do; the other commands do nothing yet and answer OK, a field reads 0 and a param is taken.
  * Copyright (c) 2026 Anton Petrusevich
  *     Author: Anton Petrusevich
  */
@@ -12,6 +12,16 @@
 #include "dgx_ge_actor_tcl.h"
 #include "dgx_ge_music_cmds.h"
 #include "dgx_ge_timer_cmds.h"
+
+/*
+ * The method of the script the actor is in now run in place of the one that runs, from its start: the light context
+ * goes on in it, not entered again.
+ */
+static dgx_tcl_status_t into_script(dgx_tcl_call_t *call, dgx_ge_actor_t *a)
+{
+    a->entering = false;
+    return dgx_tcl_jump(call, a->anim->methods[a->script]);
+}
 
 dgx_tcl_number_t dgx_ge_tcl_field_get(void *owner, uint32_t field)
 {
@@ -31,7 +41,8 @@ dgx_tcl_status_t dgx_ge_tcl_param_set(void *owner, uint32_t param, int32_t value
 /*
  * A picture for so many ms, moved by -at {dx dy} from the actor (forward and down of its axes): the step ends, the
  * light context pauses and the machine adds the time. An event at once waiting is taken first, in turn: when it leads
- * into a new script, that script goes on from this moment instead, with no picture of this one.
+ * into a new script, that script goes on from this moment instead, with no picture of this one. The time is kept
+ * within 1..65535 ms and the picture within -1..32767, as those of the code are.
  */
 dgx_tcl_status_t dgx_ge_tcl_frame(dgx_tcl_call_t *call, int32_t img, int32_t ms, dgx_tcl_list_t at)
 {
@@ -42,12 +53,12 @@ dgx_tcl_status_t dgx_ge_tcl_frame(dgx_tcl_call_t *call, int32_t img, int32_t ms,
     if (n != 0 && n != 2) return dgx_tcl_errorf(call, "frame -at: {dx dy}, not %d words", (int)n);
     if (n == 2 && (dgx_tcl_list_int(call, at, 0, &dx) != DGX_TCL_OK || dgx_tcl_list_int(call, at, 1, &dy) != DGX_TCL_OK)) return DGX_TCL_ERROR;
     if (dx < -128 || dx > 127 || dy < -128 || dy > 127) return dgx_tcl_errorf(call, "frame -at: %d %d, not within -128..127", (int)dx, (int)dy);
-    if (dgx_ge_actor_tcl_take_now(a)) return dgx_tcl_light_pause(call, 0);
-    a->image    = (int16_t)img;
+    if (dgx_ge_actor_tcl_take_now(a)) return into_script(call, a);
+    a->image    = (int16_t)(img < -1 ? -1 : img > INT16_MAX ? INT16_MAX : img);
     a->image_dx = (int8_t)dx;
     a->image_dy = (int8_t)dy;
     a->framed   = true;
-    return dgx_tcl_light_pause(call, ms);
+    return dgx_tcl_light_pause(call, ms < 1 ? 1 : ms > 65535 ? 65535 : ms);
 }
 
 /* moved forward and down so many points, of its axes as it faces now; a path goes on from the new place */
@@ -58,14 +69,24 @@ static void move_by(dgx_ge_actor_t *a, int32_t dx, int32_t dy)
     a->path_x += dx, a->path_y += dy;
 }
 
+/* points of a move, as many as a step of the code moves by */
+static bool a_move(dgx_tcl_call_t *call, const char *name, int32_t n)
+{
+    if (n >= -128 && n <= 127) return true;
+    dgx_tcl_errorf(call, "%s: %d, not within -128..127", name, (int)n);
+    return false;
+}
+
 dgx_tcl_status_t dgx_ge_tcl_dx(dgx_tcl_call_t *call, int32_t n)
 {
+    if (!a_move(call, "dx", n)) return DGX_TCL_ERROR;
     move_by(call->owner, n * 256, 0);
     return DGX_TCL_OK;
 }
 
 dgx_tcl_status_t dgx_ge_tcl_dy(dgx_tcl_call_t *call, int32_t n)
 {
+    if (!a_move(call, "dy", n)) return DGX_TCL_ERROR;
     move_by(call->owner, 0, n * 256);
     return DGX_TCL_OK;
 }
@@ -125,16 +146,25 @@ dgx_tcl_status_t dgx_ge_tcl_shoot(dgx_tcl_call_t *call, int32_t p, int32_t k, fl
     return DGX_TCL_OK;
 }
 
+/*
+ * A signal or a sound told to the game at the moment of the step: an event at once that its answer sends to the actor
+ * leads into the new script from here, the rest of this method not run.
+ */
+static dgx_tcl_status_t say(dgx_tcl_call_t *call, const char *name, dgx_ge_anim_say_t what, int32_t n)
+{
+    dgx_ge_actor_t *a = call->owner;
+    if (n < 0 || n > 255) return dgx_tcl_errorf(call, "%s: %d, not within 0..255", name, (int)n);
+    return dgx_ge_actor_tcl_say(a, what, (uint8_t)n) ? into_script(call, a) : DGX_TCL_OK;
+}
+
 dgx_tcl_status_t dgx_ge_tcl_signal(dgx_tcl_call_t *call, int32_t n)
 {
-    (void)call;
-    return DGX_TCL_OK;
+    return say(call, "signal", DGX_GE_ANIM_SIGNAL, n);
 }
 
 dgx_tcl_status_t dgx_ge_tcl_sound(dgx_tcl_call_t *call, int32_t n)
 {
-    (void)call;
-    return DGX_TCL_OK;
+    return say(call, "sound", DGX_GE_ANIM_SOUND, n);
 }
 
 dgx_tcl_status_t dgx_ge_tcl_tint(dgx_tcl_call_t *call, int32_t layer, int32_t rgb, int32_t amount)
@@ -287,22 +317,43 @@ dgx_tcl_status_t dgx_ge_tcl_wander(dgx_tcl_call_t *call, float speed, float forc
     return DGX_TCL_OK;
 }
 
+/*
+ * The end of the script, as the end of its method is: a transition waiting is taken first. Else on in the target, from
+ * its start: a script (a method the class exports), whose row of the rules the actor is in from now, or a label (one it
+ * does not), in the same script.
+ */
 dgx_tcl_status_t dgx_ge_tcl_goto(dgx_tcl_call_t *call, dgx_tcl_proc_t target)
 {
-    (void)call;
-    return DGX_TCL_OK;
+    dgx_ge_actor_t      *a    = call->owner;
+    const dgx_ge_anim_t *kind = a->anim;
+
+    if (dgx_ge_actor_tcl_take_pending(a, true)) return into_script(call, a);
+    for (int i = 0; i < kind->scripts; ++i)
+        if (kind->methods[i].id == target.id) {
+            dgx_ge_actor_tcl_enter(a, i);
+            return into_script(call, a);
+        }
+    return dgx_tcl_jump(call, target);
 }
 
+/* a branch point: a transition waiting for one is taken here, the rest of the method not run */
 dgx_tcl_status_t dgx_ge_tcl_branch(dgx_tcl_call_t *call)
 {
-    (void)call;
-    return DGX_TCL_OK;
+    dgx_ge_actor_t *a = call->owner;
+    return dgx_ge_actor_tcl_take_pending(a, false) ? into_script(call, a) : DGX_TCL_OK;
 }
 
+/*
+ * The actor stays on its last frame until an event its rules name comes, whenever they say it is taken; a transition
+ * waiting, or an event at once waiting, is taken here first.
+ */
 dgx_tcl_status_t dgx_ge_tcl_hold(dgx_tcl_call_t *call)
 {
-    (void)call;
-    return DGX_TCL_OK;
+    dgx_ge_actor_t *a = call->owner;
+    if (dgx_ge_actor_tcl_hold(a)) return into_script(call, a);
+    a->holding = true;
+    a->framed  = true;
+    return dgx_tcl_light_pause(call, 0);
 }
 
 dgx_tcl_status_t dgx_ge_tcl_go(dgx_tcl_call_t *call, int32_t e)

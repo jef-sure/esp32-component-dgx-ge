@@ -460,12 +460,18 @@ $(BUILD)/dgx_ge_music_cmds.h $(BUILD)/dgx_ge_music_cmds.c &: $(ROOT)/src/tcl/dgx
 $(BUILD)/dgx_ge_timer_cmds.h $(BUILD)/dgx_ge_timer_cmds.c &: $(ROOT)/src/tcl/dgx_ge_timer.tcmd $(ROOT)/src/tcl/dgx_ge_actor.tcmd $(ROOT)/src/tcl/dgx_ge_music.tcmd $(TCLC)
 	$(TCLC) -H $< -c $(ROOT)/src/tcl/dgx_ge_actor.tcmd -c $(ROOT)/src/tcl/dgx_ge_music.tcmd -o $(BUILD)/dgx_ge_timer_cmds
 
-# a module of a script, compiled against the descriptions of the actor's commands, and the procedures it holds
-$(BUILD)/%.dgxt $(BUILD)/%.procs &: %.tcl $(TCMDS) $(TCLC) | $(BUILD)
-	$(TCLC) $(addprefix -c ,$(TCMDS)) -g -p $(BUILD)/$*.procs -o $(BUILD)/$*.dgxt $<
+# the module of the test's scripts, compiled against the descriptions of the actor's commands and the names of hello's
+# pictures, and the procedures it holds
+$(BUILD)/tcl_hop.dgxt $(BUILD)/tcl_hop.procs &: tcl_hop.tcl tcl_hello.tcl tcl_hello.tcmd $(TCMDS) $(TCLC) | $(BUILD)
+	$(TCLC) $(addprefix -c ,$(TCMDS)) -c tcl_hello.tcmd -g -p $(BUILD)/tcl_hop.procs -o $(BUILD)/tcl_hop.dgxt tcl_hop.tcl tcl_hello.tcl
 
-$(BUILD)/test_tcl_actor: test_tcl_actor.c $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(TCL_GEN) $(ROOT)/src/dgx_ge_actor_tcl.h $(HEADERS) | $(BUILD)
-	$(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) $(CFLAGS) test_tcl_actor.c $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c -lm -o $@
+# the bot of hello assembled from its animation, for the same bot of Tcl to step as it does
+$(BUILD)/hello/hello_bot.h: make_hello_bot.py $(ROOT)/examples/hello/game_data/BOT.anim $(ROOT)/tools/dgx_ge_anim.py | $(BUILD)
+	mkdir -p $(BUILD)/hello
+	$(PYTHON) -I make_hello_bot.py $(ROOT)/examples/hello/game_data/BOT.anim $@
+
+$(BUILD)/test_tcl_actor: test_tcl_actor.c $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(TCL_GEN) $(BUILD)/hello/hello_bot.h $(ROOT)/src/dgx_ge_actor_tcl.h $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) -I$(BUILD)/hello $(CFLAGS) test_tcl_actor.c $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c -lm -o $@
 
 run-test_tcl_actor: $(BUILD)/test_tcl_actor $(BUILD)/tcl_hop.dgxt $(BUILD)/tcl_hop.procs
 	./$(BUILD)/test_tcl_actor $(BUILD)/tcl_hop.dgxt $(BUILD)/tcl_hop.procs
