@@ -1,13 +1,15 @@
 /*
  * The commands in C of an actor of Tcl (src/tcl/dgx_ge_actor.tcmd, dgx_ge_music.tcmd, dgx_ge_timer.tcmd): the functions
- * dgx_tclc -H declares for them. The set is described and linked; the steps themselves come with the machine of the
- * actor, so each command here does nothing yet and answers OK, a field reads 0 and a param is taken.
+ * dgx_tclc -H declares for them. The owner of each is the actor whose light context runs the method of its script
+ * (dgx_ge_anim.c, tcl_steps). A frame and the moves between frames do what the steps of the code do; the other
+ * commands do nothing yet and answer OK, a field reads 0 and a param is taken.
  * Copyright (c) 2026 Anton Petrusevich
  *     Author: Anton Petrusevich
  */
 #if DGX_GE_TCL
 
 #include "dgx_ge_actor_cmds.h"
+#include "dgx_ge_actor_tcl.h"
 #include "dgx_ge_music_cmds.h"
 #include "dgx_ge_timer_cmds.h"
 
@@ -26,27 +28,52 @@ dgx_tcl_status_t dgx_ge_tcl_param_set(void *owner, uint32_t param, int32_t value
     return DGX_TCL_OK;
 }
 
+/*
+ * A picture for so many ms, moved by -at {dx dy} from the actor (forward and down of its axes): the step ends, the
+ * light context pauses and the machine adds the time. An event at once waiting is taken first, in turn: when it leads
+ * into a new script, that script goes on from this moment instead, with no picture of this one.
+ */
 dgx_tcl_status_t dgx_ge_tcl_frame(dgx_tcl_call_t *call, int32_t img, int32_t ms, dgx_tcl_list_t at)
 {
-    (void)call;
-    return DGX_TCL_OK;
+    dgx_ge_actor_t *a  = call->owner;
+    int32_t         dx = 0, dy = 0;
+    const size_t    n  = dgx_tcl_list_count(at);
+
+    if (n != 0 && n != 2) return dgx_tcl_errorf(call, "frame -at: {dx dy}, not %d words", (int)n);
+    if (n == 2 && (dgx_tcl_list_int(call, at, 0, &dx) != DGX_TCL_OK || dgx_tcl_list_int(call, at, 1, &dy) != DGX_TCL_OK)) return DGX_TCL_ERROR;
+    if (dx < -128 || dx > 127 || dy < -128 || dy > 127) return dgx_tcl_errorf(call, "frame -at: %d %d, not within -128..127", (int)dx, (int)dy);
+    if (dgx_ge_actor_tcl_take_now(a)) return dgx_tcl_light_pause(call, 0);
+    a->image    = (int16_t)img;
+    a->image_dx = (int8_t)dx;
+    a->image_dy = (int8_t)dy;
+    a->framed   = true;
+    return dgx_tcl_light_pause(call, ms);
+}
+
+/* moved forward and down so many points, of its axes as it faces now; a path goes on from the new place */
+static void move_by(dgx_ge_actor_t *a, int32_t dx, int32_t dy)
+{
+    dgx_ge_orient_apply(dgx_ge_actor_orient(a), &dx, &dy);
+    a->x += dx, a->y += dy;
+    a->path_x += dx, a->path_y += dy;
 }
 
 dgx_tcl_status_t dgx_ge_tcl_dx(dgx_tcl_call_t *call, int32_t n)
 {
-    (void)call;
+    move_by(call->owner, n * 256, 0);
     return DGX_TCL_OK;
 }
 
 dgx_tcl_status_t dgx_ge_tcl_dy(dgx_tcl_call_t *call, int32_t n)
 {
-    (void)call;
+    move_by(call->owner, 0, n * 256);
     return DGX_TCL_OK;
 }
 
 dgx_tcl_status_t dgx_ge_tcl_flip(dgx_tcl_call_t *call)
 {
-    (void)call;
+    dgx_ge_actor_t *a = call->owner;
+    a->flip           = !a->flip;
     return DGX_TCL_OK;
 }
 

@@ -8,6 +8,9 @@
 #include "dgx_ge_expr.h"
 #include "dgx_ge_mask.h"
 #include "dgx_ge_pockets.h"
+#if DGX_GE_TCL
+#include "dgx_ge_actor_tcl.h"
+#endif
 
 /*
  * The steps of the code, a byte and what follows it, numbers little-endian:
@@ -196,6 +199,12 @@ bool dgx_ge_anim_said_sound(const dgx_ge_sound_t *out, dgx_ge_anim_say_t what, u
 #define HEADER_BYTES 20u
 /* steps made without a frame before a script is taken for one that never shows one */
 #define MAX_STEPS_WITHOUT_FRAME 256
+#if DGX_GE_TCL
+/* the steps of Tcl a light context of an actor runs before a frame: past them it is taken for one that never shows one */
+#ifndef DGX_GE_TCL_STEPS
+#define DGX_GE_TCL_STEPS 4096
+#endif
+#endif
 
 static inline uint16_t u16_at(const uint8_t *p)
 {
@@ -420,7 +429,14 @@ static void enter(dgx_ge_actor_t *a, int script)
     a->entered_turn = a->turn;
     memcpy(a->entered_params, a->params, sizeof(a->params));
     a->script  = (uint8_t)script;
-    a->pc      = u16_at(a->anim->table + 2 * script);
+#if DGX_GE_TCL
+    if (a->anim->is_tcl) {
+        /* its method from the start, once its light context runs again: it may run now, at a frame */
+        a->framed   = false;
+        a->entering = true;
+    } else
+#endif
+        a->pc = u16_at(a->anim->table + 2 * script);
     a->pending = 0;
     a->holding = false;
     a->keep    = false; /* kept is a state: a pot lying is, its shards are not */
@@ -553,6 +569,13 @@ static bool wait_now(dgx_ge_actor_t *a, int event)
     a->now[n] = (uint16_t)(event + 1);
     return true;
 }
+
+#if DGX_GE_TCL
+bool dgx_ge_actor_tcl_take_now(dgx_ge_actor_t *a)
+{
+    return a->now[0] && take_now(a, false);
+}
+#endif
 
 /* A param given a value at the moment of the step, kept within 32 bits; the game is told when it has changed. */
 static void set_param(dgx_ge_actor_t *a, int i, int64_t v, dgx_ge_anim_say_fn say, void *ctx)
@@ -743,9 +766,57 @@ static bool in_its_step(const dgx_ge_actor_t *a)
     return false;
 }
 
+#if DGX_GE_TCL
+/*
+ * The steps of a kind of Tcl, made by the light context of the actor: a command frame pauses it for the time of its
+ * picture; the end of the method is the end of the script, where a transition waiting for the end is taken, or the
+ * script is entered again at the same moment. A method that ends with no frame since its script was entered would
+ * do so for ever: the actor holds, the log told once. An error of Tcl, or the steps running out, end the light
+ * context (the error function of the interpreter told): the actor holds as well.
+ */
+static bool tcl_steps(dgx_ge_actor_t *a)
+{
+    const dgx_ge_anim_t *anim = a->anim;
+    for (int n = 0; n < MAX_STEPS_WITHOUT_FRAME; ++n) {
+        if (a->entering) {
+            a->entering = false;
+            if (dgx_tcl_light_init(&a->steps.light, DGX_GE_ACTOR_CELLS) != DGX_TCL_OK ||
+                dgx_tcl_light_enter(anim->tcl, &a->steps.light, anim->cls, anim->methods[a->script]) != DGX_TCL_OK)
+                break;
+        }
+        int32_t ms = 0;
+        switch (dgx_tcl_light_resume(anim->tcl, &a->steps.light, a, DGX_GE_TCL_STEPS, &ms)) {
+        case DGX_TCL_LIGHT_PAUSED:
+            if (a->entering) continue; /* an event at once led into a new script at the frame: on from here */
+            a->due_ms += (uint32_t)(ms < 0 ? 0 : ms);
+            return true;
+        case DGX_TCL_LIGHT_ENDED:
+            if (take_pending(a, true)) continue;
+            if (!a->framed) {
+                static bool told;
+                if (!told) ESP_LOGE("dgx-ge", "script %d of kind %d ended with no frame: it holds", a->script, anim->id);
+                told = true;
+                goto hold;
+            }
+            enter(a, a->script);
+            continue;
+        default: goto hold;
+        }
+    }
+hold:
+    /* the events at once waiting are passed by, as for a script of code that shows no frame */
+    a->holding = true;
+    memset(a->now, 0, sizeof(a->now));
+    return false;
+}
+#endif
+
 static bool make_steps(dgx_ge_actor_t *a, dgx_ge_anim_say_fn say, void *ctx)
 {
     const dgx_ge_anim_t *anim = a->anim;
+#if DGX_GE_TCL
+    if (anim->is_tcl) return tcl_steps(a);
+#endif
     int                  waited = 0; /* the events at once that waited at the command before: more now, its say gave one */
     for (int n = 0; n < MAX_STEPS_WITHOUT_FRAME; ++n) {
         if (a->now[0] || waited) {

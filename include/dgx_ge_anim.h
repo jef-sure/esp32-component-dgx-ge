@@ -105,6 +105,13 @@ extern "C" {
 #define DGX_GE_ANIM_PARAMS 4
 #endif
 
+#if DGX_GE_TCL
+/* The cells of the light context of an actor of a kind of Tcl: the local variables its methods may have, 5 bytes each. */
+#ifndef DGX_GE_ACTOR_CELLS
+#define DGX_GE_ACTOR_CELLS 4
+#endif
+#endif
+
 /*
  * A whole number as a param keeps it: within its 32 bits, the nearest limit
  * beyond them (add, a hit's damage stop there instead of overflowing).
@@ -252,6 +259,16 @@ typedef struct dgx_ge_actor {
         uint8_t first;   /* begun with nothing within so many points: lost at once (at its first look with a terrain); 0 none */
     } contacts[DGX_GE_ANIM_CONTACTS];
     struct dgx_ge_pockets *pockets; /* what it has besides its hands (dgx_ge_pockets.h), NULL none; set by the game after the start */
+#if DGX_GE_TCL
+    /*
+     * Of a kind of Tcl: the light context that runs the method of its script, paused at a frame; whether that method
+     * has shown a frame since the script was entered; and a script entered whose method the light context is put at
+     * the start of before it runs again (a script is entered while its light context runs, at a frame, too).
+     */
+    DGX_TCL_LIGHT_OF(DGX_GE_ACTOR_CELLS) steps;
+    bool                 framed;
+    bool                 entering;
+#endif
 } dgx_ge_actor_t;
 
 /*

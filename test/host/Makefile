@@ -214,8 +214,12 @@ $(BUILD)/test_scene: test_scene.c $(ENGINE_SRCS) $(HEADERS) | $(BUILD)
 $(BUILD)/test_frame: test_frame.c $(ENGINE_SRCS) $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) test_frame.c $(ENGINE_SRCS) $(DGX_SRCS) $(DGX)/src/fonts/GLCD5x7.c -lm -o $@
 
-# the scripts: what draws from pockets and lays into the world goes with them
-ANIM_SRCS := $(ROOT)/src/dgx_ge_anim.c $(ROOT)/src/dgx_ge_mask.c $(ROOT)/src/dgx_ge_pockets.c $(ROOT)/src/dgx_ge_world.c $(ROOT)/src/dgx_ge_cells.c $(ROOT)/src/dgx_ge_links.c $(ROOT)/src/dgx_ge_graph.c $(ROOT)/src/dgx_ge_game.c $(ROOT)/src/dgx_ge_timers.c $(ROOT)/src/dgx_ge_save.c
+# DGX's Tcl, built once into a library (the Tcl part below): an actor of a kind of Tcl steps by its light context, so
+# each test of the actors links it
+TCL_OBJS  := $(patsubst $(DGX_ROOT)/src/tcl/%.c,$(BUILD)/dgx_tcl/%.o,$(DGX_HOST_SRCS_TCL))
+TCL_LIB   := $(BUILD)/libdgx_tcl.a
+# the scripts: what draws from pockets and lays into the world goes with them; the Tcl library for a kind of Tcl
+ANIM_SRCS := $(ROOT)/src/dgx_ge_anim.c $(ROOT)/src/dgx_ge_mask.c $(ROOT)/src/dgx_ge_pockets.c $(ROOT)/src/dgx_ge_world.c $(ROOT)/src/dgx_ge_cells.c $(ROOT)/src/dgx_ge_links.c $(ROOT)/src/dgx_ge_graph.c $(ROOT)/src/dgx_ge_game.c $(ROOT)/src/dgx_ge_timers.c $(ROOT)/src/dgx_ge_save.c $(TCL_LIB)
 
 $(BUILD)/test_tiles: test_tiles.c $(ENGINE_SRCS) $(ROOT)/src/dgx_ge_tiles.c $(ROOT)/src/dgx_ge_pack.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) test_tiles.c $(ENGINE_SRCS) $(ROOT)/src/dgx_ge_tiles.c $(ROOT)/src/dgx_ge_pack.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(DGX_SRCS) -lm -o $@
@@ -428,8 +432,6 @@ $(BUILD)/test_synth_default: test_synth_default.c $(ROOT)/include/dgx_ge_synth.h
 # --- Tcl of DGX: the interpreter, the compiler of scripts, the commands of an actor -----------------------------------
 # DGX's Tcl built here once into a library of the tests' flags, and its compiler dgx_tclc of the same sources
 TCL_CPPFLAGS := $(DGX_HOST_CPPFLAGS_TCL) -I$(ROOT)/src
-TCL_OBJS     := $(patsubst $(DGX_ROOT)/src/tcl/%.c,$(BUILD)/dgx_tcl/%.o,$(DGX_HOST_SRCS_TCL))
-TCL_LIB      := $(BUILD)/libdgx_tcl.a
 TCLC         := $(BUILD)/dgx_tclc
 # the descriptions of the commands, and the names the C of their functions has: dgx_tclc -H makes the headers and the
 # tables of them. The tables take the names dgx_ge_*_cmds, since dgx_ge_actor_tcl.h of src/ is the file the

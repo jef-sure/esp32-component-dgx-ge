@@ -9,3 +9,11 @@
 #include "dgx_ge_anim.h"
 
 typedef struct dgx_ge_actor dgx_ge_actor_t;
+
+#if DGX_GE_TCL
+/*
+ * For the commands of src/dgx_ge_tcl.c, at a frame: the next event at once waiting taken, in turn, where the script
+ * this one leads to ends the step; true when the actor is in a new script (whose method runs from its start).
+ */
+bool dgx_ge_actor_tcl_take_now(dgx_ge_actor_t *a);
+#endif
