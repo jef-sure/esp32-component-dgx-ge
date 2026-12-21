@@ -1,0 +1,12 @@
+# The music of a game, for any script: a music of the pack played (the one playing faded out first), stopped, its
+# level by design (a share of the player's volume), and the one playing now (-1 none).
+prefix dgx_ge_tcl_music_
+include dgx_ge_actor_tcl.h
+
+# the musics of the pack, which the packer gives in the module's CONSTANTS file
+enum music
+
+command music play {m music} {-fade int 0}
+command music stop {-fade int 0}
+command music volume {percent int} {-fade int 0}
+command music playing

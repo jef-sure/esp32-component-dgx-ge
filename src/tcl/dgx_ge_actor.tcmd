@@ -1,0 +1,113 @@
+# The commands in C of an actor of DGX-GE: the steps of its scripts, the questions they ask and the declarations the
+# packer reads. A kind is a class of owners: its scripts are exported methods, its labels unexported ones, its params
+# the variables of the class; the actor is the owner of the light context that runs them.
+prefix dgx_ge_tcl_
+include dgx_ge_actor_tcl.h
+
+# the params of an actor, written by dgx_ge_tcl_param_set (the game told of a change, a rehearsal tells nobody)
+owner dgx_ge_actor_t params 32 set
+
+# what the scripts read of the actor, read only: where it is (points of the scene), its velocity (points a second,
+# x forward), the moment of the step (seconds of the game's clock), the picture it shows (-1 none), how many it is (a
+# stack lying), its turn (degrees: 0, 90, 180, 270)
+field x y vx vy now image amount rotation
+
+# names of the pack, which the packer gives in the module's CONSTANTS file: pictures, masks, points of pictures,
+# kinds (animations of the pack), dialogs (the musics and the timers are in sets of their own)
+enum image
+enum mask
+enum point
+enum kind
+enum talk
+# the exits of the graph of scenes (dgx_ge_graph.h), for the rules of a map
+enum exit
+
+# names of each file: the events it answers or sends, and its questions to the game
+enum event file
+enum game file
+
+# --- steps -----------------------------------------------------------------------------------------------------------
+
+# a picture for so many ms, moved from the actor forward and down: the step ends, the light context pauses
+command frame {img image} {ms int} {-at list {}}
+command dx {n int}
+command dy {n int}
+command flip
+command rotate {degrees float} {-to}
+command velocity {x float} {y float}
+command accel {x float} {y float}
+# the place by a formula of t: two methods of t, each giving a number
+command path {x method} {y method}
+command masks {args}
+command carry {p point} {img image}
+command release {p point} {vx float 0} {vy float 0}
+command shoot {p point} {k kind} {vx float 0} {vy float 0}
+command signal {n int}
+command sound {n int}
+command tint {layer int} {rgb int} {amount int}
+
+command contact on {e event -1}
+command contact off
+command contact watch {m mask} {side enum inside below above left right beside front back any} {-within int 1} \
+    {-on event -1} {-off event -1} {-first int 0}
+command contact unwatch {m mask}
+
+# what a mask does when it meets these masks of another: hits of one step go together, and hold until the next hit of
+# a later step, masks or another script
+command hit {m mask} {-damage int 0} {-event event -1} {-recoil event -1} {on args}
+
+command pocket draw {p point} {k kind}
+command pocket stow {p point}
+command pocket count {k kind}
+command world keep
+
+command tell holder {e event}
+command cell tell {c int} {e event} {value int 0}
+command cell press {c int}
+command cell clear {c int}
+
+command appear {k kind} {e event} {x float} {y float} {-left} {-with list {}}
+command vanish
+
+# the nearest one of a kind (any, cell) within a radius: into is called with its distance (-1 none) and offset, where
+# (sense where) with each one looked at, its. its params
+command sense find {what any} {radius float} {into method} {-seen}
+command sense where {what any} {radius float} {cond method} {into method} {-seen}
+command its {name any}
+
+command steer seek {speed float} {force float} {dx float} {dy float}
+command steer flee {speed float} {force float} {dx float} {dy float}
+command steer arrive {speed float} {force float} {radius float} {dx float} {dy float}
+command steer pursue {speed float} {force float} {dx float} {dy float} {vx float} {vy float}
+command steer evade {speed float} {force float} {dx float} {dy float} {vx float} {vy float}
+command steer wander {speed float} {force float} {spread float} {angle float}
+
+# transitions: to a script or a label, where a transition waiting for the end is taken; a branch point; the last
+# picture held
+command goto {target method}
+command branch
+command hold
+# the rules of a map: out by an exit of the graph, which the game takes
+command go {e exit}
+
+# --- questions -------------------------------------------------------------------------------------------------------
+
+command game {q game}
+# the dice of the game: 0..n
+command rnd {n int}
+command key held {b enum left right up down a action b x y start select home lb rb lt rt l3 r3 tap fwd back}
+command key fresh {b enum left right up down a action b x y start select home lb rb lt rt l3 r3 tap fwd back}
+command key pressed {b enum left right up down a action b x y start select home lb rb lt rt l3 r3 tap fwd back}
+command key axis {a enum lx ly rx ry lt rt}
+# of the keys rules: buttons used by a move (arrows: the four), an event at once
+command key use {args}
+command send {e event}
+
+# --- declarations ----------------------------------------------------------------------------------------------------
+
+declare group {name new group} {args method}
+declare on {event event} {from method group} {to method} {when enum now branch end}
+declare keys {tick method} {args method group}
+declare take {event event} args
+declare pockets {n int}
+declare stack {n int}

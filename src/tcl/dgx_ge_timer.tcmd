@@ -1,0 +1,13 @@
+# The timers of a game (dgx_ge_timers.h): started by a script, its owner the one whose script it is, which gets its
+# event; stopped, held (its time stands), going on; the milliseconds from its start (-1 when it is not going).
+prefix dgx_ge_tcl_timer_
+include dgx_ge_actor_tcl.h
+
+# the timers of the pack, which the packer gives in the module's CONSTANTS file
+enum timer
+
+command timer start {t timer}
+command timer stop {t timer}
+command timer hold {t timer}
+command timer go {t timer}
+command timer ms {t timer}
