@@ -216,6 +216,29 @@ static inline uint32_t u32_at(const uint8_t *p)
     return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
 
+/*
+ * The rules of a machine: of 12 by script, then event; of 13 by event, then source (a script, then the groups); each
+ * once (looked for by halves), to a script there is, from a script or a group there is, to be taken at a moment there is
+ */
+static bool rules_ok(const uint8_t *matrix, uint32_t rules, unsigned version, uint32_t scripts, uint32_t events, uint32_t groups)
+{
+    if (!scripts || scripts > 255) return false;
+    for (uint32_t i = 0; i < rules; ++i) {
+        const uint8_t *r = matrix + 4 * i;
+        if (version >= 13) {
+            const bool     group  = r[3] & DGX_GE_ANIM_RULE_GROUP;
+            const unsigned key    = (unsigned)r[0] << 9 | (unsigned)(r[3] >> 7) << 8 | r[1], when = r[3] & (uint8_t)~DGX_GE_ANIM_RULE_GROUP;
+            const unsigned before = i ? (unsigned)r[-4] << 9 | (unsigned)(r[-1] >> 7) << 8 | r[-3] : 0;
+            if (r[0] >= events || (!group && r[1] >= scripts) || (group && r[1] >= groups) || r[2] == 0 || r[2] > scripts ||
+                when > DGX_GE_WHEN_END || (i && before >= key))
+                return false;
+        } else if (r[0] >= scripts || r[2] == 0 || r[2] > scripts || r[3] > DGX_GE_WHEN_END ||
+                   (i && (r[-4] > r[0] || (r[-4] == r[0] && r[-3] >= r[1]))))
+            return false;
+    }
+    return true;
+}
+
 bool dgx_ge_anim_open(dgx_ge_anim_t *anim, const void *data, size_t size)
 {
     memset(anim, 0, sizeof(*anim));
@@ -260,22 +283,7 @@ bool dgx_ge_anim_open(dgx_ge_anim_t *anim, const void *data, size_t size)
         anim->group_count = (uint16_t)groups;
         anim->group_bytes = (uint8_t)group_bytes;
     }
-    /*
-     * the rules: of 12 by script, then event; of 13 by event, then source (a script, then the groups); each once
-     * (looked for by halves), to a script there is, from a script or a group there is
-     */
-    for (uint32_t i = 0; i < rules; ++i) {
-        const uint8_t *r = anim->matrix + 4 * i;
-        if (version >= 13) {
-            const unsigned key = (unsigned)r[0] << 9 | (unsigned)(r[3] >> 7) << 8 | r[1], when = r[3] & (uint8_t)~DGX_GE_ANIM_RULE_GROUP;
-            const unsigned before = i ? (unsigned)r[-4] << 9 | (unsigned)(r[-1] >> 7) << 8 | r[-3] : 0;
-            if (r[0] >= events || (!(r[3] & DGX_GE_ANIM_RULE_GROUP) && r[1] >= scripts) || r[2] == 0 || r[2] > scripts ||
-                when > DGX_GE_WHEN_END || (i && before >= key))
-                return memset(anim, 0, sizeof(*anim)), false;
-        } else if (r[0] >= scripts || r[2] == 0 || r[2] > scripts || r[3] > DGX_GE_WHEN_END ||
-                   (i && (r[-4] > r[0] || (r[-4] == r[0] && r[-3] >= r[1]))))
-            return memset(anim, 0, sizeof(*anim)), false;
-    }
+    if (!rules_ok(anim->matrix, rules, version, scripts, events, groups)) return memset(anim, 0, sizeof(*anim)), false;
     if (size > need) anim->tables = anim->code + code_size, anim->tables_size = (uint32_t)(size - need);
     for (uint32_t i = 0; i < scripts; ++i)
         if (u16_at(anim->table + 2 * i) >= code_size) return memset(anim, 0, sizeof(*anim)), false;
@@ -502,7 +510,7 @@ bool dgx_ge_kind_tcl(dgx_ge_anim_t *kind, struct dgx_tcl_t *tcl, dgx_tcl_ooclass
                      const uint8_t *groups, uint16_t ngroups, uint16_t events)
 {
     memset(kind, 0, sizeof *kind);
-    if (params > DGX_GE_ANIM_PARAMS) return false;
+    if (params > DGX_GE_ANIM_PARAMS || !rules_ok(rules, nrules, 13, scripts, events, ngroups)) return false;
     kind->is_tcl      = true;
     kind->tcl         = tcl;
     kind->cls         = cls;

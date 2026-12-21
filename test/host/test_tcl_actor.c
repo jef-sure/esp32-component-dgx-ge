@@ -558,6 +558,35 @@ static void kind_too_wide(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char
     CHECK(!kind.is_tcl && kind.scripts == 0 && kind.params == 0);
 }
 
+/* rules a kind cannot hold are refused and the kind left empty: a target past the scripts, a group or an event there is not, rules out of order, no scripts */
+static void kind_bad_rules(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
+{
+    static const uint8_t ok[]       = {0, 0, 2, 0};                   /* event 0, script 0, to script 2, at once */
+    static const uint8_t to_past[]  = {0, 0, 3, 0};                   /* to script 3 of 2 */
+    static const uint8_t group_in[] = {0, 0, 2, DGX_GE_ANIM_RULE_GROUP}; /* group 0 */
+    static const uint8_t group_out[] = {0, 1, 2, DGX_GE_ANIM_RULE_GROUP}; /* group 1 of 1 */
+    static const uint8_t event_out[] = {1, 0, 2, 0};                  /* event 1 of 1 */
+    static const uint8_t unsorted[]  = {0, 1, 2, 0, 0, 0, 2, 0};
+    static const uint8_t bits[]      = {0x01, 0x00};                  /* the groups: group 0 holds script 0 */
+    dgx_tcl_proc_t       methods[2] = {dgx_tcl_proc_at(tcl, unit, (uint32_t)method_number(procs, "PARAM", "hurt")),
+                                       dgx_tcl_proc_at(tcl, unit, (uint32_t)method_number(procs, "PARAM", "hurt"))};
+    const dgx_tcl_ooclass_t cls = dgx_tcl_class_find(tcl, unit, "PARAM", 5);
+    dgx_ge_anim_t        kind;
+
+    CHECK(dgx_ge_kind_tcl(&kind, tcl, cls, methods, 2, NULL, 0, ok, 1, NULL, 0, 1));
+    CHECK(dgx_ge_kind_tcl(&kind, tcl, cls, methods, 2, NULL, 0, group_in, 1, bits, 1, 1));
+    CHECK(!dgx_ge_kind_tcl(&kind, tcl, cls, methods, 2, NULL, 0, to_past, 1, NULL, 0, 1));
+    CHECK(!kind.is_tcl && kind.scripts == 0 && kind.rules == 0);
+    CHECK(!dgx_ge_kind_tcl(&kind, tcl, cls, methods, 2, NULL, 0, group_out, 1, bits, 1, 1));
+    CHECK(!kind.is_tcl && kind.scripts == 0);
+    CHECK(!dgx_ge_kind_tcl(&kind, tcl, cls, methods, 2, NULL, 0, event_out, 1, NULL, 0, 1));
+    CHECK(!kind.is_tcl && kind.scripts == 0);
+    CHECK(!dgx_ge_kind_tcl(&kind, tcl, cls, methods, 2, NULL, 0, unsorted, 2, NULL, 0, 1));
+    CHECK(!kind.is_tcl && kind.scripts == 0);
+    CHECK(!dgx_ge_kind_tcl(&kind, tcl, cls, methods, 0, NULL, 0, NULL, 0, NULL, 0, 0));
+    CHECK(!kind.is_tcl && kind.scripts == 0);
+}
+
 /*
  * DRIFT of the code of DGAN, version 13: script 0 sets a velocity of 40 and shows frames 1 and 2 for 100 ms, script 1
  * a velocity of -20 and frame 9 for 1000 ms, each going round; event 0 leads from 0 to 1 at once.
@@ -780,6 +809,7 @@ static void link_and_load(const char *path, const char *procs, const char *big)
     fields_read(&tcl, &unit, procs);
     rotate_to(&tcl, &unit, procs);
     kind_too_wide(&tcl, &unit, procs);
+    kind_bad_rules(&tcl, &unit, procs);
     past_event(&tcl, &unit, procs);
     rehearse_silent(&tcl, &unit, procs);
     world_replay(&tcl, &unit, procs);

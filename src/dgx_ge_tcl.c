@@ -17,7 +17,8 @@
 /*
  * The method of the script the actor is in now run in place of the one that runs, from its start: the light context
  * goes on in it, not entered again. As DGX has it for any jump, one made inside a catch or a try, or in a body that a
- * command of C runs, takes effect only when that procedure ends.
+ * command of C runs, takes effect only when that procedure ends. A jump made in a procedure or a method that the script
+ * called replaces only that one, so the transitions belong in the method of the script itself.
  */
 static dgx_tcl_status_t into_script(dgx_tcl_call_t *call, dgx_ge_actor_t *a)
 {

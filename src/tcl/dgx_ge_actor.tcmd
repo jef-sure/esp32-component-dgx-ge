@@ -87,7 +87,8 @@ command steer wander {speed float} {force float} {spread float} {angle float}
 
 # transitions: to a script or a label, where a transition waiting for the end is taken; a branch point; the last
 # picture held. A jump made inside a catch or a try, or in a body that a command of C runs, takes effect only when that
-# procedure ends, as DGX has it for any jump
+# procedure ends, as DGX has it for any jump. A jump made in a procedure or a method that the script called replaces
+# only that one, so the transitions belong in the method of the script itself
 command goto {target method}
 command branch
 command hold
