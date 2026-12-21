@@ -784,6 +784,35 @@ bool dgx_ge_actor_tcl_hold(dgx_ge_actor_t *a)
     return take_pending(a, true) || (a->now[0] && take_now(a, true));
 }
 
+void dgx_ge_actor_tcl_param_set(dgx_ge_actor_t *a, int param, int32_t value)
+{
+    /* told to the game as a step of the code tells it, but not by a rehearsal (which has no one to hear) nor outside a step */
+    const bool heard = stepping && stepping->actor == a && !stepping->rehearsal;
+    set_param(a, param, value, heard ? stepping->say : NULL, heard ? stepping->ctx : NULL);
+}
+
+void dgx_ge_actor_tcl_rotate(dgx_ge_actor_t *a, float degrees, bool to)
+{
+    a->turn = (uint8_t)(((to ? 0u : a->turn) + quarters_of(degrees)) & 3u);
+}
+
+/* a speed in points as 1/256 of a point, not a number as none, and kept far enough from the limits for the sums of the moves */
+static int32_t fixed_of(float v)
+{
+    const float f = v * 256.0f;
+    return f != f ? 0 : f >= 1073741824.0f ? 1073741824 : f <= -1073741824.0f ? -1073741824 : (int32_t)lroundf(f);
+}
+
+void dgx_ge_actor_tcl_move_by(dgx_ge_actor_t *a, float x, float y, bool accel)
+{
+    int32_t fx = fixed_of(x), fy = fixed_of(y);
+    dgx_ge_orient_apply(dgx_ge_actor_orient(a), &fx, &fy);
+    if (a->path) a->ax = a->ay = 0; /* out of a path: on as it went */
+    a->path = 0;
+    if (accel) a->ax = fx, a->ay = fy;
+    else a->vx = fx, a->vy = fy;
+}
+
 bool dgx_ge_actor_tcl_say(dgx_ge_actor_t *a, dgx_ge_anim_say_t what, uint8_t value)
 {
     const int waited = now_waiting(a);
@@ -1279,7 +1308,13 @@ void dgx_ge_actor_start(dgx_ge_actor_t *actor, const dgx_ge_anim_t *anim, int sc
     actor->due_ms   = now_ms;
     actor->moved_ms  = now_ms;
     actor->looked_ms = now_ms;
-    for (int i = 0; i < anim->params; ++i) actor->params[i] = (int16_t)u16_at(anim->initial + 2 * i);
+#if DGX_GE_TCL
+    if (anim->is_tcl) {
+        /* a kind of Tcl keeps its starting values whole, and no more than the actor holds */
+        for (int i = 0; i < anim->params && i < DGX_GE_ANIM_PARAMS; ++i) actor->params[i] = anim->initial32 ? anim->initial32[i] : 0;
+    } else
+#endif
+        for (int i = 0; i < anim->params; ++i) actor->params[i] = (int16_t)u16_at(anim->initial + 2 * i);
     for (int i = 0; i < DGX_GE_ANIM_CARRIED; ++i) actor->carried[i] = -1;
     actor->amount         = 1;
     actor->released.image = -1;

@@ -22,7 +22,8 @@ DGX_FLAGS := $(DGX_HOST_CPPFLAGS) -Wno-format
 CPPFLAGS += -I$(ROOT)/include -I$(BUILD) $(DGX_FLAGS)
 # the params an actor keeps, as the test pack needs them (TEST_ANIM_PARAMS; its header stops a build of fewer), as a
 # game's build takes them from its pack (dgx_ge_params_of_pack)
-CPPFLAGS += -DDGX_GE_ANIM_PARAMS=8
+ANIM_PARAMS := 8
+CPPFLAGS += -DDGX_GE_ANIM_PARAMS=$(ANIM_PARAMS)
 # the events at once an actor's own say may give in one step, as a game's build says them (dgx_ge_now_events): the
 # engine's default said aloud; test_now_2 is built with 2
 CPPFLAGS += -DDGX_GE_ANIM_NOW_EVENTS=4
@@ -436,7 +437,11 @@ TCLC         := $(BUILD)/dgx_tclc
 # the descriptions of the commands, and the names the C of their functions has: dgx_tclc -H makes the headers and the
 # tables of them. The tables take the names dgx_ge_*_cmds, since dgx_ge_actor_tcl.h of src/ is the file the
 # descriptions name in their include line and the table of the actor's commands must not shadow it
-TCMDS        := $(addprefix $(ROOT)/src/tcl/, dgx_ge_actor.tcmd dgx_ge_music.tcmd dgx_ge_timer.tcmd)
+# the owner line of the actor's description holds as many variables as the actor has params (an interpreter reads them
+# straight from its array): the build gives it the count of the build, as a game's build gives its own
+ACTOR_TCMD   := $(BUILD)/dgx_ge_actor.tcmd
+BIG_TCMD     := $(BUILD)/dgx_ge_actor_big.tcmd
+TCMDS        := $(ACTOR_TCMD) $(addprefix $(ROOT)/src/tcl/, dgx_ge_music.tcmd dgx_ge_timer.tcmd)
 TCL_CMDS     := $(BUILD)/dgx_ge_actor_cmds $(BUILD)/dgx_ge_music_cmds $(BUILD)/dgx_ge_timer_cmds
 TCL_GEN      := $(addsuffix .h,$(TCL_CMDS)) $(addsuffix .c,$(TCL_CMDS))
 TCL_SRCS     := $(ROOT)/src/dgx_ge_tcl.c $(addsuffix .c,$(TCL_CMDS)) $(TCL_LIB)
@@ -451,19 +456,31 @@ $(TCL_LIB): $(TCL_OBJS)
 $(TCLC): $(DGX_ROOT)/tools/dgx_tclc.c $(TCL_LIB) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) $(CFLAGS) $< $(TCL_LIB) -lm -o $@
 
-$(BUILD)/dgx_ge_actor_cmds.h $(BUILD)/dgx_ge_actor_cmds.c &: $(ROOT)/src/tcl/dgx_ge_actor.tcmd $(ROOT)/src/tcl/dgx_ge_music.tcmd $(ROOT)/src/tcl/dgx_ge_timer.tcmd $(TCLC)
+$(ACTOR_TCMD): $(ROOT)/src/tcl/dgx_ge_actor.tcmd | $(BUILD)
+	sed 's/^\(owner .* params \)[0-9]* /\1$(ANIM_PARAMS) /' $< > $@
+	grep -q '^owner .* params $(ANIM_PARAMS) ' $@
+
+# the same with room for more variables than an actor holds: a module compiled against it is the one an interpreter
+# of the actor's own owner must refuse
+$(BIG_TCMD): $(ROOT)/src/tcl/dgx_ge_actor.tcmd | $(BUILD)
+	sed 's/^\(owner .* params \)[0-9]* /\1$(shell expr $(ANIM_PARAMS) + 8) /' $< > $@
+
+$(BUILD)/dgx_ge_actor_cmds.h $(BUILD)/dgx_ge_actor_cmds.c &: $(ACTOR_TCMD) $(ROOT)/src/tcl/dgx_ge_music.tcmd $(ROOT)/src/tcl/dgx_ge_timer.tcmd $(TCLC)
 	$(TCLC) -H $< -c $(ROOT)/src/tcl/dgx_ge_music.tcmd -c $(ROOT)/src/tcl/dgx_ge_timer.tcmd -o $(BUILD)/dgx_ge_actor_cmds
 
-$(BUILD)/dgx_ge_music_cmds.h $(BUILD)/dgx_ge_music_cmds.c &: $(ROOT)/src/tcl/dgx_ge_music.tcmd $(ROOT)/src/tcl/dgx_ge_actor.tcmd $(ROOT)/src/tcl/dgx_ge_timer.tcmd $(TCLC)
-	$(TCLC) -H $< -c $(ROOT)/src/tcl/dgx_ge_actor.tcmd -c $(ROOT)/src/tcl/dgx_ge_timer.tcmd -o $(BUILD)/dgx_ge_music_cmds
+$(BUILD)/dgx_ge_music_cmds.h $(BUILD)/dgx_ge_music_cmds.c &: $(ROOT)/src/tcl/dgx_ge_music.tcmd $(ACTOR_TCMD) $(ROOT)/src/tcl/dgx_ge_timer.tcmd $(TCLC)
+	$(TCLC) -H $< -c $(ACTOR_TCMD) -c $(ROOT)/src/tcl/dgx_ge_timer.tcmd -o $(BUILD)/dgx_ge_music_cmds
 
-$(BUILD)/dgx_ge_timer_cmds.h $(BUILD)/dgx_ge_timer_cmds.c &: $(ROOT)/src/tcl/dgx_ge_timer.tcmd $(ROOT)/src/tcl/dgx_ge_actor.tcmd $(ROOT)/src/tcl/dgx_ge_music.tcmd $(TCLC)
-	$(TCLC) -H $< -c $(ROOT)/src/tcl/dgx_ge_actor.tcmd -c $(ROOT)/src/tcl/dgx_ge_music.tcmd -o $(BUILD)/dgx_ge_timer_cmds
+$(BUILD)/dgx_ge_timer_cmds.h $(BUILD)/dgx_ge_timer_cmds.c &: $(ROOT)/src/tcl/dgx_ge_timer.tcmd $(ACTOR_TCMD) $(ROOT)/src/tcl/dgx_ge_music.tcmd $(TCLC)
+	$(TCLC) -H $< -c $(ACTOR_TCMD) -c $(ROOT)/src/tcl/dgx_ge_music.tcmd -o $(BUILD)/dgx_ge_timer_cmds
 
 # the module of the test's scripts, compiled against the descriptions of the actor's commands and the names of hello's
 # pictures, and the procedures it holds
 $(BUILD)/tcl_hop.dgxt $(BUILD)/tcl_hop.procs &: tcl_hop.tcl tcl_hello.tcl tcl_hello.tcmd $(TCMDS) $(TCLC) | $(BUILD)
 	$(TCLC) $(addprefix -c ,$(TCMDS)) -c tcl_hello.tcmd -g -p $(BUILD)/tcl_hop.procs -o $(BUILD)/tcl_hop.dgxt tcl_hop.tcl tcl_hello.tcl
+
+$(BUILD)/tcl_big.dgxt: tcl_big.tcl $(BIG_TCMD) $(ROOT)/src/tcl/dgx_ge_music.tcmd $(ROOT)/src/tcl/dgx_ge_timer.tcmd $(TCLC) | $(BUILD)
+	$(TCLC) -c $(BIG_TCMD) -c $(ROOT)/src/tcl/dgx_ge_music.tcmd -c $(ROOT)/src/tcl/dgx_ge_timer.tcmd -o $@ tcl_big.tcl
 
 # the bot of hello assembled from its animation, for the same bot of Tcl to step as it does
 $(BUILD)/hello/hello_bot.h: make_hello_bot.py $(ROOT)/examples/hello/game_data/BOT.anim $(ROOT)/tools/dgx_ge_anim.py | $(BUILD)
@@ -473,5 +490,5 @@ $(BUILD)/hello/hello_bot.h: make_hello_bot.py $(ROOT)/examples/hello/game_data/B
 $(BUILD)/test_tcl_actor: test_tcl_actor.c $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(TCL_GEN) $(BUILD)/hello/hello_bot.h $(ROOT)/src/dgx_ge_actor_tcl.h $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) -I$(BUILD)/hello $(CFLAGS) test_tcl_actor.c $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c -lm -o $@
 
-run-test_tcl_actor: $(BUILD)/test_tcl_actor $(BUILD)/tcl_hop.dgxt $(BUILD)/tcl_hop.procs
-	./$(BUILD)/test_tcl_actor $(BUILD)/tcl_hop.dgxt $(BUILD)/tcl_hop.procs
+run-test_tcl_actor: $(BUILD)/test_tcl_actor $(BUILD)/tcl_hop.dgxt $(BUILD)/tcl_hop.procs $(BUILD)/tcl_big.dgxt
+	./$(BUILD)/test_tcl_actor $(BUILD)/tcl_hop.dgxt $(BUILD)/tcl_hop.procs $(BUILD)/tcl_big.dgxt

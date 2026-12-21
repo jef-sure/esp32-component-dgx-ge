@@ -54,6 +54,17 @@ static int method_number(const char *procs, const char *cls, const char *name)
 }
 
 /* a kind of the class cls whose scripts are the methods names[0..n), by the numbers of the -p file */
+static void kind_with(dgx_ge_anim_t *kind, dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs, const char *cls,
+                      dgx_tcl_proc_t *methods, const char *const *names, int n, const int32_t *initial, uint16_t params)
+{
+    for (int i = 0; i < n; i++) {
+        const int number = method_number(procs, cls, names[i]);
+        CHECK(number >= 0);
+        methods[i] = dgx_tcl_proc_at(tcl, unit, (uint32_t)number);
+    }
+    dgx_ge_kind_tcl(kind, tcl, dgx_tcl_class_find(tcl, unit, cls, strlen(cls)), methods, (uint16_t)n, initial, params, NULL, 0, NULL, 0, 0);
+}
+
 static void kind_of(dgx_ge_anim_t *kind, dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs, const char *cls,
                     dgx_tcl_proc_t *methods, const char *const *names, int n, const uint8_t *rules, uint16_t nrules, uint16_t events)
 {
@@ -422,8 +433,134 @@ static void hello_trace_equal(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const 
     CHECK(errors == 0);
 }
 
+typedef struct {
+    int params[8], count;
+} heard_t;
+
+/* the params the game was told of */
+static void hear_param(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
+{
+    heard_t *h = ctx;
+    (void)actor, (void)at_ms;
+    if (what == DGX_GE_ANIM_PARAM && h->count < 8) h->params[h->count++] = value;
+}
+
+/* a param written by a script is told to the game with its number; a rehearsal writes it and tells nobody */
+static void param_said(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
+{
+    static const char *const names[] = {"hurt"};
+    static const int32_t     initial[] = {3};
+    dgx_tcl_proc_t           methods[1];
+    dgx_ge_anim_t            kind;
+    dgx_ge_actor_t           a;
+    heard_t                  h = {{0}, 0};
+
+    kind_with(&kind, tcl, unit, procs, "PARAM", methods, names, 1, initial, 1);
+    dgx_ge_actor_start(&a, &kind, 0, 0, 0, 0);
+    CHECK(a.params[0] == 3);
+    dgx_ge_actor_advance(&a, 0, hear_param, &h);
+    CHECK(a.params[0] == 2);
+    CHECK(h.count == 1 && h.params[0] == 0);
+    dgx_ge_actor_advance(&a, 100, hear_param, &h);
+    CHECK(a.params[0] == 1);
+    CHECK(h.count == 2);
+
+    h = (heard_t){{0}, 0};
+    dgx_ge_actor_start(&a, &kind, 0, 0, 0, 0);
+    dgx_ge_actor_rehearse(&a, 250);
+    CHECK(a.params[0] == 0);
+    CHECK(h.count == 0);
+}
+
+/* the fields a script reads: the place, the moment, the picture, the turn, the velocity along its own axes */
+static void fields_read(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
+{
+    static const char *const names[] = {"go", "probe", "look"};
+    dgx_tcl_proc_t           methods[3];
+    dgx_ge_anim_t            kind;
+    dgx_ge_actor_t           a;
+
+    kind_with(&kind, tcl, unit, procs, "FIELDS", methods, names, 3, NULL, 0);
+    errors = 0;
+    dgx_ge_actor_start(&a, &kind, 0, 50, 0, 0);
+    dgx_ge_actor_advance(&a, 0, NULL, NULL);
+    CHECK(a.vx == 40 * 256 && a.vy == 0);
+    dgx_ge_actor_start(&a, &kind, 0, 150, 0, 0);
+    dgx_ge_actor_advance(&a, 0, NULL, NULL);
+    CHECK(a.vx == 0);
+
+    /* params a..e: x, now in ms, image, rotation, amount (the fields of the moment the script reads them) */
+    kind.params = 5;
+    dgx_ge_actor_start(&a, &kind, 1, 7, 9, 1500);
+    a.image  = 4;
+    a.turn   = 3;
+    a.amount = 6;
+    dgx_ge_actor_advance(&a, 1500, NULL, NULL);
+    CHECK(a.params[0] == 7);
+    CHECK(a.params[1] == 1500);
+    CHECK(a.params[2] == 4); /* the picture before the frame of this script */
+    CHECK(a.params[3] == 270);
+    CHECK(a.params[4] == 6);
+
+    dgx_ge_actor_start(&a, &kind, 2, 0, 0, 0);
+    dgx_ge_actor_advance(&a, 0, NULL, NULL);
+    CHECK(a.turn == 1);
+    CHECK(a.vx == 0 && a.vy == 10 * 256);
+    dgx_ge_actor_advance(&a, 10, NULL, NULL);
+    CHECK(a.params[0] == 10 && a.params[1] == 0 && a.params[2] == 90);
+    CHECK(errors == 0);
+}
+
+/* rotate to a turn, by one, a quarter rounded half away from zero; accel and velocity along the facing */
+static void rotate_to(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
+{
+    static const char *const names[] = {"quarter", "back", "mix", "half", "push"};
+    dgx_tcl_proc_t           methods[5];
+    dgx_ge_anim_t            kind;
+    dgx_ge_actor_t           a;
+
+    kind_with(&kind, tcl, unit, procs, "TURN", methods, names, 5, NULL, 0);
+    errors = 0;
+    dgx_ge_actor_start(&a, &kind, 0, 0, 0, 0);
+    a.turn = 2;
+    dgx_ge_actor_advance(&a, 0, NULL, NULL);
+    CHECK(a.turn == 1 && dgx_ge_actor_rotation(&a) == 90);
+    dgx_ge_actor_start(&a, &kind, 1, 0, 0, 0);
+    dgx_ge_actor_advance(&a, 0, NULL, NULL);
+    CHECK(dgx_ge_actor_rotation(&a) == 270);
+    dgx_ge_actor_start(&a, &kind, 2, 0, 0, 0);
+    dgx_ge_actor_advance(&a, 0, NULL, NULL);
+    CHECK(dgx_ge_actor_rotation(&a) == 180); /* 90+90, then 44 adds nothing; to 180; 44 adds nothing */
+    dgx_ge_actor_start(&a, &kind, 3, 0, 0, 0);
+    dgx_ge_actor_advance(&a, 0, NULL, NULL);
+    CHECK(dgx_ge_actor_rotation(&a) == 90);
+    dgx_ge_actor_start(&a, &kind, 4, 0, 0, 0);
+    dgx_ge_actor_advance(&a, 0, NULL, NULL);
+    CHECK(a.turn == 2);
+    CHECK(a.ax == -5 * 256 && a.ay == 0);
+    CHECK(a.vx == -2 * 256 && a.vy == -3 * 256);
+    CHECK(errors == 0);
+}
+
+/* a class with more variables than an actor holds is refused when the module is loaded, so its code never runs */
+static void too_many_variables(dgx_tcl_t *tcl, const char *path)
+{
+    static dgx_tcl_unit_t unit;
+    size_t                size;
+    uint8_t              *module = read_file(path, &size);
+
+    CHECK(module != NULL);
+    if (!module) return;
+    errors = 0;
+    CHECK(dgx_tcl_load(tcl, module, size, &unit) != DGX_TCL_OK);
+    CHECK(errors >= 1);
+    CHECK(dgx_tcl_class_find(tcl, &unit, "BIG", 3).id == 0);
+    errors = 0;
+    free(module);
+}
+
 /* the interpreter takes the three sets, loads the module and finds the class HOP */
-static void link_and_load(const char *path, const char *procs)
+static void link_and_load(const char *path, const char *procs, const char *big)
 {
     static dgx_tcl_t        tcl;
     static dgx_tcl_unit_t   unit;
@@ -462,18 +599,22 @@ static void link_and_load(const char *path, const char *procs)
     steps(&tcl, &unit, procs);
     transitions(&tcl, &unit, procs);
     clamps(&tcl, &unit, procs);
+    param_said(&tcl, &unit, procs);
+    fields_read(&tcl, &unit, procs);
+    rotate_to(&tcl, &unit, procs);
     hello_trace_equal(&tcl, &unit, procs);
+    too_many_variables(&tcl, big);
     dgx_tcl_deinit(&tcl);
     free(module);
 }
 
 int main(int argc, char **argv)
 {
-    if (argc < 3) {
-        fprintf(stderr, "usage: %s tcl_hop.dgxt tcl_hop.procs\n", argv[0]);
+    if (argc < 4) {
+        fprintf(stderr, "usage: %s tcl_hop.dgxt tcl_hop.procs tcl_big.dgxt\n", argv[0]);
         return EXIT_FAILURE;
     }
-    link_and_load(argv[1], argv[2]);
+    link_and_load(argv[1], argv[2], argv[3]);
     CHECK_DONE();
     return 0;
 }

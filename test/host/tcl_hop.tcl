@@ -34,3 +34,28 @@ oo::class create CLAMP {
     method far {} {frame 1 100; dx 200}
     method deep {} {frame 1 100; dy -129}
 }
+
+# a kind with a param: written by a script, the game told of it
+oo::class create PARAM {
+    variable hp
+    constructor {} {set hp 3}
+    method hurt {} {incr hp -1; frame 1 100}
+}
+
+# a kind that reads its fields: x decides the velocity; probe puts what it reads into its params; look reads the
+# velocity back along its own axes after a turn
+oo::class create FIELDS {
+    variable a b c d e x vx vy now image rotation amount
+    method go {} {velocity [expr {$x < 100 ? 40 : 0}] 0; frame 1 100}
+    method probe {} {set a [expr {int($x)}]; set b [expr {int($now * 1000)}]; set c $image; set d $rotation; set e $amount; frame 3 100}
+    method look {} {rotate 90; velocity 10 0; frame 1 10; set a [expr {int($vx)}]; set b [expr {int($vy)}]; set c $rotation; frame 1 10}
+}
+
+# turns, as they are made: to, by, a quarter of a turn rounded half away from zero, accelerations along the axes
+oo::class create TURN {
+    method quarter {} {rotate 90 -to; frame 1 100}
+    method back {} {rotate -45; frame 1 100}
+    method mix {} {rotate 90; rotate 100; rotate 44; rotate 180 -to; rotate 44; frame 1 100}
+    method half {} {rotate 45; frame 1 100}
+    method push {} {rotate 180 -to; accel 5 0; velocity 2 3; frame 1 100}
+}

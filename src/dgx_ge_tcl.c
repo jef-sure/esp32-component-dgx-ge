@@ -2,7 +2,8 @@
  * The commands in C of an actor of Tcl (src/tcl/dgx_ge_actor.tcmd, dgx_ge_music.tcmd, dgx_ge_timer.tcmd): the functions
  * dgx_tclc -H declares for them. The owner of each is the actor whose light context runs the method of its script
  * (dgx_ge_anim.c, tcl_steps). A frame, the moves between frames, signals and sounds, and the transitions do what the
- * steps of the code do; the other commands do nothing yet and answer OK, a field reads 0 and a param is taken.
+ * steps of the code do, with the params, the fields, the turns and the velocities; the other commands do nothing yet
+ * and answer OK.
  * Copyright (c) 2026 Anton Petrusevich
  *     Author: Anton Petrusevich
  */
@@ -15,7 +16,8 @@
 
 /*
  * The method of the script the actor is in now run in place of the one that runs, from its start: the light context
- * goes on in it, not entered again.
+ * goes on in it, not entered again. As DGX has it for any jump, one made inside a catch or a try, or in a body that a
+ * command of C runs, takes effect only when that procedure ends.
  */
 static dgx_tcl_status_t into_script(dgx_tcl_call_t *call, dgx_ge_actor_t *a)
 {
@@ -23,18 +25,32 @@ static dgx_tcl_status_t into_script(dgx_tcl_call_t *call, dgx_ge_actor_t *a)
     return dgx_tcl_jump(call, a->anim->methods[a->script]);
 }
 
+/* what the scripts read of the actor: the place in points of the scene, the velocity along its own axes, the time of the step */
 dgx_tcl_number_t dgx_ge_tcl_field_get(void *owner, uint32_t field)
 {
-    (void)owner;
-    (void)field;
+    const dgx_ge_actor_t *a = owner;
+    float                 vx = (float)a->vx / 256.0f, vy = (float)a->vy / 256.0f;
+
+    switch ((dgx_ge_tcl_field_t)field) {
+    case DGX_GE_TCL_FIELD_X: return dgx_tcl_number_float((float)a->x / 256.0f);
+    case DGX_GE_TCL_FIELD_Y: return dgx_tcl_number_float((float)a->y / 256.0f);
+    case DGX_GE_TCL_FIELD_VX:
+    case DGX_GE_TCL_FIELD_VY:
+        dgx_ge_orient_apply_f(dgx_ge_orient_inverse(dgx_ge_actor_orient(a)), &vx, &vy);
+        return dgx_tcl_number_float(field == DGX_GE_TCL_FIELD_VX ? vx : vy);
+    case DGX_GE_TCL_FIELD_NOW: return dgx_tcl_number_float((float)((double)a->due_ms / 1000.0));
+    case DGX_GE_TCL_FIELD_IMAGE: return dgx_tcl_number_int(a->image);
+    case DGX_GE_TCL_FIELD_AMOUNT: return dgx_tcl_number_int(a->amount);
+    case DGX_GE_TCL_FIELD_ROTATION: return dgx_tcl_number_int(dgx_ge_actor_rotation(a));
+    }
     return dgx_tcl_number_int(0);
 }
 
+/* a param written by a script: the game is told of the change, a rehearsal tells nobody */
 dgx_tcl_status_t dgx_ge_tcl_param_set(void *owner, uint32_t param, int32_t value)
 {
-    (void)owner;
-    (void)param;
-    (void)value;
+    if (param >= DGX_GE_ANIM_PARAMS) return DGX_TCL_ERROR; /* never: a class with more variables than the actor holds is not loaded */
+    dgx_ge_actor_tcl_param_set(owner, (int)param, value);
     return DGX_TCL_OK;
 }
 
@@ -100,19 +116,19 @@ dgx_tcl_status_t dgx_ge_tcl_flip(dgx_tcl_call_t *call)
 
 dgx_tcl_status_t dgx_ge_tcl_rotate(dgx_tcl_call_t *call, float degrees, bool to)
 {
-    (void)call;
+    dgx_ge_actor_tcl_rotate(call->owner, degrees, to);
     return DGX_TCL_OK;
 }
 
 dgx_tcl_status_t dgx_ge_tcl_velocity(dgx_tcl_call_t *call, float x, float y)
 {
-    (void)call;
+    dgx_ge_actor_tcl_move_by(call->owner, x, y, false);
     return DGX_TCL_OK;
 }
 
 dgx_tcl_status_t dgx_ge_tcl_accel(dgx_tcl_call_t *call, float x, float y)
 {
-    (void)call;
+    dgx_ge_actor_tcl_move_by(call->owner, x, y, true);
     return DGX_TCL_OK;
 }
 
@@ -352,7 +368,6 @@ dgx_tcl_status_t dgx_ge_tcl_hold(dgx_tcl_call_t *call)
     dgx_ge_actor_t *a = call->owner;
     if (dgx_ge_actor_tcl_hold(a)) return into_script(call, a);
     a->holding = true;
-    a->framed  = true;
     return dgx_tcl_light_pause(call, 0);
 }
 

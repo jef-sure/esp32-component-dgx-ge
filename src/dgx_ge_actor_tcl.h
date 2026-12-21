@@ -34,4 +34,13 @@ bool dgx_ge_actor_tcl_hold(dgx_ge_actor_t *a);
  * event at once its answer gave leads into a new script, whose method runs from here instead of the rest of this one.
  */
 bool dgx_ge_actor_tcl_say(dgx_ge_actor_t *a, dgx_ge_anim_say_t what, uint8_t value);
+
+/* A param of the actor set at the moment of the step: the game told of a change, unless the step is a rehearsal. */
+void dgx_ge_actor_tcl_param_set(dgx_ge_actor_t *a, int param, int32_t value);
+
+/* Turned by so many degrees (to the nearest multiple of 90, a half away from zero), from where it faces, or with `to` from none. */
+void dgx_ge_actor_tcl_rotate(dgx_ge_actor_t *a, float degrees, bool to);
+
+/* Its velocity, or with `accel` its acceleration, set in points a second along its own axes (x forward); a path ends. */
+void dgx_ge_actor_tcl_move_by(dgx_ge_actor_t *a, float x, float y, bool accel);
 #endif

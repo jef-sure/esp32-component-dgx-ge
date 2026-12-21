@@ -4,8 +4,11 @@
 prefix dgx_ge_tcl_
 include dgx_ge_actor_tcl.h
 
-# the params of an actor, written by dgx_ge_tcl_param_set (the game told of a change, a rehearsal tells nobody)
-owner dgx_ge_actor_t params 32 set
+# the params of an actor, written by dgx_ge_tcl_param_set (the game told of a change, a rehearsal tells nobody). The
+# count is that of the actor's array, DGX_GE_ANIM_PARAMS (4 unless a build says another): a module whose class has more
+# variables is refused when it is loaded, and a build that sets another count writes it here (the host tests' Makefile
+# does), since the interpreter reads the variables straight from the array
+owner dgx_ge_actor_t params 4 set
 
 # what the scripts read of the actor, read only: where it is (points of the scene), its velocity (points a second,
 # x forward), the moment of the step (seconds of the game's clock), the picture it shows (-1 none), how many it is (a
@@ -83,7 +86,8 @@ command steer evade {speed float} {force float} {dx float} {dy float} {vx float}
 command steer wander {speed float} {force float} {spread float} {angle float}
 
 # transitions: to a script or a label, where a transition waiting for the end is taken; a branch point; the last
-# picture held
+# picture held. A jump made inside a catch or a try, or in a body that a command of C runs, takes effect only when that
+# procedure ends, as DGX has it for any jump
 command goto {target method}
 command branch
 command hold
