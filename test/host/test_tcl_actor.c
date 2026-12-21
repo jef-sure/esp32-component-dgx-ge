@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "dgx_ge_anim.h"
 #include "dgx_ge_actor_cmds.h"
 #include "dgx_ge_music_cmds.h"
 #include "dgx_ge_timer_cmds.h"
@@ -34,8 +35,35 @@ static void on_error(void *arg, const char *message, const char *file, int line,
     errors++;
 }
 
+/* the number the -p file (build/tcl_hop.procs) gives the method of a class, -1 when it has no such line */
+static int method_number(const char *procs, const char *cls, const char *name)
+{
+    char  line[256], c[64], m[64];
+    int   number, exported;
+    FILE *f = fopen(procs, "r");
+    int   found = -1;
+
+    if (!f) return -1;
+    while (fgets(line, sizeof line, f))
+        if (sscanf(line, "method %63s %63s %d %d", c, m, &number, &exported) == 4 && !strcmp(c, cls) && !strcmp(m, name)) found = number;
+    fclose(f);
+    return found;
+}
+
+/* a kind of the class cls whose scripts are the methods names[0..n), by the numbers of the -p file */
+static void kind_of(dgx_ge_anim_t *kind, dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs, const char *cls,
+                    dgx_tcl_proc_t *methods, const char *const *names, int n, const uint8_t *rules, uint16_t nrules, uint16_t events)
+{
+    for (int i = 0; i < n; i++) {
+        const int number = method_number(procs, cls, names[i]);
+        CHECK(number >= 0);
+        methods[i] = dgx_tcl_proc_at(tcl, unit, (uint32_t)number);
+    }
+    dgx_ge_kind_tcl(kind, tcl, dgx_tcl_class_find(tcl, unit, cls, strlen(cls)), methods, (uint16_t)n, NULL, 0, rules, nrules, NULL, 0, events);
+}
+
 /* the interpreter takes the three sets, loads the module and finds the class HOP */
-static void link_and_load(const char *path)
+static void link_and_load(const char *path, const char *procs)
 {
     static dgx_tcl_t        tcl;
     static dgx_tcl_unit_t   unit;
@@ -53,6 +81,23 @@ static void link_and_load(const char *path)
     CHECK(dgx_tcl_load(&tcl, module, size, &unit) == DGX_TCL_OK);
     CHECK(dgx_tcl_class_find(&tcl, &unit, "HOP", 3).id != 0);
     CHECK(dgx_tcl_class_find(&tcl, &unit, "NONE", 4).id == 0);
+    {
+        static const uint8_t        rules[] = {0, 0, 2, 0};
+        static const char *const    names[] = {"stand", "leap"};
+        dgx_tcl_proc_t              methods[2];
+        dgx_ge_anim_t               kind;
+
+        kind_of(&kind, &tcl, &unit, procs, "HOP", methods, names, 2, rules, 1, 1);
+        CHECK(kind.scripts == 2);
+        CHECK(kind.is_tcl);
+        CHECK(kind.version == 13 && kind.sparse && kind.code == NULL);
+        CHECK(kind.group_bytes == 1);
+        CHECK(kind.cls.id != 0);
+        CHECK(kind.methods[0].id != 0);
+        CHECK(kind.methods[1].id != 0);
+        CHECK(kind.methods[0].id != kind.methods[1].id);
+        CHECK(kind.rules == 1 && kind.matrix == rules);
+    }
     CHECK(errors == 0);
     dgx_tcl_deinit(&tcl);
     free(module);
@@ -60,11 +105,11 @@ static void link_and_load(const char *path)
 
 int main(int argc, char **argv)
 {
-    if (argc < 2) {
-        fprintf(stderr, "usage: %s tcl_hop.dgxt\n", argv[0]);
+    if (argc < 3) {
+        fprintf(stderr, "usage: %s tcl_hop.dgxt tcl_hop.procs\n", argv[0]);
         return EXIT_FAILURE;
     }
-    link_and_load(argv[1]);
+    link_and_load(argv[1], argv[2]);
     CHECK_DONE();
     return 0;
 }

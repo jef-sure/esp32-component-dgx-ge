@@ -10,6 +10,9 @@ extern "C" {
 #include "dgx_ge_input.h"
 #include "dgx_ge_sound.h"
 #include "dgx_ge_types.h"
+#if DGX_GE_TCL
+#include "dgx_tcl.h"
+#endif
 
 /*
  * Animation: scripts and the rules of passing from one to another.
@@ -135,7 +138,27 @@ typedef struct {
     const uint8_t *keys;        /* its keys rules by script (dgx_ge_actor_control), in the code: NULL none */
     const uint8_t *takes;       /* what is done with one of it taken (take on), in the code: NULL none */
     uint32_t       tables_size;
+#if DGX_GE_TCL
+    /* A kind of Tcl (dgx_ge_kind_tcl): a class of the interpreter whose methods are the scripts; code is NULL */
+    bool                     is_tcl;
+    struct dgx_tcl_t        *tcl;
+    dgx_tcl_ooclass_t        cls;
+    const dgx_tcl_proc_t    *methods; /* the method of each script, by its number */
+    const int32_t           *initial32; /* the values the params start with */
+#endif
 } dgx_ge_anim_t;
+
+#if DGX_GE_TCL
+/*
+ * Put together a kind of Tcl from its parts, in memory: the class and the methods of its scripts (scripts of them),
+ * the params' starting values, and the rules of passing between scripts as the blob of version 13 keeps them (4 bytes
+ * each, sorted by event; the groups they name, (scripts + 7) / 8 bytes each). Nothing is copied: the arrays stay as long
+ * as the kind is used.
+ */
+void dgx_ge_kind_tcl(dgx_ge_anim_t *kind, struct dgx_tcl_t *tcl, dgx_tcl_ooclass_t cls, const dgx_tcl_proc_t *methods,
+                     uint16_t scripts, const int32_t *initial, uint16_t params, const uint8_t *rules, uint16_t nrules,
+                     const uint8_t *groups, uint16_t ngroups, uint16_t events);
+#endif
 
 /* Take the blob of scripts that lies at data; false when it is not one. Its kind is not known (id 0xFFFF): dgx_ge_kind knows it. */
 bool dgx_ge_anim_open(dgx_ge_anim_t *anim, const void *data, size_t size);

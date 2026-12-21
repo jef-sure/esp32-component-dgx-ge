@@ -480,6 +480,32 @@ static cell_t cell_of(const dgx_ge_actor_t *a, int event)
     return cell[0] && cell[0] <= anim->scripts ? (cell_t){cell[0], cell[1]} : (cell_t){0, 0};
 }
 
+#if DGX_GE_TCL
+void dgx_ge_kind_tcl(dgx_ge_anim_t *kind, struct dgx_tcl_t *tcl, dgx_tcl_ooclass_t cls, const dgx_tcl_proc_t *methods,
+                     uint16_t scripts, const int32_t *initial, uint16_t params, const uint8_t *rules, uint16_t nrules,
+                     const uint8_t *groups, uint16_t ngroups, uint16_t events)
+{
+    memset(kind, 0, sizeof *kind);
+    kind->is_tcl      = true;
+    kind->tcl         = tcl;
+    kind->cls         = cls;
+    kind->methods     = methods;
+    kind->initial32   = initial;
+    kind->scripts     = scripts;
+    kind->params      = params;
+    kind->events      = events;
+    kind->matrix      = rules;
+    kind->rules       = nrules;
+    kind->sparse      = true;
+    kind->version     = 13;
+    kind->groups      = groups;
+    kind->group_count = ngroups;
+    kind->group_bytes = (uint8_t)((scripts + 7) / 8);
+    kind->id          = 0xFFFF;
+    kind->code        = NULL;
+}
+#endif
+
 /* How many events at once its own say gave wait in turn. */
 static int now_waiting(const dgx_ge_actor_t *a)
 {

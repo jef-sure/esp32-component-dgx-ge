@@ -462,8 +462,8 @@ $(BUILD)/dgx_ge_timer_cmds.h $(BUILD)/dgx_ge_timer_cmds.c &: $(ROOT)/src/tcl/dgx
 $(BUILD)/%.dgxt $(BUILD)/%.procs &: %.tcl $(TCMDS) $(TCLC) | $(BUILD)
 	$(TCLC) $(addprefix -c ,$(TCMDS)) -g -p $(BUILD)/$*.procs -o $(BUILD)/$*.dgxt $<
 
-$(BUILD)/test_tcl_actor: test_tcl_actor.c $(TCL_SRCS) $(TCL_GEN) $(ROOT)/src/dgx_ge_actor_tcl.h $(HEADERS) | $(BUILD)
-	$(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) $(CFLAGS) test_tcl_actor.c $(TCL_SRCS) -lm -o $@
+$(BUILD)/test_tcl_actor: test_tcl_actor.c $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(TCL_GEN) $(ROOT)/src/dgx_ge_actor_tcl.h $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) $(CFLAGS) test_tcl_actor.c $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c -lm -o $@
 
-run-test_tcl_actor: $(BUILD)/test_tcl_actor $(BUILD)/tcl_hop.dgxt
-	./$(BUILD)/test_tcl_actor $(BUILD)/tcl_hop.dgxt
+run-test_tcl_actor: $(BUILD)/test_tcl_actor $(BUILD)/tcl_hop.dgxt $(BUILD)/tcl_hop.procs
+	./$(BUILD)/test_tcl_actor $(BUILD)/tcl_hop.dgxt $(BUILD)/tcl_hop.procs
