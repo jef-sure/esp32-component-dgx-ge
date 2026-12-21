@@ -268,6 +268,11 @@ typedef struct dgx_ge_actor {
     DGX_TCL_LIGHT_OF(DGX_GE_ACTOR_CELLS) steps;
     bool                 framed;
     bool                 entering;
+    /*
+     * The params its script has changed that the game is still to be told of, a bit each: a write runs inside the
+     * interpreter, where the game may not step an actor of Tcl, so it is told at the next command of the step.
+     */
+    uint8_t              untold[(DGX_GE_ANIM_PARAMS + 7) / 8];
 #endif
 } dgx_ge_actor_t;
 

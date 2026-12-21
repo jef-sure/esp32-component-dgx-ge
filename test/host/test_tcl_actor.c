@@ -11,6 +11,8 @@
 
 #include "check.h"
 #include "dgx_ge_anim.h"
+#include "dgx_ge_save.h"
+#include "dgx_ge_world.h"
 #include "dgx_ge_actor_cmds.h"
 #include "dgx_ge_music_cmds.h"
 #include "dgx_ge_timer_cmds.h"
@@ -556,6 +558,167 @@ static void kind_too_wide(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char
     CHECK(!kind.is_tcl && kind.scripts == 0 && kind.params == 0);
 }
 
+/*
+ * DRIFT of the code of DGAN, version 13: script 0 sets a velocity of 40 and shows frames 1 and 2 for 100 ms, script 1
+ * a velocity of -20 and frame 9 for 1000 ms, each going round; event 0 leads from 0 to 1 at once.
+ */
+static const uint8_t drift_anim[] = {
+    'D', 'G', 'A', 'N', 13, 0, /* magic, version */
+    2, 0, 1, 0, 0, 0,          /* scripts, events, params */
+    31, 0, 1, 0, 0, 0, 0, 0,   /* the code's size, rules, pockets, stack, keys */
+    0, 0, 18, 0,               /* where the scripts start */
+    0, 0, 2, DGX_GE_WHEN_NOW,  /* event 0, script 0, to script 1 + 1, at once */
+    /* script 0: velocity 40 0, frame 1 100, frame 2 100, goto 0 */
+    7, 40, 0, 0, 0, 1, 1, 0, 100, 0, 1, 2, 0, 100, 0, 9, 0, 0,
+    /* script 1: velocity -20 0, frame 9 1000, goto 18 */
+    7, 0xEC, 0xFF, 0, 0, 1, 9, 0, 0xE8, 0x03, 9, 18, 0,
+};
+
+/* two actors the same to the eye: picture, place, velocity, script, the next step, a hold */
+static bool same_to_see(const dgx_ge_actor_t *a, const dgx_ge_actor_t *b)
+{
+    return a->image == b->image && a->x == b->x && a->y == b->y && a->vx == b->vx && a->vy == b->vy && a->script == b->script &&
+           a->due_ms == b->due_ms && a->holding == b->holding && a->flip == b->flip;
+}
+
+/*
+ * An event 50 ms older than the moment the actor has come to: the motion taken back to it, the new script from there,
+ * as an actor of DGAN on the same tape of events goes.
+ */
+static void past_event(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
+{
+    static const char *const    names[] = {"drift", "back"};
+    static const uint8_t        rules[] = {0, 0, 2, DGX_GE_WHEN_NOW};
+    dgx_tcl_proc_t              methods[2];
+    dgx_ge_anim_t               anim, kind;
+    dgx_ge_actor_t              old, a;
+    int                         differ = 0;
+
+    CHECK(dgx_ge_anim_open(&anim, drift_anim, sizeof drift_anim));
+    kind_of(&kind, tcl, unit, procs, "DRIFT", methods, names, 2, rules, 1, 1);
+    errors = 0;
+    dgx_ge_actor_start(&old, &anim, 0, 0, 0, 0);
+    dgx_ge_actor_start(&a, &kind, 0, 0, 0, 0);
+    advance_to(&old, 0, 350, 50, NULL, NULL);
+    advance_to(&a, 0, 350, 50, NULL, NULL);
+    CHECK(dgx_ge_actor_x(&a) == 14 && a.image == 2 && a.due_ms == 400);
+    CHECK(dgx_ge_actor_event(&old, 0, 300, NULL, NULL));
+    CHECK(dgx_ge_actor_event(&a, 0, 300, NULL, NULL));
+    CHECK(a.script == 1 && a.entered_ms == 300 && a.entered_x == 12 * 256);
+    CHECK(a.image == 9 && a.due_ms == 1300 && a.vx == -20 * 256);
+    CHECK(same_to_see(&old, &a));
+    for (uint32_t t = 350; t <= 3000; t += 50) {
+        dgx_ge_actor_advance(&old, t, NULL, NULL);
+        dgx_ge_actor_advance(&a, t, NULL, NULL);
+        if (!same_to_see(&old, &a) && differ++ < 5)
+            fprintf(stderr, "drift at %u: image %d %d, x %d %d, script %d %d\n", t, old.image, a.image, (int)old.x, (int)a.x, old.script, a.script);
+    }
+    CHECK(differ == 0);
+    CHECK(dgx_ge_actor_x(&a) == 12 - 54);
+    CHECK(errors == 0);
+}
+
+typedef struct {
+    const dgx_ge_actor_t *quiet; /* one rehearsed inside the say: nothing of it may be heard */
+    dgx_ge_actor_t       *rehearsed;
+    uint32_t              until;
+    int                   heard, heard_quiet;
+} listening_t;
+
+/* everything said counted; at the first, the other actor rehearsed up to until */
+static void listen(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
+{
+    listening_t *l = ctx;
+    (void)what, (void)value, (void)at_ms;
+    if (actor == l->quiet) l->heard_quiet++;
+    else l->heard++;
+    if (l->rehearsed) {
+        dgx_ge_actor_t *r = l->rehearsed;
+        l->rehearsed      = NULL;
+        dgx_ge_actor_rehearse(r, l->until);
+    }
+}
+
+/*
+ * A rehearsal tells the game nothing, even one made inside what another actor says, and comes to the params, the
+ * picture and the place the steps of the game come to.
+ */
+static void rehearse_silent(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
+{
+    static const char *const names[] = {"count"};
+    static const int32_t     initial[] = {0};
+    dgx_tcl_proc_t           methods[1];
+    dgx_ge_anim_t            kind;
+    dgx_ge_actor_t           played, quiet, other;
+    listening_t              l = {&quiet, NULL, 0, 0, 0};
+
+    kind_with(&kind, tcl, unit, procs, "TALLY", methods, names, 1, initial, 1);
+    errors = 0;
+    dgx_ge_actor_start(&played, &kind, 0, 0, 0, 0);
+    advance_to(&played, 0, 1000, 50, listen, &l);
+    CHECK(played.params[0] == 11);
+    CHECK(l.heard == 33 && l.heard_quiet == 0);
+
+    dgx_ge_actor_start(&quiet, &kind, 0, 0, 0, 0);
+    dgx_ge_actor_start(&other, &kind, 0, 0, 0, 0);
+    l = (listening_t){&quiet, &quiet, 1000, 0, 0};
+    dgx_ge_actor_advance(&other, 0, listen, &l);
+    CHECK(l.rehearsed == NULL && l.heard == 3);
+    CHECK(l.heard_quiet == 0);
+    CHECK(quiet.params[0] == played.params[0]);
+    CHECK(same_to_see(&quiet, &played));
+    CHECK(dgx_ge_actor_x(&quiet) == dgx_ge_actor_x(&played));
+    CHECK(other.params[0] == 1);
+    CHECK(errors == 0);
+}
+
+/*
+ * A thing of a kind of Tcl kept in the world: its record taken in the middle of a method, the actor made again of it
+ * (dgx_ge_object_actor) and of the same record saved and loaded, each comes to the state the one that went on comes to.
+ */
+static void world_replay(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
+{
+    static const char *const names[] = {"count"};
+    static const int32_t     initial[] = {0};
+    dgx_tcl_proc_t           methods[1];
+    dgx_ge_anim_t            kind;
+    dgx_ge_actor_t           went, again, loaded;
+    dgx_ge_object_t          record = {.scene = 3}, got;
+    static uint8_t           blob[4096];
+
+    kind_with(&kind, tcl, unit, procs, "TALLY", methods, names, 1, initial, 1);
+    errors = 0;
+    dgx_ge_actor_start(&went, &kind, 0, 20, 30, 0);
+    went.flip = true;
+    advance_to(&went, 0, 1250, 50, NULL, NULL);
+    dgx_ge_object_of(&record, &went);
+    CHECK(record.script == 0 && record.since_ms == 1200 && record.params[0] == 12 && record.flip);
+
+    dgx_ge_object_actor(&record, &kind, &again);
+    advance_to(&again, 1250, 2000, 50, NULL, NULL);
+
+    dgx_ge_world_t *w = dgx_ge_world_create(4), *w2 = dgx_ge_world_create(4);
+    CHECK(w && w2);
+    const int32_t handle = dgx_ge_world_add(w, &record);
+    dgx_ge_save_t s;
+    dgx_ge_save_begin(&s, blob, sizeof blob, 0, 1250);
+    dgx_ge_world_save(w, &s);
+    const size_t  bytes = dgx_ge_save_end(&s);
+    dgx_ge_load_t l;
+    CHECK(bytes > 0 && dgx_ge_load_open(&l, blob, bytes, 0, NULL) && dgx_ge_world_load(w2, &l, 0));
+    CHECK(dgx_ge_world_get(w2, handle, &got));
+    dgx_ge_object_actor(&got, &kind, &loaded);
+    advance_to(&loaded, 1250, 2000, 50, NULL, NULL);
+    dgx_ge_world_destroy(&w);
+    dgx_ge_world_destroy(&w2);
+
+    advance_to(&went, 1300, 2000, 50, NULL, NULL);
+    CHECK(went.params[0] == 21);
+    CHECK(same_to_see(&again, &went) && again.params[0] == went.params[0] && again.entered_ms == went.entered_ms);
+    CHECK(same_to_see(&loaded, &went) && loaded.params[0] == went.params[0] && loaded.entered_ms == went.entered_ms);
+    CHECK(errors == 0);
+}
+
 /* a class with more variables than an actor holds is refused when the module is loaded, so its code never runs */
 static void too_many_variables(dgx_tcl_t *tcl, const char *path)
 {
@@ -617,6 +780,9 @@ static void link_and_load(const char *path, const char *procs, const char *big)
     fields_read(&tcl, &unit, procs);
     rotate_to(&tcl, &unit, procs);
     kind_too_wide(&tcl, &unit, procs);
+    past_event(&tcl, &unit, procs);
+    rehearse_silent(&tcl, &unit, procs);
+    world_replay(&tcl, &unit, procs);
     hello_trace_equal(&tcl, &unit, procs);
     too_many_variables(&tcl, big);
     dgx_tcl_deinit(&tcl);

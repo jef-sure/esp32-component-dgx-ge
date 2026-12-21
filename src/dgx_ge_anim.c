@@ -573,9 +573,11 @@ static bool wait_now(dgx_ge_actor_t *a, int event)
 }
 
 #if DGX_GE_TCL
+static bool tell_params(dgx_ge_actor_t *a);
+
 bool dgx_ge_actor_tcl_take_now(dgx_ge_actor_t *a)
 {
-    return a->now[0] && take_now(a, false);
+    return tell_params(a) || (a->now[0] && take_now(a, false));
 }
 #endif
 
@@ -771,9 +773,26 @@ static bool in_its_step(const dgx_ge_actor_t *a)
 }
 
 #if DGX_GE_TCL
+/*
+ * The params the script has changed since the last command, told to the game now, in the order of their numbers (a
+ * param written twice in between, once). An event at once the answers give leads into its script from here, as one
+ * after a step of the code that set a param: true then, the command that tells them not made.
+ */
+static bool tell_params(dgx_ge_actor_t *a)
+{
+    const bool heard  = stepping && stepping->actor == a && !stepping->rehearsal && stepping->say;
+    const int  waited = now_waiting(a);
+    for (int i = 0; i < DGX_GE_ANIM_PARAMS; ++i) {
+        if (!(a->untold[i >> 3] >> (i & 7) & 1)) continue;
+        a->untold[i >> 3] &= (uint8_t)~(1u << (i & 7));
+        if (heard) stepping->say(a, DGX_GE_ANIM_PARAM, (uint8_t)i, a->due_ms, stepping->ctx);
+    }
+    return now_waiting(a) > waited && take_now(a, false);
+}
+
 bool dgx_ge_actor_tcl_take_pending(dgx_ge_actor_t *a, bool at_end)
 {
-    return take_pending(a, at_end);
+    return tell_params(a) || take_pending(a, at_end);
 }
 
 void dgx_ge_actor_tcl_enter(dgx_ge_actor_t *a, int script)
@@ -783,14 +802,20 @@ void dgx_ge_actor_tcl_enter(dgx_ge_actor_t *a, int script)
 
 bool dgx_ge_actor_tcl_hold(dgx_ge_actor_t *a)
 {
-    return take_pending(a, true) || (a->now[0] && take_now(a, true));
+    return tell_params(a) || take_pending(a, true) || (a->now[0] && take_now(a, true));
 }
 
 void dgx_ge_actor_tcl_param_set(dgx_ge_actor_t *a, int param, int32_t value)
 {
-    /* told to the game as a step of the code tells it, but not by a rehearsal (which has no one to hear) nor outside a step */
-    const bool heard = stepping && stepping->actor == a && !stepping->rehearsal;
-    set_param(a, param, value, heard ? stepping->say : NULL, heard ? stepping->ctx : NULL);
+    /*
+     * told to the game as a step of the code tells it, but not by a rehearsal (which has no one to hear) nor outside a
+     * step; and not from here, where the interpreter writes the variable: at the next command, or as the light context
+     * stops (tell_params)
+     */
+    const bool    heard = stepping && stepping->actor == a && !stepping->rehearsal && stepping->say;
+    const int32_t was   = a->params[param];
+    set_param(a, param, value, NULL, NULL);
+    if (heard && a->params[param] != was) a->untold[param >> 3] |= (uint8_t)(1u << (param & 7));
 }
 
 void dgx_ge_actor_tcl_rotate(dgx_ge_actor_t *a, float degrees, bool to)
@@ -817,6 +842,7 @@ void dgx_ge_actor_tcl_move_by(dgx_ge_actor_t *a, float x, float y, bool accel)
 
 bool dgx_ge_actor_tcl_say(dgx_ge_actor_t *a, dgx_ge_anim_say_t what, uint8_t value)
 {
+    if (tell_params(a)) return true;
     const int waited = now_waiting(a);
     if (stepping && stepping->actor == a && stepping->say) stepping->say(a, what, value, a->due_ms, stepping->ctx);
     return now_waiting(a) > waited && take_now(a, false);
@@ -830,6 +856,7 @@ bool dgx_ge_actor_tcl_say(dgx_ge_actor_t *a, dgx_ge_anim_say_t what, uint8_t val
  * context (the error function of the interpreter told): the actor holds as well. A command hold pauses it for good,
  * the actor at its hold. A command that leads into another script (goto, branch, an event at once) jumps to its method
  * inside the light context that runs; one that comes from outside, an event sent, enters the light context anew here.
+ * The params the method changed after its last command are told to the game as the light context stops.
  */
 static bool tcl_steps(dgx_ge_actor_t *a)
 {
@@ -841,14 +868,17 @@ static bool tcl_steps(dgx_ge_actor_t *a)
                 dgx_tcl_light_enter(anim->tcl, &a->steps.light, anim->cls, anim->methods[a->script]) != DGX_TCL_OK)
                 break;
         }
-        int32_t ms = 0;
-        switch (dgx_tcl_light_resume(anim->tcl, &a->steps.light, a, DGX_GE_TCL_STEPS, &ms)) {
+        int32_t                      ms   = 0;
+        const dgx_tcl_light_status_t done = dgx_tcl_light_resume(anim->tcl, &a->steps.light, a, DGX_GE_TCL_STEPS, &ms);
+        /* the params changed after the last command, told as it stops (a command that pauses it told those before) */
+        const bool led = tell_params(a);
+        switch (done) {
         case DGX_TCL_LIGHT_PAUSED:
             if (a->holding) return false; /* at its hold, until an event its rules name */
             a->due_ms += (uint32_t)(ms < 0 ? 0 : ms);
             return true;
         case DGX_TCL_LIGHT_ENDED:
-            if (take_pending(a, true)) continue;
+            if (led || take_pending(a, true)) continue;
             if (!a->framed) {
                 static bool told;
                 if (!told) ESP_LOGE("dgx-ge", "script %d of kind %d ended with no frame: it holds", a->script, anim->id);
@@ -857,7 +887,9 @@ static bool tcl_steps(dgx_ge_actor_t *a)
             }
             enter(a, a->script);
             continue;
-        default: goto hold;
+        default:
+            if (led) continue; /* an event at once the params told led on before the error */
+            goto hold;
         }
     }
 hold:

@@ -49,7 +49,11 @@ bool dgx_ge_actor_tcl_hold(dgx_ge_actor_t *a);
  */
 bool dgx_ge_actor_tcl_say(dgx_ge_actor_t *a, dgx_ge_anim_say_t what, uint8_t value);
 
-/* A param of the actor set at the moment of the step: the game told of a change, unless the step is a rehearsal. */
+/*
+ * A param of the actor set at the moment of the step: the game told of a change, unless the step is a rehearsal; told
+ * at the next command, or as the light context stops, since the write runs inside the interpreter, where the game may
+ * not step an actor of Tcl. Each of the functions above, and the say, tells those first.
+ */
 void dgx_ge_actor_tcl_param_set(dgx_ge_actor_t *a, int param, int32_t value);
 
 /* Turned by so many degrees (to the nearest multiple of 90, a half away from zero), from where it faces, or with `to` from none. */

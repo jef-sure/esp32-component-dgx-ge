@@ -59,3 +59,15 @@ oo::class create TURN {
     method half {} {rotate 45; frame 1 100}
     method push {} {rotate 180 -to; accel 5 0; velocity 2 3; frame 1 100}
 }
+
+# a kind that drifts: a velocity set as each script begins; an event takes it back the other way
+oo::class create DRIFT {
+    method drift {} {velocity 40 0; frame 1 100; frame 2 100}
+    method back {} {velocity -20 0; frame 9 1000}
+}
+
+# a kind that counts and speaks at every frame: a param, a signal, a sound, a velocity, a move
+oo::class create TALLY {
+    variable n
+    method count {} {incr n; signal 3; sound 1; velocity 10 0; frame [expr {$n % 4}] 100; dx 1}
+}
