@@ -685,6 +685,10 @@ compact, and changing it is easy.
   knows where one can stand and what one runs into.
 
 ```c
+static dgx_ge_tileset_t tiles;            /* it stays where it is as long as the grid is used */
+const uint8_t *blob = dgx_ge_pack_blob(&pack, MYGAME_BLOB_TILES, &n);
+dgx_ge_tileset_open(&tiles, &pack, blob, n);   /* false: no set of tiles, or no memory */
+
 dgx_ge_grid_t grid = {.tileset = &tiles, .maps = maps, .cells = cells, .cols = 20, .rows = 12,
                       .layer_of = {LAYER_BACK, LAYER_FRONT}, .edge = 3};
 dgx_ge_grid_add(&grid, scene);            /* the pieces of every cell go into the scene's set */
@@ -968,13 +972,21 @@ static float answer(int what, const dgx_ge_actor_t *who, void *ctx)
     return 0;
 }
 
-static void begin(void) /* once, before the first actor */
+static bool begin(void) /* once, before the first actor; false: no memory */
 {
+    bodies = dgx_ge_collisions_create(ACTORS, 8); /* so many bodies; where two overlap is told in squares of 8 points */
+    if (!bodies) return false;
     dgx_ge_expr_ask     = answer;
     dgx_ge_expr_ask_ctx = NULL; /* comes to answer as ctx */
     dgx_ge_dice         = &seed;
+    return true;
 }
 ```
+
+The rest is the game's own, made before the first actor: the pack opened (2.2), the
+kinds with their scripts ([workflow-en.md, 5](workflow-en.md#the-scripts)), the
+tiles opened and the grid with its cells (2.6). When `begin` answers `false`, the
+game does not go on.
 
 `what` is the number of the question, `<P>_<KIND>_GAME_<NAME>` in the header.
 Each kind numbers its own questions from 0, so look at the kind of the one who
@@ -1034,7 +1046,8 @@ The terrain is given to an actor after its start, `actor.terrain = &ground`.
 solid, which sides of this mask touch it. `.contact` is for a game that wants to
 answer a contact in C, a ball that bounces: it is called first, and if it has moved
 the actor, no event is sent. `sense` finds actors that are in the registry with
-their kinds known, that is, opened by `dgx_ge_kind`. The number of a cell found
+their kinds known, that is, opened by `dgx_ge_kind`; `play`, below, puts them
+there after each pass. The number of a cell found
 is `row * cols + col`; a game that numbers the cells of its map otherwise sets
 `found->cell`.
 
@@ -1078,7 +1091,10 @@ static void play(uint32_t now) /* a pass */
 The order matters. The numbers of `dgx_ge_anim_said()` and the params of `-with`
 are there only during this call, and only until another actor makes a step: read
 them before the event is sent. An actor that vanishes is still in the middle of
-its step when it says so, so its place is freed after the pass. A game with a
+its step when it says so, so its place is freed after the pass. The last number
+given to `dgx_ge_collisions_set_actor` is the side of the actor: all are of one
+side here, which is enough for `sense`; a game with blows gives the hero and the
+enemies different ones (2.8). A game with a
 crowd (`dgx_ge_crowd.h`) has all this done by it.
 
 #### Scripts in plain words
@@ -1142,6 +1158,20 @@ foreign TIP BODY      # a tip wounds
 foreign TIP BLADE     # a blade parries
 own STONE BODY        # your own stone can fall on your head
 ```
+
+The game makes the registry once and gives it the tables:
+
+```c
+dgx_ge_collisions_t *bodies = dgx_ge_collisions_create(ACTORS, 8);   /* NULL: no memory */
+dgx_ge_meets_t       meets;
+if (dgx_ge_pack_meets(&pack, &meets)) dgx_ge_collisions_meets(bodies, &meets);
+```
+
+The first number is how many bodies there may be; a body is known by its number,
+from 0 to one less. The second is the size of a square in points: an area of
+overlap is told in such squares, so a smaller number tells the place more finely.
+Without the tables bodies of one side never meet, and bodies of
+different sides meet by any masks.
 
 Collisions only report; they never move anyone.
 

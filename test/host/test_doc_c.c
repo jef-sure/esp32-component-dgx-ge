@@ -155,10 +155,8 @@ int main(int argc, char **argv)
     CHECK(dgx_ge_tileset_open(&tiles, &pack, blob, size));
     for (int i = FLOOR * COLS; i < ROWS * COLS; i++) cells[i] = 1;
     grid   = (dgx_ge_grid_t){.tileset = &tiles, .cells = cells, .cols = COLS, .rows = ROWS};
-    bodies = dgx_ge_collisions_create(ACTORS, 4);
-    CHECK(bodies != NULL);
 
-    begin();
+    CHECK(begin());
     question(&vars);
     appearing();
     touching();
