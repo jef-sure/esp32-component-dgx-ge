@@ -463,8 +463,8 @@ dgx_tcl_status_t dgx_ge_tcl_watch(dgx_tcl_call_t *call, int32_t m, dgx_ge_tcl_si
 
     if (!begins(call, name, &end)) return end;
     if (!within(call, "contact watch: mask", m, 0, 15) || !within(call, "contact watch: -within", reach, 0, 255) ||
-        (first != -1 && !within(call, "contact watch: -first", first, 1, 255)) || !named_event(call, name, on, &on_event) ||
-        !named_event(call, name, off, &off_event))
+        (first != -1 && !within(call, "contact watch: -first", first, 1, 255)) || !named_event(call, "contact watch: -on", on, &on_event) ||
+        !named_event(call, "contact watch: -off", off, &off_event))
         return DGX_TCL_ERROR;
     if (on_event < 0 && off_event < 0) return dgx_tcl_errorf(call, "%s: no event, neither -on nor -off", name);
     if (first != -1 && off_event < 0) return dgx_tcl_errorf(call, "%s: -first with no -off", name);

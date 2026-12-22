@@ -76,8 +76,8 @@
 # at the command that names it.
 #
 # Such a method, and the step of another actor that a signal has led on, run inside the step that is being made. The
-# interpreter allows so many levels of this (light_depth, 4 unless the program says another number), and refuses the
-# one past them, which is as an error in it.
+# interpreter allows so many levels of this, the script itself among them (light_depth, 4 unless the program says
+# another number), and refuses the one past them, which is as an error in it.
 #
 # Units. Places and distances are points of the scene, speeds points a second, turns degrees clockwise, times ms.
 # Forward is the way the actor faces, down is down its picture, and both turn with it (flip, rotate). int is a whole
@@ -151,18 +151,18 @@ command flip
 # nearest multiple of 90: 44 is 0, 45 is 90, -45 is -90.
 command rotate {degrees float} {-to}
 # The velocity, forward and down, in points a second, and the acceleration, in points a second each second. Each
-# stays, through frames and other scripts, until it is set again: velocity 0 0 and accel 0 0 stop the actor. Turning
-# the actor does not turn them. Each is kept within 4194304 either way.
+# stays, through frames and other scripts, until it is set again: velocity 0 0 and accel 0 0 stop the actor. A path
+# and a steer end an accel. Turning the actor does not turn them. Each is kept within 4194304 either way.
 command velocity {x float} {y float}
 command accel {x float} {y float}
 
 # The place by a formula. x and y are methods of one word, t, the seconds since the path began, a float: each gives
 # how many points forward and down of where it began the actor is, along the axes it had then. The engine calls them
-# whenever the actor is moved, until a velocity, an accel, a steer or another path, and the actor then goes on at the
-# speed it had; dx and dy move the whole path. The methods work out from t and the params alone: a question and a
-# field are errors in them too. A variable of the game can be read, but the place should not depend on it. An error in
-# one, or an answer that is no finite number, ends the path: the actor stays where it was, at rest, and its script
-# goes on.
+# whenever the actor is moved, until a velocity, an accel, a steer or another path. An event that a contact sends the
+# actor may end the path too. The actor then goes on at the speed it had; dx and dy move the whole path. The methods
+# work out from t and the params alone: a question and a field are errors in them too. A variable of the game can be
+# read, but the place should not depend on it. An error in one, or an answer that is no finite number, ends the path:
+# the actor stays where it was, at rest, and its script goes on.
 command path {x method} {y method}
 
 # The velocity steered, for actors that seek and flee. dx dy is the way to a place, forward and down, as sense gives
@@ -217,7 +217,8 @@ command carry {p point} {img image}
 command release {p point} {vx float 0} {vy float 0}
 # a shot of a kind fired from the point; an actor with pockets shoots one out of them, and nothing when they have none
 command shoot {p point} {k kind} {vx float 0} {vy float 0}
-# one of a kind taken out of the pockets and held at the point; nothing when something is held there or they have none
+# one of a kind taken out of the pockets and held at the point; nothing when a thing is held there, when no hand is
+# free, or when the pockets have none
 command pocket draw {p point} {k kind}
 # what is held at the point put into the pockets; it stays in the hand when it does not fit
 command pocket stow {p point}
@@ -256,11 +257,11 @@ command vanish
 
 # --- sensing -------------------------------------------------------------------------------------------------------
 
-# The nearest one looked for, within radius points (rounded, 0..65535): of a kind, of any, or a cell. With -seen only
-# one that can be seen within the radius: tiles may veil it. sense where takes only one for which the method cond
-# gives a number that is not 0, as expr {...} does; return true is none. Then the engine calls the method into, found
-# or not, with three whole numbers: how far it is, -1 with nobody, and the way to it, forward and down, 0 0 with
-# nobody.
+# The nearest one looked for, within radius points (rounded, and kept within 0..65535): of a kind, of any, or a cell.
+# With -seen only one that can be seen within the radius: tiles may veil it. sense where takes only one for which the
+# method cond gives a number that is not 0, as expr {...} does; return true is none. Then the engine calls the method
+# into, found or not, with three whole numbers: how far it is, -1 with nobody, and the way to it, forward and down, 0
+# 0 with nobody.
 #
 # cond takes no words. It asks, and reads the params and the fields. When it fails, nobody more is looked at, into is
 # not called, and sense is an error. into may write params and variables of the game besides, which is how the script
@@ -279,7 +280,7 @@ command its {name any}
 
 # a question to the game: a number, whole or not; 0 when the game answers none
 command game {q game}
-# the dice of the game: a whole number 0..n; with n below 0, 0
+# the dice of the game: a whole number 0..n, and never above 65535; with n below 0, 0
 command rnd {n int}
 # how many of a kind the pockets have; 0 with no pockets
 command pocket count {k kind}

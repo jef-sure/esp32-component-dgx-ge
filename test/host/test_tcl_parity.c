@@ -1058,7 +1058,7 @@ static void out_of_range(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char 
                                            "game:",   "game:",   "pocket count:", "pocket count:", "timer ms:", "timer ms:",
                                            "masks:",  "masks:",  "hit:",         "hit:",         "hit:",         "hit:",
                                            "hit:",    "hit: -event:", "hit: -recoil:", "hit:",   "contact on:",
-                                           "contact watch:", "contact watch:", "contact watch:", "contact watch:", "contact watch:", "contact watch:",
+                                           "contact watch:", "contact watch:", "contact watch:", "contact watch:", "contact watch: -on:", "contact watch: -off:",
                                            "contact watch:", "contact watch:", "contact watch:", "contact watch:", "contact unwatch:",
                                            "carry:", "carry:", "release:", "release:", "release:",
                                            "release:", "release:", "shoot:", "shoot:", "shoot:",
