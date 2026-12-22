@@ -74,12 +74,13 @@ oo::class create PARAM {
 }
 
 # a kind that reads its fields: x decides the velocity; probe puts what it reads into its params; look reads the
-# velocity back along its own axes after a turn
+# velocity back along its own axes after a turn; place puts where it is into them, and whether it is at a bound
 oo::class create FIELDS {
-    variable a b c d e x vx vy now image rotation amount
+    variable a b c d e x y vx vy now image rotation amount
     method go {} {velocity [expr {$x < 100 ? 40 : 0}] 0; frame 1 100}
-    method probe {} {set a [expr {int($x)}]; set b [expr {int($now * 1000)}]; set c $image; set d $rotation; set e $amount; frame 3 100}
+    method probe {} {set a $x; set b [expr {int($now * 1000)}]; set c $image; set d $rotation; set e $amount; frame 3 100}
     method look {} {rotate 90; velocity 10 0; frame 1 10; set a [expr {int($vx)}]; set b [expr {int($vy)}]; set c $rotation; frame 1 10}
+    method place {} {set a $x; set b $y; set c [expr {$x <= -3}]; set d [expr {$y / 2}]; frame 1 100}
 }
 
 # turns, as they are made: to, by, a quarter of a turn rounded half away from zero, accelerations along the axes
@@ -329,6 +330,23 @@ oo::class create SENSES {
     method first {} {expr {[its hp] / ([its hp] - 5)}}
 }
 
+# a kind that tries every number as a button, and tells by a signal which the commands take: held from 0, fresh from 50,
+# pressed from 100, use from 150
+oo::class create BUTTONS {
+    method asks {} {
+        for {set b -2} {$b < 40} {incr b} {
+            if {![catch {key held $b}]} {signal $b}
+            if {![catch {key fresh $b}]} {signal [expr {50 + $b}]}
+            if {![catch {key pressed $b}]} {signal [expr {100 + $b}]}
+        }
+        frame 1 100
+        hold
+    }
+    method keys_asks {} {
+        for {set b -2} {$b < 40} {incr b} {if {![catch {key use $b}]} {signal [expr {150 + $b}]}}
+    }
+}
+
 # a kind with rules of keys, one method for each tick the test plays: waits is led by poke to steps, whose first step makes
 # many of the things a step may, and by hit to turned; the rules look, send and use, some do what they may not
 oo::class create KEYS {
@@ -392,6 +410,7 @@ oo::class create KEYS {
     method keys_none {} {send -1}
     method keys_taps {} {key use a tap}
     method keys_past {} {key use a 33}
+    method keys_between {} {key use a 17}
     method keys_below {} {key use -1}
     method keys_empty {} {key use}
     method keys_far {} {signal 256}

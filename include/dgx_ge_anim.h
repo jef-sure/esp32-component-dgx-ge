@@ -673,7 +673,9 @@ bool dgx_ge_take_rule(const dgx_ge_anim_t *kind, int event, dgx_ge_take_t *take)
  * use and signal are the event, the use and the signal, return the stop. It reads the params and the fields and asks the
  * questions; a step, a param or a variable of the game written is an error. An error ends the rules of this tick, told by
  * the error function of the interpreter: the actor and its script go on, what was done before it stays, and the answer is the same:
- * true when an event sent before the error was taken. A rehearsal (dgx_ge_actor_rehearse) looks at no rules of keys.
+ * true when an event sent before the error was taken. The steps of Tcl they make in a tick are DGX_GE_TCL_CALL_STEPS at
+ * most, those of the methods they call among them, 1024 unless a build says another: past them they end as by an error. The
+ * steps of the script an event leads to are not of these. A rehearsal (dgx_ge_actor_rehearse) looks at no rules of keys.
  */
 bool dgx_ge_actor_control(dgx_ge_actor_t *actor, dgx_ge_input_t *input, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx);
 

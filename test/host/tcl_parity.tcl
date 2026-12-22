@@ -493,6 +493,14 @@ oo::class create PARITY {
     method turns {} {flip; incr hurts; frame TURN 35; goto ready}
     method ducks {} {frame FALLEN 30; hold}
     method paces {} {frame WALK_1 30; dx 2; frame WALK_2 30; dx 2; branch}
+    method crosses {} {
+        velocity -333 -207
+        while 1 {
+            set steps $x
+            set hurts $y
+            if {$x <= -3} {signal 6; frame WALK_2 15} else {frame WALK_1 15}
+        }
+    }
 
     # the rules of the buttons, each of the script it is named by; what most of them begin with is a method of its own
     method alive {} {expr {$hurts <= 8}}
@@ -619,6 +627,9 @@ oo::class create WRONG {
     method fresh_arrows {} {key fresh arrows; frame STAND 100}
     method pressed_arrows {} {key pressed arrows; frame STAND 100}
     method held_past {} {key held 64; frame STAND 100}
+    method held_between {} {key held 17; frame STAND 100}
+    method fresh_between {} {key fresh 28; frame STAND 100}
+    method pressed_between {} {key pressed 20; frame STAND 100}
     method held_below {} {key held -1; frame STAND 100}
     method game_past {} {game 256; frame STAND 100}
     method game_below {} {game -1; frame STAND 100}

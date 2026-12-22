@@ -614,6 +614,20 @@ script paces
     branch
     goto paces
 
+# past a bound left of zero and above it, mostly between two points: where it is as its params have it, the way it goes by it
+script crosses
+    velocity -333 -207
+label on
+    set steps x
+    set hurts y
+    goto past if x <= -3
+    frame WALK_1 15ms
+    goto on
+label past
+    signal 6
+    frame WALK_2 15ms
+    goto on
+
 group up: stand, walk, turned, tints, tells, cells, appears, gifts, kept, timers, musics, leaves, dice, edges, asks, keys, waits, bag, hands, draws, shoots, hurries, arms, scores, strikes, rests, paths, steers, senses
 
 on stop: walk -> stand branch

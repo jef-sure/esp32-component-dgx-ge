@@ -144,10 +144,11 @@ static bool a_kind(dgx_tcl_call_t *call, const char *name, int32_t k)
 }
 
 /*
- * What the scripts read of the actor: the place in points of the scene, the velocity along its own axes, the time of the
- * step, in the rules of keys that of the tick. The interpreter takes no refusal here, so in the formula of a path a field
- * is no number, any arithmetic with which is an error of Tcl, and one that is read ends the path even when the script
- * catches that error or does not use it.
+ * What the scripts read of the actor: the place in whole points of the scene, as x and y of the code are (between two,
+ * the one to the left, the one above), the velocity along its own axes, the time of the step, in the rules of keys that
+ * of the tick. The interpreter takes no refusal here, so in the formula of a path a field is no number, any arithmetic
+ * with which is an error of Tcl, and one that is read ends the path even when the script catches that error or does not
+ * use it.
  */
 dgx_tcl_number_t dgx_ge_tcl_field_get(void *owner, uint32_t field)
 {
@@ -159,8 +160,8 @@ dgx_tcl_number_t dgx_ge_tcl_field_get(void *owner, uint32_t field)
         return dgx_tcl_number_float(NAN);
     }
     switch ((dgx_ge_tcl_field_t)field) {
-    case DGX_GE_TCL_FIELD_X: return dgx_tcl_number_float((float)a->x / 256.0f);
-    case DGX_GE_TCL_FIELD_Y: return dgx_tcl_number_float((float)a->y / 256.0f);
+    case DGX_GE_TCL_FIELD_X: return dgx_tcl_number_int(dgx_ge_actor_x(a));
+    case DGX_GE_TCL_FIELD_Y: return dgx_tcl_number_int(dgx_ge_actor_y(a));
     case DGX_GE_TCL_FIELD_VX:
     case DGX_GE_TCL_FIELD_VY:
         dgx_ge_orient_apply_f(dgx_ge_orient_inverse(dgx_ge_actor_orient(a)), &vx, &vy);
@@ -728,10 +729,21 @@ dgx_tcl_status_t dgx_ge_tcl_rnd(dgx_tcl_call_t *call, int32_t n)
     return dgx_tcl_return_int(call, dgx_ge_expr_rnd(n));
 }
 
+/*
+ * A number the scripts call a button by, last the greatest the command takes: those past the buttons of a pad and before
+ * the pointer are none.
+ */
+static bool a_button(dgx_tcl_call_t *call, const char *name, int32_t b, int32_t last)
+{
+    if ((b >= 0 && b <= DGX_GE_TCL_BUTTON_R3) || (b >= DGX_GE_TCL_BUTTON_TAP && b <= last)) return true;
+    dgx_tcl_errorf(call, "%s: %d, no button", name, (int)b);
+    return false;
+}
+
 /* a button read one of the ways KEY_*: one of a pad, the pointer, or an arrow by the way it faces; the four arrows (32) are no one button */
 static dgx_tcl_status_t key(dgx_tcl_call_t *call, const char *name, int32_t b, unsigned how)
 {
-    if (!may_ask(call, name) || !within(call, name, b, 0, 31)) return DGX_TCL_ERROR;
+    if (!may_ask(call, name) || !a_button(call, name, b, DGX_GE_TCL_BUTTON_BACK)) return DGX_TCL_ERROR;
     if ((b == KEY_FWD || b == KEY_BACK) && !of_actor(call, name)) return DGX_TCL_ERROR;
     return dgx_tcl_return_bool(call, dgx_ge_expr_key((unsigned)b | how << 5, call->owner) != 0);
 }
@@ -770,7 +782,7 @@ dgx_tcl_status_t dgx_ge_tcl_use(dgx_tcl_call_t *call, dgx_tcl_ints_t keys)
     for (uint32_t i = 0; i < keys.count; ++i) {
         const int32_t b = keys.items[i];
         if (b == DGX_GE_TCL_BUTTON_TAP) return dgx_tcl_errorf(call, "key use: %d, the pointer: no button", (int)b);
-        if (!within(call, "key use", b, 0, DGX_GE_TCL_BUTTON_ARROWS)) return DGX_TCL_ERROR;
+        if (!a_button(call, "key use", b, DGX_GE_TCL_BUTTON_ARROWS)) return DGX_TCL_ERROR;
         bits |= b == DGX_GE_TCL_BUTTON_ARROWS ? DGX_GE_KEY_LEFT | DGX_GE_KEY_RIGHT | DGX_GE_KEY_UP | DGX_GE_KEY_DOWN : 1u << b;
     }
     dgx_ge_actor_tcl_use(call->owner, bits);

@@ -1038,6 +1038,7 @@ static void out_of_range(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char 
                                         "with_word",  "exit_past",   "timer_past",  "timer_below", "music_past", "play_fade",
                                         "stop_fade",  "level_past",  "level_below", "level_fade",
                                         "held_arrows", "fresh_arrows", "pressed_arrows", "held_past", "held_below",
+                                        "held_between", "fresh_between", "pressed_between",
                                         "game_past",  "game_below",  "count_past",  "count_below", "ms_past",    "ms_below",
                                         "masks_past", "masks_below", "hit_mask",    "hit_nothing", "hit_other",  "hit_damage",
                                         "hit_heals",  "hit_event",   "hit_recoil",  "hit_fifth",   "contact_past",
@@ -1053,6 +1054,7 @@ static void out_of_range(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char 
                                            "appear -with:", "go:", "timer start:", "timer go:",  "music play:",  "music play:",
                                            "music stop:", "music volume:", "music volume:", "music volume:",
                                            "key held:", "key fresh:", "key pressed:", "key held:", "key held:",
+                                           "key held:", "key fresh:", "key pressed:",
                                            "game:",   "game:",   "pocket count:", "pocket count:", "timer ms:", "timer ms:",
                                            "masks:",  "masks:",  "hit:",         "hit:",         "hit:",         "hit:",
                                            "hit:",    "hit:",    "hit:",         "hit:",         "contact on:",
@@ -1374,6 +1376,10 @@ int main(int argc, char **argv)
     /* rounds of turns and speeds; a stop at the end of one; a fall from the middle of another */
     SAME_ON("turned", 3000, {1000, PARITY_EV_STOP}, {1600, PARITY_EV_HIT}, {2500, PARITY_EV_GO});
     SAME_ON("turned", 1000, {105, PARITY_EV_HIT});
+
+    /* a place between two points, on both sides of zero */
+    SAME_ON("crosses", 1000);
+    CHECK(changes[0] > 60 && ended_x < -150 && ended_y < -80);
 
     /* what the scripts say, over some rounds of each; then with the game answering it */
     SAME_ON("tints", 500, {330, PARITY_EV_HIT});

@@ -57,7 +57,7 @@ import sys
 KEYS_WORDS = ("event", "use", "signal", "stop", "include")
 STATEMENTS = ("keys", "script", "label", "on", "group", "event", "param", "define", "table", "game", "pockets", "stack",
               "take")
-FIELDS = {"x": "float", "y": "float", "vx": "float", "vy": "float", "now": "float", "image": "int", "amount": "int",
+FIELDS = {"x": "int", "y": "int", "vx": "float", "vy": "float", "now": "float", "image": "int", "amount": "int",
           "rotation": "int"}
 FUNCS = {"min": 2, "max": 2, "abs": 1, "sin": 1, "cos": 1, "sqrt": 1, "exp": 1, "rnd": 1, "smoothstep": 1,
          "xor": 2, "bits": 1, "bit": 1, "field": 3}

@@ -10,9 +10,10 @@ include dgx_ge_actor_tcl.h
 # does), since the interpreter reads the variables straight from the array
 owner dgx_ge_actor_t params 4 set
 
-# what the scripts read of the actor, read only, but not in the formula of a path: where it is (points of the scene), its
-# velocity (points a second, x forward), the moment of the step (seconds of the game's clock; in the rules of keys that of
-# the tick), the picture it shows (-1 none), how many it is (a stack lying), its turn (degrees: 0, 90, 180, 270)
+# what the scripts read of the actor, read only, but not in the formula of a path: where it is (whole points of the
+# scene; between two, the one to the left and the one above), its velocity (points a second, x forward), the moment of the
+# step (seconds of the game's clock; in the rules of keys that of the tick), the picture it shows (-1 none), how many it is
+# (a stack lying), its turn (degrees: 0, 90, 180, 270)
 field x y vx vy now image amount rotation
 
 # names of the pack, which the packer gives in the module's CONSTANTS file: pictures, masks, points of pictures,
@@ -44,7 +45,8 @@ enum button {left 0} {right 1} {up 2} {down 3} {action 4} {a 4} {start 5} {selec
 # A method the engine calls for its answer (the formulas of a path, those of sense and of the rules of keys) is no script:
 # a step in it is an error, but for what the rules of keys do (send, key use, signal). Such a method is exported, as one
 # whose name begins with a small letter is, and runs to its end in one go; it takes one level of the interpreter's
-# light_depth, beside those of the steps it is called inside.
+# light_depth, beside those of the steps it is called inside. After DGX_GE_TCL_CALL_STEPS steps of Tcl, 1024 unless a
+# build says another, it ends as by an error.
 
 # a picture for so many ms, moved from the actor forward and down: the step ends, the light context pauses. A series of
 # pictures, which lie one after another in the pack, is one number too: its first | (how many << 16); -n: which of it,
@@ -56,14 +58,15 @@ command flip
 command rotate {degrees float} {-to}
 command velocity {x float} {y float}
 command accel {x float} {y float}
-# the place by a formula of t: two methods of t, the seconds from now as a float, each giving a number of points, forward
-# and down along the axes the actor has now, from where it is now. They are called as often as it is moved, until a
-# velocity, an accel, a steer or another path. They only work out: params are read as they are then; a step, a question
-# (game, rnd, key, timer, music, pocket count, its), a param or a variable of the game written is an error of Tcl. A field
-# read (x y vx vy now image amount rotation) is no number, and ends the path even when that error is caught; a variable
-# of the game read is not refused, though the place should not depend on it. A formula with an error, or with no finite
-# number, ends the path: the actor stays where it was, its velocity 0, and its script goes on. When the levels of
-# light_depth are used up the interpreter refuses the call, and the path ends too, though its formula is right
+# the place by a formula of t: two methods of t, the seconds from now as a float, each giving a number of points,
+# forward and down along the axes the actor has now, from where it is now. They are called as often as it is moved,
+# until a velocity, an accel, a steer or another path. They only work out: params are read as they are then; a step, a
+# question (game, rnd, key, timer, music, pocket count, its), a param or a variable of the game written is an error of
+# Tcl. A field read (x y vx vy now image amount rotation) is no number, and ends the path even when that error is
+# caught; a variable of the game read is not refused, though the place should not depend on it. A formula with an
+# error, one that runs past DGX_GE_TCL_CALL_STEPS steps, or one with no finite number ends the path: the actor stays
+# where it was, its velocity 0, and its script goes on. When the levels of light_depth are used up the interpreter
+# refuses the call, and the path ends too, though its formula is right
 command path {x method} {y method}
 command masks {list args mask}
 # what is held at a point: the picture it is shown by from now (-1 none; of a series its first); let go, and a shot of a
@@ -109,8 +112,9 @@ command vanish
 # gives a number that is not 0. Then into is called, whether one was found or not, with three whole numbers: how far it is,
 # -1 nobody, and the offset to it, forward and down, 0 0 with nobody. Both are methods of the class, exported.
 # cond has no parameters. It only works out: it reads the params and the fields and asks (its, game, rnd, key, ...); a
-# step, a param or a variable of the game written is an error of Tcl. When it fails, or gives no finite number, no other
-# is looked at, into is not called, and sense ends with an error.
+# step, a param or a variable of the game written is an error of Tcl. When it fails (past DGX_GE_TCL_CALL_STEPS steps
+# too, as into does), or gives no finite number, no other is looked at, into is not called, and sense ends with an
+# error.
 # into may write params and variables of the game, told to the game before the next step; a step in it is an error. When it
 # fails, what it has written stays, and sense ends with an error.
 # Both take a level of light_depth beside that of the script. When the levels are used up the interpreter refuses the call,
@@ -160,7 +164,8 @@ command key axis {a enum lx ly rx ry lt rt}
 # then; their steps take a level of light_depth more. signal in the rules is told at the moment of the tick too, and an
 # event the game answers it with is taken at once. The rules read the params and the fields, ask (key, game, rnd, timer ms,
 # ...) and call other methods by my; any other step, a param or a variable of the game written is an error, which ends the
-# rules of this tick, not the script; what they have sent stays sent. return: no more of them; what they answer is nothing
+# rules of this tick, not the script; what they have sent stays sent. So do too many steps
+# of Tcl in one tick (keys, below). return: no more of them; what they answer is nothing
 command key use {keys args button}
 command send {e event}
 
@@ -168,6 +173,8 @@ command send {e event}
 
 declare group {name new group} {args method}
 declare on {event event} {from method group} {to method} {when enum now branch end}
+# the method of the rules of keys of these scripts, run once a tick. It ends as by an error after DGX_GE_TCL_CALL_STEPS
+# steps of Tcl, those of the methods it calls among them: 1024, unless a build says another
 declare keys {tick method} {args method group}
 declare take {event event} args
 declare pockets {n int}
