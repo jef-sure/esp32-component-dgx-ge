@@ -51,6 +51,48 @@ static int numbers_of(dgx_ge_anim_say_t what)
     }
 }
 
+/* a blob of DGAN whose one script says an appear of these numbers, dgx_ge_anim_said 0 to 3, and holds */
+#define APPEAR_BYTES 40
+static void appear_blob(uint8_t blob[APPEAR_BYTES], float x, float y, uint16_t kind, uint8_t left)
+{
+    static const uint8_t empty[APPEAR_BYTES] = {
+        'D', 'G', 'A', 'N', 13, 0,  /* magic, version */
+        1, 0, 0, 0, 0, 0,           /* scripts, events, params */
+        18, 0, 0, 0, 0, 0, 0, 0,    /* the code's size, rules, pockets, stack, keys */
+        0, 0,                       /* where the script starts */
+        37, 0, 0, 0, 0,             /* appear: kind, event, left */
+        5, 1, 0, 0, 0, 0,           /* x, an expression of one number */
+        5, 1, 0, 0, 0, 0,           /* y */
+        12,                         /* hold */
+    };
+    memcpy(blob, empty, sizeof empty);
+    blob[23] = (uint8_t)kind;
+    blob[24] = (uint8_t)(kind >> 8);
+    blob[26] = left;
+    memcpy(blob + 29, &x, sizeof x);
+    memcpy(blob + 35, &y, sizeof y);
+}
+
+/*
+ * The numbers of a message (dgx_ge_anim_said) stay after it, one array for every actor of either machine: a command
+ * that said its message and forgot to set them would show those the other machine has just left. So numbers no script
+ * says are left there, by an actor of DGAN that says an appear of them to nobody.
+ */
+static void spoil_numbers(void)
+{
+    static uint8_t       blob[APPEAR_BYTES];
+    static dgx_ge_anim_t kind;
+    dgx_ge_actor_t       a;
+
+    if (!kind.base) {
+        appear_blob(blob, -30001, -30002, 65533, 0xA5);
+        CHECK(dgx_ge_anim_open(&kind, blob, sizeof blob));
+    }
+    dgx_ge_actor_start(&a, &kind, 0, 0, 0, 0);
+    dgx_ge_actor_advance(&a, 0, NULL, NULL);
+}
+
+/* a message written into the log, with the numbers it has; none of them left for the next one, of either machine */
 static void write_down(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
 {
     log_t *log = ctx;
@@ -60,6 +102,7 @@ static void write_down(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t va
     message_t *m = &log->messages[log->count++];
     *m           = (message_t){.what = what, .value = value, .at_ms = at_ms};
     for (int i = 0; i < numbers_of(what); i++) m->said[i] = dgx_ge_anim_said(i);
+    spoil_numbers();
 }
 
 static int message_order(const void *x, const void *y)
@@ -154,6 +197,7 @@ static void same(const char *script, const step_t *tape, int n, uint32_t until_m
     CHECK(first >= 0);
     if (first < 0) return;
     errors = heard.count = heard_tcl.count = 0;
+    spoil_numbers();
     dgx_ge_actor_start(&a, &code, first, 160, 100, 0);
     dgx_ge_actor_start(&b, &tcl_kind, first, 160, 100, 0);
     for (uint32_t t = 0; t <= until_ms; t += EVERY_MS) {
@@ -212,6 +256,32 @@ static void logs_compared(void)
     CHECK(logs_differ(&log, &signals_turned) == 4);
     const log_t shorter = LOG(PARAM(0, 0), PARAM(1, 0), SIGNAL(4, 0), PARAM(0, 100), SIGNAL(4, 100));
     CHECK(logs_differ(&log, &shorter) == 5 && logs_differ(&shorter, &log) == 5);
+}
+
+/* a message said without setting its numbers is told from the same one with them, by each of them; one that has none is not */
+static void stale_numbers(void)
+{
+    static log_t   set, stale;
+    uint8_t        blob[APPEAR_BYTES];
+    dgx_ge_anim_t  kind;
+    dgx_ge_actor_t a;
+
+    appear_blob(blob, 200, 55, 7, 1);
+    CHECK(dgx_ge_anim_open(&kind, blob, sizeof blob));
+    dgx_ge_actor_start(&a, &kind, 0, 0, 0, 0);
+    dgx_ge_actor_advance(&a, 0, write_down, &set);
+    CHECK(set.count == 1 && set.messages[0].what == DGX_GE_ANIM_APPEAR);
+    CHECK(set.messages[0].said[0] == 200 && set.messages[0].said[1] == 55 && set.messages[0].said[2] == 7 && set.messages[0].said[3] == 1);
+    write_down(&a, DGX_GE_ANIM_APPEAR, 0, 0, &stale);
+    CHECK(logs_differ(&set, &stale) == 0);
+    for (int i = 0; i < 4; i++) CHECK(stale.messages[0].said[i] != set.messages[0].said[i]);
+
+    set.count = stale.count = 0;
+    write_down(&a, DGX_GE_ANIM_SIGNAL, 1, 0, &set);
+    dgx_ge_actor_start(&a, &kind, 0, 0, 0, 0);
+    dgx_ge_actor_advance(&a, 0, NULL, NULL); /* other numbers left before the second signal */
+    write_down(&a, DGX_GE_ANIM_SIGNAL, 1, 0, &stale);
+    CHECK(logs_differ(&set, &stale) == -1);
 }
 
 /* the pack's number of each event the file of the class names, by the names: into event_of; how many */
@@ -275,7 +345,10 @@ int main(int argc, char **argv)
                                   .takes       = code.takes,
                                   .pockets     = PARITY_POCKETS,
                                   .stack       = PARITY_STACK});
+    /* numbered otherwise in the file, or a command that takes a number of the file for one of the pack passes unseen */
+    CHECK(event_names == PARITY_EVENTS && event_of[0] != 0);
     logs_compared();
+    stale_numbers();
 
     /* a stop between strides, from the middle of one; at once into a stride, and out of it; a hold until an event */
     SAME_ON("walk", 4000, {130, PARITY_EV_STOP}, {500, PARITY_EV_GO}, {760, PARITY_EV_HIT}, {1300, PARITY_EV_GO}, {1400, PARITY_EV_STOP},

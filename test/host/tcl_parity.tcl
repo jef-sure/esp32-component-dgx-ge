@@ -1,6 +1,6 @@
 # The scripts of parity.anim as the methods of a class, each to do the same: the end of a method is the end of its
-# script, which begins again.
-enum event stop hit go
+# script, which begins again. The events are in another order than there, so their numbers here are not the pack's.
+enum event go stop hit
 
 oo::class create PARITY {
     variable steps hurts
