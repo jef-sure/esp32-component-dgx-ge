@@ -139,10 +139,30 @@ enum { STEER_SEEK, STEER_FLEE, STEER_ARRIVE, STEER_PURSUE, STEER_EVADE, STEER_WA
 /* The numbers of the step being said (tell cell, press, clear, appear): read by the game in its say, through dgx_ge_anim_said. */
 static int32_t said_args[4];
 
-/* The params of an appear ... with being said: where they are in the code, how many, who works them out; NULL outside its say. */
-static const uint8_t        *said_with;
-static int                   said_with_count;
-static const dgx_ge_actor_t *said_by;
+/*
+ * The params the appear being said gives, for dgx_ge_anim_said_params: of a step of the code, where they are in it, how
+ * many, who works them out; of a command of Tcl, its call and its words, a name and a value each. All 0 for one that
+ * gives none, and outside a say of an appear. A step of another actor made inside that say may say an appear of its
+ * own, so each appear puts back what it found (appear_with).
+ */
+typedef struct {
+    const uint8_t        *code;
+    int                   count;
+    const dgx_ge_actor_t *by;
+#if DGX_GE_TCL
+    dgx_tcl_call_t       *call;
+    dgx_tcl_list_t        words;
+#endif
+} with_t;
+static with_t said_with;
+
+/* These are the params given from now; those given till now, to be put back after the say. */
+static with_t appear_with(with_t with)
+{
+    const with_t was = said_with;
+    said_with        = with;
+    return was;
+}
 
 static float eval(const dgx_ge_actor_t *a, const uint8_t *p, float t);
 
@@ -166,14 +186,70 @@ void dgx_ge_actor_set_rotation(dgx_ge_actor_t *a, int degrees)
     a->turn           = (uint8_t)((q % 4 + 4) % 4);
 }
 
+/* The numbers of a tint as it is said: a color within 0..0xFFFFFF and how much of it within 0..255, the nearest limit beyond them (not a number: 0). */
+static void tint_numbers(int32_t said[4], float rgb, float amount)
+{
+    said[0] = rgb != rgb || rgb < 0 ? 0 : rgb > 16777215.0f ? 0xFFFFFF : (int32_t)lroundf(rgb);
+    said[1] = amount != amount || amount < 0 ? 0 : amount > 255.0f ? 255 : (int32_t)lroundf(amount);
+}
+
+/* The numbers of an appear as it is said: the place in whole points, the kind, whether it faces left. */
+static void appear_numbers(int32_t said[4], float x, float y, uint16_t kind, uint8_t left)
+{
+    said[0] = (int32_t)lroundf(x), said[1] = (int32_t)lroundf(y);
+    said[2] = kind, said[3] = left;
+}
+
+/* A param given to the one appearing: its own and that it entered its script with. */
+static void give_param(dgx_ge_actor_t *child, int i, int32_t v)
+{
+    child->params[i] = child->entered_params[i] = v;
+}
+
+#if DGX_GE_TCL
+/* The number of a param of a kind by its name; -1 none of it, as for any name of a kind whose names are not known (one of code). */
+static int param_named(const dgx_ge_anim_t *kind, dgx_tcl_str_t name)
+{
+    for (int i = 0; kind->param_names && i < kind->params; ++i)
+        if (strlen(kind->param_names[i]) == name.len && !memcmp(kind->param_names[i], name.text, name.len)) return i;
+    return -1;
+}
+
+/* The params an appear -with of Tcl gives, by the names of the kind appearing; one it has not is passed by, the log told once. */
+static int give_words(dgx_ge_actor_t *child)
+{
+    int n = 0;
+    for (size_t k = 0; k + 1 < dgx_tcl_list_count(said_with.words); k += 2) {
+        dgx_tcl_str_t name;
+        int32_t       v;
+        if (dgx_tcl_value_str(said_with.call, dgx_tcl_list_item(said_with.words, k), &name) != DGX_TCL_OK ||
+            dgx_tcl_list_int(said_with.call, said_with.words, k + 1, &v) != DGX_TCL_OK)
+            continue; /* the command has read them all before its say */
+        const int i = param_named(child->anim, name);
+        if (i < 0) {
+            static bool told;
+            if (!told) ESP_LOGE("dgx-ge", "appear -with: %s is no param of kind %d; it is not given", name.text, child->anim->id);
+            told = true;
+            continue;
+        }
+        give_param(child, i, v);
+        ++n;
+    }
+    return n;
+}
+#endif
+
 int dgx_ge_anim_said_params(dgx_ge_actor_t *child)
 {
-    if (!said_with || !child || !child->anim) return 0;
+    if (!child || !child->anim) return 0;
+#if DGX_GE_TCL
+    if (said_with.call) return give_words(child);
+#endif
     int            n = 0;
-    const uint8_t *p = said_with;
-    for (int k = 0; k < said_with_count; ++k, p += 2 + p[1]) {
+    const uint8_t *p = said_with.code;
+    for (int k = 0; k < said_with.count; ++k, p += 2 + p[1]) {
         if (p[0] >= child->anim->params) continue;
-        child->params[p[0]] = child->entered_params[p[0]] = param_of(eval(said_by, p + 1, 0));
+        give_param(child, p[0], param_of(eval(said_with.by, p + 1, 0)));
         ++n;
     }
     return n;
@@ -875,6 +951,35 @@ bool dgx_ge_actor_tcl_say(dgx_ge_actor_t *a, dgx_ge_anim_say_t what, uint8_t val
     return now_waiting(a) > waited && take_now(a, false);
 }
 
+bool dgx_ge_actor_tcl_say_with(dgx_ge_actor_t *a, dgx_ge_anim_say_t what, uint8_t value, const int32_t said[4])
+{
+    if (tell_params(a)) return true; /* before the numbers: these are other messages */
+    int32_t was[4];
+    memcpy(was, said_args, sizeof was);
+    memcpy(said_args, said, sizeof said_args);
+    const bool led = dgx_ge_actor_tcl_say(a, what, value);
+    memcpy(said_args, was, sizeof said_args);
+    return led;
+}
+
+bool dgx_ge_actor_tcl_tint(dgx_ge_actor_t *a, uint8_t layer, int32_t rgb, int32_t amount)
+{
+    int32_t said[4] = {0};
+    tint_numbers(said, (float)rgb, (float)amount);
+    return dgx_ge_actor_tcl_say_with(a, DGX_GE_ANIM_TINT, layer, said);
+}
+
+bool dgx_ge_actor_tcl_appear(dgx_ge_actor_t *a, uint16_t kind, uint8_t event, float x, float y, bool left, dgx_tcl_call_t *call, dgx_tcl_list_t with)
+{
+    if (tell_params(a)) return true; /* before the params it gives: what is said there may be an appear */
+    int32_t said[4];
+    appear_numbers(said, x, y, kind, left);
+    const with_t was = appear_with((with_t){.call = call, .words = with});
+    const bool   led = dgx_ge_actor_tcl_say_with(a, DGX_GE_ANIM_APPEAR, event, said);
+    said_with        = was;
+    return led;
+}
+
 /*
  * The steps of a kind of Tcl, made by the light context of the actor: a command frame pauses it for the time of its
  * picture; the end of the method is the end of the script, where a transition waiting for the end is taken, or the
@@ -1232,8 +1337,7 @@ static bool make_steps(dgx_ge_actor_t *a, dgx_ge_anim_say_fn say, void *ctx)
             if (left < 3 || 2u + p[2] >= left || 2u + p[2] + 1 + p[3 + p[2]] > left) goto broken;
             const uint8_t *rgb = p + 2, *amount = rgb + 1 + rgb[0];
             const float    c = eval(a, rgb, 0), k = eval(a, amount, 0);
-            said_args[0] = c != c || c < 0 ? 0 : c > 16777215.0f ? 0xFFFFFF : (int32_t)lroundf(c);
-            said_args[1] = k != k || k < 0 ? 0 : k > 255.0f ? 255 : (int32_t)lroundf(k);
+            tint_numbers(said_args, c, k);
             a->pc += (uint16_t)(2 + 1 + rgb[0] + 1 + amount[0]);
             if (say) say(a, DGX_GE_ANIM_TINT, p[1], a->due_ms, ctx);
             break;
@@ -1250,10 +1354,12 @@ static bool make_steps(dgx_ge_actor_t *a, dgx_ge_anim_say_fn say, void *ctx)
         case OP_APPEAR: {
             if (left < 6 || 6u + p[5] >= left || 6u + p[5] + 1 + p[6 + p[5]] > left) goto broken;
             const uint8_t *x = p + 5, *y = x + 1 + x[0];
-            said_args[0] = (int32_t)lroundf(eval(a, x, 0)), said_args[1] = (int32_t)lroundf(eval(a, y, 0));
-            said_args[2] = u16_at(p + 1), said_args[3] = p[4];
+            const float    at_x = eval(a, x, 0), at_y = eval(a, y, 0);
+            appear_numbers(said_args, at_x, at_y, u16_at(p + 1), p[4]);
             a->pc += (uint16_t)(5 + 1 + x[0] + 1 + y[0]);
+            const with_t was = appear_with((with_t){0});
             if (say) say(a, DGX_GE_ANIM_APPEAR, p[3], a->due_ms, ctx);
+            said_with = was;
             break;
         }
         case OP_SENSE: {
@@ -1314,12 +1420,12 @@ static bool make_steps(dgx_ge_actor_t *a, dgx_ge_anim_say_fn say, void *ctx)
                 if (end + 2 > left || end + 2 + p[end + 1] > left) goto broken;
                 end += 2 + p[end + 1];
             }
-            said_args[0] = (int32_t)lroundf(eval(a, x, 0)), said_args[1] = (int32_t)lroundf(eval(a, y, 0));
-            said_args[2] = u16_at(p + 1), said_args[3] = p[4];
+            const float at_x = eval(a, x, 0), at_y = eval(a, y, 0);
+            appear_numbers(said_args, at_x, at_y, u16_at(p + 1), p[4]);
             a->pc += (uint16_t)end;
-            said_with = with + 1, said_with_count = with[0], said_by = a;
+            const with_t was = appear_with((with_t){.code = with + 1, .count = with[0], .by = a});
             if (say) say(a, DGX_GE_ANIM_APPEAR, p[3], a->due_ms, ctx);
-            said_with = NULL, said_with_count = 0, said_by = NULL;
+            said_with = was;
             break;
         }
         case OP_VANISH:

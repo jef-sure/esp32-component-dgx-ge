@@ -1,12 +1,14 @@
 /*
- * What the tests of actors of Tcl share: a module read from its file, the errors of Tcl counted, and a kind put
- * together from a class of the module by the names of its methods.
+ * What the tests of actors of Tcl share: a module read from its file, the errors of Tcl counted, the last
+ * one kept, the lines of the log counted, and a kind put together from a class of the module by the names of its
+ * methods.
  */
 #pragma once
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "check.h"
 #include "dgx_ge_anim.h"
@@ -24,13 +26,38 @@ static uint8_t *read_file(const char *path, size_t *size)
     return data;
 }
 
-static int errors;
+static int  errors;
+static char last_error[128];
 
 static void on_error(void *arg, const char *message, const char *file, int line, const char *info)
 {
     (void)arg;
     fprintf(stderr, "tcl error: %s:%d: %s\n", file, line, message);
+    snprintf(last_error, sizeof last_error, "%s", message);
     errors++;
+}
+
+/* the lines of the log a call writes (stderr), into a file of its own, and how many hold text */
+static int log_lines_with(void (*fn)(void *), void *arg, const char *text)
+{
+    char  line[512];
+    int   n    = 0;
+    FILE *file = tmpfile();
+    int   was  = dup(2);
+
+    fflush(stderr);
+    dup2(fileno(file), 2);
+    fn(arg);
+    fflush(stderr);
+    dup2(was, 2);
+    close(was);
+    rewind(file);
+    while (fgets(line, sizeof line, file)) {
+        fputs(line, stderr);
+        if (strstr(line, text)) n++;
+    }
+    fclose(file);
+    return n;
 }
 
 /* the number the -p file of a module (dgx_tclc) gives the method of a class, -1 when it has no such line */

@@ -13,6 +13,10 @@ from dgx_ge_anim import assemble, groups_of  # noqa: E402
 
 IMAGES = {"STAND": 1, "WALK_1": 2, "WALK_2": 3, "TURN": 4, "FALLEN": 5}
 MASKS = {"BODY": 0, "FEET": 1, "TIP": 2}
+KIND = ("WALKER", 7)  # the animation itself as a kind of the pack: its scripts make more of it appear
+TIMERS = ["clock", "bomb"]
+MUSICS = ["theme", "boss"]
+EXITS = {"door": 3, "lift": 4}  # go <exit> of tcl_parity.tcl; in parity.anim the signal it is
 
 
 def array(ctype, name, items):
@@ -26,7 +30,7 @@ def names(name, items):
 
 source, out = sys.argv[1], sys.argv[2]
 with open(source, encoding="utf-8") as f:
-    made = assemble(f.read(), images=IMAGES, masks=MASKS)
+    made = assemble(f.read(), images=IMAGES, masks=MASKS, own=KIND, timers=TIMERS, musics=MUSICS)
 
 blob = made.blob
 scripts, events, params, _, rules, pockets, stack = struct.unpack_from("<HHHHHBB", blob, 6)
@@ -47,10 +51,13 @@ lines += [f"#define PARITY_{name} {number}" for name, number in
           (("SCRIPTS", scripts), ("EVENTS", events), ("PARAMS", params), ("RULES", rules), ("GROUPS", groups),
            ("POCKETS", pockets), ("STACK", stack))]
 lines += [f"#define PARITY_EV_{e.upper()} {i}" for i, e in enumerate(made.events)]
+lines.append(f"#define PARITY_KIND {KIND[1]}")
 with open(os.path.join(out, "parity_anim.h"), "w", encoding="utf-8") as f:
     f.write("\n".join(lines) + "\n")
 
 with open(os.path.join(out, "parity.tcmd"), "w", encoding="utf-8") as f:
     f.write("# made by make_parity.py: the names of the pack for tcl_parity.tcl\n")
-    for kind, members in (("image", IMAGES), ("mask", MASKS)):
+    numbered = {"image": IMAGES, "mask": MASKS, "kind": dict([KIND]), "exit": EXITS,
+                "timer": {name: i for i, name in enumerate(TIMERS)}, "music": {name: i for i, name in enumerate(MUSICS)}}
+    for kind, members in numbered.items():
         f.write(f"enum {kind} " + " ".join(f"{{{name} {number}}}" for name, number in members.items()) + "\n")

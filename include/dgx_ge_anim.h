@@ -538,7 +538,10 @@ bool dgx_ge_anim_said_sound(const dgx_ge_sound_t *out, dgx_ge_anim_say_t what, u
  * made it appear at the moment of its step, written into child (its params
  * and those it entered its script with). The game calls it after it has
  * started the child and before the child hears its event. How many were
- * written; 0 outside such a say.
+ * written; 0 outside such a say. A script of Tcl (appear ... -with {<param>
+ * <number> ...}) names them as the kind of child does (param_names of a kind
+ * of Tcl): a name it has not, or any for a kind of code, which has no names,
+ * is passed by, and the log says so once.
  */
 int dgx_ge_anim_said_params(dgx_ge_actor_t *child);
 

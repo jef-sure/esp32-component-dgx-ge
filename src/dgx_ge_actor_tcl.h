@@ -61,6 +61,18 @@ bool dgx_ge_actor_tcl_hold(dgx_ge_actor_t *a);
  */
 bool dgx_ge_actor_tcl_say(dgx_ge_actor_t *a, dgx_ge_anim_say_t what, uint8_t value);
 
+/* The same with the numbers of the message: dgx_ge_anim_said answers them in this say only, those before it again after it. */
+bool dgx_ge_actor_tcl_say_with(dgx_ge_actor_t *a, dgx_ge_anim_say_t what, uint8_t value, const int32_t said[4]);
+
+/* A tint said, the color and how much of it kept within their limits as those of a step of the code are. */
+bool dgx_ge_actor_tcl_tint(dgx_ge_actor_t *a, uint8_t layer, int32_t rgb, int32_t amount);
+
+/*
+ * An appear said, the place rounded to whole points; with: the params given to the one that appears, a name and a whole
+ * number each (the command has checked that), read by the names of its kind as the game calls dgx_ge_anim_said_params.
+ */
+bool dgx_ge_actor_tcl_appear(dgx_ge_actor_t *a, uint16_t kind, uint8_t event, float x, float y, bool left, dgx_tcl_call_t *call, dgx_tcl_list_t with);
+
 /*
  * A param of the actor set at the moment of the step: the game told of a change, unless the step is a rehearsal; told
  * at the next command, or as the light context stops, since the write runs inside the interpreter, where the game may

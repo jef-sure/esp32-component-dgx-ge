@@ -1,6 +1,6 @@
 # The scripts test_tcl_parity.c runs on both machines: here as an animation, in tcl_parity.tcl as the methods of a
 # class. One more script is a script here, a method of the same name there, and a tape of events in the test. The
-# names of pictures and masks are given by make_parity.py, to both.
+# names of pictures, masks, timers, musics and of the kind are given by make_parity.py, to both.
 event stop, hit, go
 
 param steps 2
@@ -54,7 +54,92 @@ script fallen
     frame FALLEN 150ms
     hold
 
-group up: stand, walk, turned
+# tints: numbers as written, and worked out ones past both ends of a color and of an amount
+script tints
+    tint 1, 0xFF40C0, 70
+    frame STAND 50ms
+    tint 2, 0 - steps, steps * 200
+    tint 0, steps * 16777215, 0 - steps
+    frame WALK_1 50ms
+    goto tints
+
+# events for the one holding it
+script tells
+    tell holder hit
+    frame STAND 50ms
+    tell holder go
+    frame WALK_1 50ms
+    goto tells
+
+# cells of the map told an event, with a value and without, pressed and cleared
+script cells
+    tell cell 451, hit, 3
+    tell cell steps + 7, stop
+    frame STAND 50ms
+    press 720
+    clear steps * 100
+    frame WALK_1 50ms
+    goto cells
+
+# others of its kind that come: at a place as written, facing left, and at one worked out, rounded
+script appears
+    appear WALKER, go, 200, 55, left
+    frame STAND 50ms
+    dx 3
+    appear WALKER, stop, x - 10.6, y + 0.5
+    frame WALK_1 50ms
+    goto appears
+
+# others given params, in another order than their numbers; one given none after them
+script gifts
+    add steps 1
+    appear WALKER, go, 10, 20 with hurts = steps * 3, steps = 100000
+    frame STAND 50ms
+    appear WALKER, hit, 30, 40, left with steps = 0 - steps
+    appear WALKER, go, 50, 60
+    frame WALK_1 50ms
+    goto gifts
+
+# kept by the world in this script, then gone from the game
+script kept
+    keep
+    frame STAND 50ms
+    vanish
+    frame FALLEN 50ms
+    hold
+
+script timers
+    timer start bomb
+    timer start clock
+    frame STAND 50ms
+    timer hold clock
+    timer go clock
+    timer stop bomb
+    frame WALK_1 50ms
+    goto timers
+
+script musics
+    music theme
+    music volume 30% 500ms
+    frame STAND 50ms
+    music boss 65535ms
+    music volume 100%
+    frame WALK_1 50ms
+    music volume 0%
+    music stop
+    music stop 1s
+    frame WALK_2 50ms
+    goto musics
+
+# out by exits of the graph: the signals of their numbers
+script leaves
+    signal 4
+    frame STAND 50ms
+    signal 3
+    frame WALK_1 50ms
+    goto leaves
+
+group up: stand, walk, turned, tints, tells, cells, appears, gifts, kept, timers, musics, leaves
 
 on stop: walk -> stand branch
 on stop: turned -> stand end

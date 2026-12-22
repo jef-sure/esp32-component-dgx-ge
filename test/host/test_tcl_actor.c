@@ -7,7 +7,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
 
 #include "test_tcl.h"
 #include "dgx_ge_save.h"
@@ -16,29 +15,6 @@
 #include "dgx_ge_music_cmds.h"
 #include "dgx_ge_timer_cmds.h"
 #include "hello_bot.h"
-
-/* the lines of the log a call writes (stderr), into a file of its own, and how many hold text */
-static int log_lines_with(void (*fn)(void *), void *arg, const char *text)
-{
-    char  line[512];
-    int   n    = 0;
-    FILE *file = tmpfile();
-    int   was  = dup(2);
-
-    fflush(stderr);
-    dup2(fileno(file), 2);
-    fn(arg);
-    fflush(stderr);
-    dup2(was, 2);
-    close(was);
-    rewind(file);
-    while (fgets(line, sizeof line, file)) {
-        fputs(line, stderr);
-        if (strstr(line, text)) n++;
-    }
-    fclose(file);
-    return n;
-}
 
 typedef struct {
     dgx_ge_actor_t *actor;

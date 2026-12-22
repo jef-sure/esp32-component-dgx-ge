@@ -1,7 +1,9 @@
 /*
  * The two machines of actors side by side: the scripts of parity.anim, assembled into a blob of DGAN, and the class
  * PARITY of tcl_parity.tcl, whose methods are the same scripts, on the same tapes of events. Every 5 ms the two actors
- * must be the same in all a game sees of them, and what they have told the game must be the same.
+ * must be the same in all a game sees of them, and what they have told the game must be the same, with the params the
+ * actors they make appear are given. Then what the logs do not show: messages said one inside another, words that are
+ * wrong.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,11 +28,15 @@ typedef struct {
     int      what, value;
     uint32_t at_ms;
     int32_t  said[4];
+    /* of an appear: how many params the one that appeared was given, and all it has then, now and as it entered its script */
+    int      given;
+    int32_t  params[PARITY_PARAMS], entered[PARITY_PARAMS];
 } message_t;
 
 typedef struct {
     message_t messages[MESSAGES];
     int       count;
+    int       answered; /* the game answers messages of this kind (what + 1, 0 none) with a hit, at once, to the one that said it */
 } log_t;
 
 static dgx_ge_anim_t code, tcl_kind; /* the kind of DGAN and the same of Tcl */
@@ -92,17 +98,34 @@ static void spoil_numbers(void)
     dgx_ge_actor_advance(&a, 0, NULL, NULL);
 }
 
-/* a message written into the log, with the numbers it has; none of them left for the next one, of either machine */
+/* the one an appear being said makes, of the kind of the one that says it, in its first script; what dgx_ge_anim_said_params answers */
+static int make_child(dgx_ge_actor_t *child, const dgx_ge_actor_t *parent, uint32_t at_ms)
+{
+    dgx_ge_actor_start(child, parent->anim, 0, dgx_ge_anim_said(0), dgx_ge_anim_said(1), at_ms);
+    return dgx_ge_anim_said_params(child);
+}
+
+/*
+ * A message written into the log, with the numbers it has; none of them left for the next one, of either machine. An
+ * appear makes an actor, which gets its params and is told its event: what that one says is written after.
+ */
 static void write_down(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
 {
-    log_t *log = ctx;
-    (void)actor;
+    log_t         *log = ctx;
+    dgx_ge_actor_t child;
     CHECK(log->count < MESSAGES);
     if (log->count >= MESSAGES) return;
     message_t *m = &log->messages[log->count++];
     *m           = (message_t){.what = what, .value = value, .at_ms = at_ms};
     for (int i = 0; i < numbers_of(what); i++) m->said[i] = dgx_ge_anim_said(i);
+    if (what == DGX_GE_ANIM_APPEAR) {
+        m->given = make_child(&child, actor, at_ms);
+        memcpy(m->params, child.params, sizeof m->params);
+        memcpy(m->entered, child.entered_params, sizeof m->entered);
+        dgx_ge_actor_event(&child, value, at_ms, write_down, log);
+    }
     spoil_numbers();
+    if (log->answered == (int)what + 1) dgx_ge_actor_event(actor, PARITY_EV_HIT, at_ms, write_down, log);
 }
 
 static int message_order(const void *x, const void *y)
@@ -132,13 +155,17 @@ static void settle(log_t *log)
     log->count = kept;
 }
 
+static bool messages_differ(const message_t *x, const message_t *y)
+{
+    return x->what != y->what || x->value != y->value || x->at_ms != y->at_ms || memcmp(x->said, y->said, sizeof x->said) || x->given != y->given ||
+           memcmp(x->params, y->params, sizeof x->params) || memcmp(x->entered, y->entered, sizeof x->entered);
+}
+
 /* where two settled logs first differ, -1 nowhere */
 static int logs_differ(const log_t *a, const log_t *b)
 {
-    for (int i = 0; i < a->count || i < b->count; i++) {
-        const message_t *x = &a->messages[i], *y = &b->messages[i];
-        if (i >= a->count || i >= b->count || x->what != y->what || x->value != y->value || x->at_ms != y->at_ms || memcmp(x->said, y->said, sizeof x->said)) return i;
-    }
+    for (int i = 0; i < a->count || i < b->count; i++)
+        if (i >= a->count || i >= b->count || messages_differ(&a->messages[i], &b->messages[i])) return i;
     return -1;
 }
 
@@ -148,6 +175,10 @@ static void print_message(const char *whose, const log_t *log, int i)
     else {
         const message_t *m = &log->messages[i];
         fprintf(stderr, "    %s: what %d value %d at %u, said %d %d %d %d\n", whose, m->what, m->value, m->at_ms, (int)m->said[0], (int)m->said[1], (int)m->said[2], (int)m->said[3]);
+        if (m->what != DGX_GE_ANIM_APPEAR) return;
+        fprintf(stderr, "        given %d params:", m->given);
+        for (int k = 0; k < PARITY_PARAMS; k++) fprintf(stderr, " %s %d (entered %d)", parity_params[k], (int)m->params[k], (int)m->entered[k]);
+        fprintf(stderr, "\n");
     }
 }
 
@@ -184,9 +215,10 @@ static int actors_differ(const char *script, uint32_t t, const dgx_ge_actor_t *a
 
 /*
  * Two actors, one of each machine, from the start of the script on: both sent the events of the tape at their moments
- * and moved on by 5 ms at a time to until_ms, the same at each of those moments and by what they have told the game.
+ * and moved on by 5 ms at a time to until_ms, the same at each of those moments and by what they have told the game,
+ * which answers the messages of a kind (answered: what + 1, 0 none) with a hit at once.
  */
-static void same(const char *script, const step_t *tape, int n, uint32_t until_ms)
+static void same(const char *script, const step_t *tape, int n, uint32_t until_ms, int answered)
 {
     static log_t   heard, heard_tcl;
     dgx_ge_actor_t a, b;
@@ -197,6 +229,7 @@ static void same(const char *script, const step_t *tape, int n, uint32_t until_m
     CHECK(first >= 0);
     if (first < 0) return;
     errors = heard.count = heard_tcl.count = 0;
+    heard.answered = heard_tcl.answered = answered;
     spoil_numbers();
     dgx_ge_actor_start(&a, &code, first, 160, 100, 0);
     dgx_ge_actor_start(&b, &tcl_kind, first, 160, 100, 0);
@@ -222,12 +255,21 @@ static void same(const char *script, const step_t *tape, int n, uint32_t until_m
     }
     CHECK(at < 0);
     CHECK(errors == 0);
+    if (answered) CHECK(!strcmp(parity_scripts[a.script], "fallen")); /* the answer led there */
 }
 #define SAME_ON(script, until_ms, ...)                                      \
     do {                                                                    \
         static const step_t tape[] = {__VA_ARGS__};                         \
-        same(script, tape, (int)(sizeof tape / sizeof tape[0]), until_ms); \
+        same(script, tape, (int)(sizeof tape / sizeof tape[0]), until_ms, 0); \
     } while (0)
+
+/* every message of a script answered, kind by kind: the hit leads out from the step that said it, the rest of the step not made */
+static void same_answered(const char *script, int n, const dgx_ge_anim_say_t *kinds)
+{
+    for (int i = 0; i < n; i++) same(script, NULL, 0, 400, (int)kinds[i] + 1);
+}
+#define ANSWERED_ON(script, ...) \
+    same_answered(script, (int)(sizeof((dgx_ge_anim_say_t[]){__VA_ARGS__}) / sizeof(dgx_ge_anim_say_t)), (dgx_ge_anim_say_t[]){__VA_ARGS__})
 
 static log_t log_of(int n, const message_t *messages)
 {
@@ -256,6 +298,14 @@ static void logs_compared(void)
     CHECK(logs_differ(&log, &signals_turned) == 4);
     const log_t shorter = LOG(PARAM(0, 0), PARAM(1, 0), SIGNAL(4, 0), PARAM(0, 100), SIGNAL(4, 100));
     CHECK(logs_differ(&log, &shorter) == 5 && logs_differ(&shorter, &log) == 5);
+    const message_t appear = {.what = DGX_GE_ANIM_APPEAR, .given = 1, .params = {3}, .entered = {3}};
+    message_t       other[3] = {appear, appear, appear};
+    other[0].given = 0, other[1].params[1] = 1, other[2].entered[0] = 2;
+    const log_t given = LOG(appear);
+    for (int i = 0; i < 3; i++) {
+        const log_t given_other = LOG(other[i]);
+        CHECK(logs_differ(&given, &given_other) == 0);
+    }
 }
 
 /* a message said without setting its numbers is told from the same one with them, by each of them; one that has none is not */
@@ -282,6 +332,194 @@ static void stale_numbers(void)
     dgx_ge_actor_advance(&a, 0, NULL, NULL); /* other numbers left before the second signal */
     write_down(&a, DGX_GE_ANIM_SIGNAL, 1, 0, &stale);
     CHECK(logs_differ(&set, &stale) == -1);
+}
+
+/* the scripts of the class SAYS by their numbers */
+enum { SAYS_TOLD, SAYS_BEARS, SAYS_BEARS_OTHER, SAYS_BEARS_STRANGE, SAYS_DYES, SAYS_SCRIPTS };
+static dgx_ge_anim_t says_kind;
+
+/* an event of the file goes to another by its number in the pack: the first the file names is the last of the pack */
+static void event_to_another(void)
+{
+    static log_t   log;
+    dgx_ge_actor_t a;
+
+    CHECK(says_kind.event_of[0] == 2 && says_kind.event_of[1] == 0 && says_kind.event_of[2] == 1);
+    errors = log.count = 0;
+    dgx_ge_actor_start(&a, &says_kind, SAYS_TOLD, 0, 0, 0);
+    dgx_ge_actor_advance(&a, 0, write_down, &log);
+    CHECK(log.count == 1 && log.messages[0].what == DGX_GE_ANIM_TELL && log.messages[0].value == 2);
+    CHECK(errors == 0);
+}
+
+/* a word out of range is an error that names its command: the actor holds, the game has heard nothing */
+static void out_of_range(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs, const uint8_t *event_of, uint16_t event_names)
+{
+    static const char *const names[] = {"layer_past", "layer_below", "holder_past", "holder_none", "cell_past",  "cell_none",
+                                        "appear_past", "appear_none", "kind_past",  "kind_below",  "place_past", "with_odd",
+                                        "with_word",  "exit_past",   "timer_past",  "timer_below", "music_past", "play_fade",
+                                        "stop_fade",  "level_past",  "level_below", "level_fade"};
+    static const char *const commands[] = {"tint:",   "tint:",   "tell holder:", "tell holder:", "cell tell:",   "cell tell:",
+                                           "appear:", "appear:", "appear:",      "appear:",      "appear:",      "appear -with:",
+                                           "appear -with:", "go:", "timer start:", "timer go:",  "music play:",  "music play:",
+                                           "music stop:", "music volume:", "music volume:", "music volume:"};
+    enum { WORDS = sizeof names / sizeof names[0] };
+    _Static_assert(WORDS == sizeof commands / sizeof commands[0], "a command for every script");
+    static dgx_tcl_proc_t methods[WORDS];
+    static log_t          log;
+    dgx_ge_anim_t         kind;
+
+    kind_of(&kind, tcl, unit, procs, "WRONG", methods, names, WORDS,
+            (dgx_ge_kind_parts_t){.events = PARITY_EVENTS, .event_of = event_of, .event_names = event_names});
+    for (int i = 0; i < WORDS; i++) {
+        dgx_ge_actor_t a;
+        errors = log.count = 0;
+        last_error[0] = 0;
+        dgx_ge_actor_start(&a, &kind, i, 0, 0, 0);
+        dgx_ge_actor_advance(&a, 50, write_down, &log);
+        const bool refused = errors == 1 && !strncmp(last_error, commands[i], strlen(commands[i])) && a.holding && log.count == 0;
+        if (!refused) fprintf(stderr, "%s: %d errors, %d messages: %s\n", names[i], errors, log.count, last_error);
+        CHECK(refused);
+    }
+    errors = 0;
+}
+
+/* the numbers of the message being said are these */
+static bool numbers_are(int32_t n0, int32_t n1, int32_t n2, int32_t n3)
+{
+    return dgx_ge_anim_said(0) == n0 && dgx_ge_anim_said(1) == n1 && dgx_ge_anim_said(2) == n2 && dgx_ge_anim_said(3) == n3;
+}
+
+/* params of the kinds of the test: steps, hurts */
+static bool params_are(const dgx_ge_actor_t *a, int32_t steps, int32_t hurts)
+{
+    return a->params[0] == steps && a->params[1] == hurts && a->entered_params[0] == steps && a->entered_params[1] == hurts;
+}
+
+static void hear_tint(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
+{
+    (void)actor, (void)at_ms;
+    CHECK(what == DGX_GE_ANIM_TINT && value == 1 && numbers_are(10, 20, 0, 0));
+    ++*(int *)ctx;
+}
+
+/* the appear of bears_other: its one is given hurts alone */
+static void hear_other(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
+{
+    dgx_ge_actor_t child;
+    CHECK(what == DGX_GE_ANIM_APPEAR && value == PARITY_EV_STOP && numbers_are(1, 2, PARITY_KIND, 1));
+    CHECK(make_child(&child, actor, at_ms) == 1 && params_are(&child, 2, 9));
+    ++*(int *)ctx;
+}
+
+/* an appear that gives nothing: what the one it is said inside of gives is not taken for its own */
+static void hear_plain(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
+{
+    dgx_ge_actor_t child;
+    (void)value, (void)at_ms, (void)actor;
+    CHECK(what == DGX_GE_ANIM_APPEAR);
+    dgx_ge_actor_start(&child, &code, 0, 0, 0, 0);
+    CHECK(dgx_ge_anim_said_params(&child) == 0 && params_are(&child, 2, 0));
+    dgx_ge_actor_start(&child, &tcl_kind, 0, 0, 0, 0);
+    CHECK(dgx_ge_anim_said_params(&child) == 0 && params_are(&child, 2, 0));
+    ++*(int *)ctx;
+}
+
+/* the message an actor says while others speak: its numbers and the params it gives, the same after each of them */
+typedef struct {
+    int32_t said[4], steps, hurts;
+    int     heard;
+} outer_t;
+
+static void speak_inside(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
+{
+    static uint8_t blob[APPEAR_BYTES];
+    outer_t       *o = ctx;
+    dgx_ge_anim_t  plain;
+    dgx_ge_actor_t other, child;
+    int            tints = 0, others = 0, plains = 0;
+
+    (void)value;
+    if (what != DGX_GE_ANIM_APPEAR || o->heard++) return;
+    CHECK(numbers_are(o->said[0], o->said[1], o->said[2], o->said[3]));
+    dgx_ge_actor_start(&other, &says_kind, SAYS_DYES, 0, 0, at_ms);
+    dgx_ge_actor_advance(&other, at_ms, hear_tint, &tints);
+    CHECK(tints == 1);
+    CHECK(numbers_are(o->said[0], o->said[1], o->said[2], o->said[3]));
+    dgx_ge_actor_start(&other, &says_kind, SAYS_BEARS_OTHER, 0, 0, at_ms);
+    dgx_ge_actor_advance(&other, at_ms, hear_other, &others);
+    CHECK(others == 1);
+    CHECK(numbers_are(o->said[0], o->said[1], o->said[2], o->said[3]));
+    /* of DGAN, which leaves its numbers behind, but not what it gives */
+    appear_blob(blob, 1, 1, 7, 0);
+    CHECK(dgx_ge_anim_open(&plain, blob, sizeof blob));
+    dgx_ge_actor_start(&other, &plain, 0, 0, 0, at_ms);
+    dgx_ge_actor_advance(&other, at_ms, hear_plain, &plains);
+    CHECK(plains == 1);
+    CHECK(make_child(&child, actor, at_ms) == 2 && params_are(&child, o->steps, o->hurts));
+}
+
+/*
+ * The numbers of a message, and the params an appear gives, are those of the one being said again after another actor
+ * has spoken inside its say: of Tcl, and the params of DGAN too. None are given past the say.
+ */
+static void said_restored(void)
+{
+    outer_t        o = {.said = {200, 55, PARITY_KIND, 0}, .steps = 5, .hurts = 6}, o_code = {.said = {10, 20, PARITY_KIND, 0}, .steps = 100000, .hurts = 9};
+    dgx_ge_actor_t a, child;
+    int            gifts = 0;
+
+    errors = 0;
+    spoil_numbers();
+    dgx_ge_actor_start(&a, &says_kind, SAYS_BEARS, 0, 0, 0);
+    dgx_ge_actor_advance(&a, 0, speak_inside, &o);
+    CHECK(o.heard == 1);
+    CHECK(numbers_are(-30001, -30002, 65533, 0xA5));
+    dgx_ge_actor_start(&child, &tcl_kind, 0, 0, 0, 0);
+    CHECK(dgx_ge_anim_said_params(&child) == 0 && params_are(&child, 2, 0));
+
+    while (strcmp(parity_scripts[gifts], "gifts")) gifts++;
+    dgx_ge_actor_start(&a, &code, gifts, 0, 0, 0);
+    dgx_ge_actor_advance(&a, 0, speak_inside, &o_code);
+    CHECK(o_code.heard == 1);
+    CHECK(dgx_ge_anim_said_params(&child) == 0);
+    CHECK(errors == 0);
+}
+
+typedef struct {
+    const dgx_ge_anim_t *kind; /* of the one that appears */
+    int                  given;
+    dgx_ge_actor_t       child;
+} birth_t;
+
+static void give_birth(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
+{
+    birth_t *b = ctx;
+    (void)actor, (void)value;
+    if (what != DGX_GE_ANIM_APPEAR) return;
+    dgx_ge_actor_start(&b->child, b->kind, 0, 0, 0, at_ms);
+    b->given = dgx_ge_anim_said_params(&b->child);
+}
+
+static void bear_strange(void *arg)
+{
+    dgx_ge_actor_t a;
+    dgx_ge_actor_start(&a, &says_kind, SAYS_BEARS_STRANGE, 0, 0, 0);
+    dgx_ge_actor_advance(&a, 0, give_birth, arg);
+    CHECK(!a.holding && a.image == 1);
+}
+
+/* a name that is no param of the kind that appears is passed by, the others given, the log told once; a kind of DGAN has no names */
+static void unknown_param(void)
+{
+    birth_t b = {.kind = &tcl_kind}, of_code = {.kind = &code};
+
+    errors = 0;
+    CHECK(log_lines_with(bear_strange, &b, "wings") == 1);
+    CHECK(b.given == 2 && params_are(&b.child, 4, 6));
+    CHECK(log_lines_with(bear_strange, &of_code, "appear -with") == 0);
+    CHECK(of_code.given == 0 && params_are(&of_code.child, 2, 0));
+    CHECK(errors == 0);
 }
 
 /* the pack's number of each event the file of the class names, by the names: into event_of; how many */
@@ -356,6 +594,40 @@ int main(int argc, char **argv)
     /* rounds of turns and speeds; a stop at the end of one; a fall from the middle of another */
     SAME_ON("turned", 3000, {1000, PARITY_EV_STOP}, {1600, PARITY_EV_HIT}, {2500, PARITY_EV_GO});
     SAME_ON("turned", 1000, {105, PARITY_EV_HIT});
+
+    /* what the scripts say, over some rounds of each; then with the game answering it */
+    SAME_ON("tints", 500, {330, PARITY_EV_HIT});
+    SAME_ON("tells", 500, {330, PARITY_EV_HIT});
+    SAME_ON("cells", 500, {330, PARITY_EV_HIT});
+    SAME_ON("appears", 500, {330, PARITY_EV_HIT});
+    SAME_ON("gifts", 500, {330, PARITY_EV_HIT});
+    SAME_ON("kept", 500, {330, PARITY_EV_HIT});
+    SAME_ON("timers", 500, {330, PARITY_EV_HIT});
+    SAME_ON("musics", 500, {330, PARITY_EV_HIT});
+    SAME_ON("leaves", 500, {330, PARITY_EV_HIT});
+    ANSWERED_ON("tints", DGX_GE_ANIM_TINT);
+    ANSWERED_ON("tells", DGX_GE_ANIM_TELL);
+    ANSWERED_ON("cells", DGX_GE_ANIM_CELL, DGX_GE_ANIM_PRESS, DGX_GE_ANIM_CLEAR);
+    ANSWERED_ON("appears", DGX_GE_ANIM_APPEAR);
+    ANSWERED_ON("gifts", DGX_GE_ANIM_APPEAR);
+    ANSWERED_ON("kept", DGX_GE_ANIM_VANISH);
+    ANSWERED_ON("timers", DGX_GE_ANIM_TIMER_START, DGX_GE_ANIM_TIMER_STOP, DGX_GE_ANIM_TIMER_HOLD, DGX_GE_ANIM_TIMER_GO);
+    ANSWERED_ON("musics", DGX_GE_ANIM_MUSIC, DGX_GE_ANIM_MUSIC_LEVEL);
+    ANSWERED_ON("leaves", DGX_GE_ANIM_SIGNAL);
+
+    static const char *const says[] = {"told", "bears", "bears_other", "bears_strange", "dyes"};
+    static dgx_tcl_proc_t    says_methods[SAYS_SCRIPTS];
+    kind_of(&says_kind, &tcl, &unit, argv[2], "SAYS", says_methods, says, SAYS_SCRIPTS,
+            (dgx_ge_kind_parts_t){.initial     = parity_initial,
+                                  .param_names = parity_params,
+                                  .params      = PARITY_PARAMS,
+                                  .events      = PARITY_EVENTS,
+                                  .event_of    = event_of,
+                                  .event_names = event_names});
+    event_to_another();
+    out_of_range(&tcl, &unit, argv[2], event_of, event_names);
+    said_restored();
+    unknown_param();
 
     /* every script was run by some tape */
     for (int i = 0; i < PARITY_SCRIPTS; i++) {
