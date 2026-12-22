@@ -1340,7 +1340,9 @@ static bool ended_there(const dgx_ge_actor_t *a)
 
 /*
  * A formula that gives no number, whichever of the two and for whatever reason: the path ends, the actor stays where it
- * was, at rest, and its script goes on; the reason is told once. A game that asks where the actor is changes nothing.
+ * was, at rest, and its script goes on. The reason is told once, by the interpreter or by the log; when the interpreter tells
+ * of an error that a field read or a write refused has made, the log adds what it was, once too. A game that asks where the
+ * actor is changes nothing.
  */
 static void path_breaks(const dgx_ge_anim_t *kind, const dgx_tcl_unit_t *unit, const char *procs)
 {
@@ -1350,14 +1352,15 @@ static void path_breaks(const dgx_ge_anim_t *kind, const dgx_tcl_unit_t *unit, c
         {"leads", ": goto: not in a method the engine calls"}, {"begins", ": path: not in a method the engine calls"},
         {"steers", ": steer wander: not in a method the engine calls"}, {"says", ": signal: not in a method the engine calls"},
         {"starts", ": timer start: not in a method the engine calls"}, {"plays", ": music play: not in a method the engine calls"},
-        {"sets", "can't set \"n\""}, {"scores", "can't set \"::game(score)\""},
+        {"sets", "can't set \"n\""}, {"scores", "can't set \"::game(score)\""}, {"sets", "writes a param"}, {"scores", "writes a variable of the game"},
         {"asks", ": game: not in the formula of a path"}, {"casts", ": rnd: not in the formula of a path"},
         {"holds", ": key held: not in the formula of a path"}, {"freshens", ": key fresh: not in the formula of a path"},
         {"presses", ": key pressed: not in the formula of a path"}, {"leans", ": key axis: not in the formula of a path"},
         {"hears", ": music playing: not in the formula of a path"}, {"counts", ": timer ms: not in the formula of a path"},
         {"owns", ": pocket count: not in the formula of a path"},
         {"of_x", "reads x:"}, {"of_y", "reads y:"}, {"of_vx", "reads vx:"}, {"of_vy", "reads vy:"}, {"of_now", "reads now:"},
-        {"of_image", "reads image:"}, {"of_amount", "reads amount:"}, {"of_rotation", "reads rotation:"}, {"hides_x", "reads x:"},
+        {"of_image", "reads image:"}, {"of_amount", "reads amount:"}, {"of_rotation", "reads rotation:"}, {"hides_x", "reads x:"}, {"adds_x", "reads x:"},
+        {"seeks", ": sense find: not in a method the engine calls"}, {"finds", ": its: not in the formula of a path"},
         {"turns", "ran out of its 1024 steps"}, {"texts", "no finite number"}, {"nothing", "no finite number"}, {"endless", "no finite number"},
         {"hidden", "refused"},
     };
@@ -1372,7 +1375,7 @@ static void path_breaks(const dgx_ge_anim_t *kind, const dgx_tcl_unit_t *unit, c
             CHECK(a.path && a.x == 3 * 256);
             a.path_by[axis]   = formula_of(kind, unit, procs, broken[i][0]);
             const int  told   = log_lines_with(advance_on, &a, broken[i][1]);
-            const bool logged = strstr(broken[i][1], "reads ") || strstr(broken[i][1], "finite");
+            const bool logged = (strstr(broken[i][1], "reads ") && strcmp(broken[i][0], "adds_x")) || strstr(broken[i][1], "finite");
             const bool right  = told == 1 && errors == (logged ? 0 : 1) && ended_there(&a);
             if (!right) fprintf(stderr, "%s of axis %d: told %d times, %d errors, path %d, at %d %d\n", broken[i][0], axis, told, errors, a.path, (int)a.x, (int)a.y);
             CHECK(right);
@@ -1531,6 +1534,283 @@ static void paths(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
     errors = 0;
 }
 
+/* the scripts of the class SENSES by their numbers; from SENSE_BY on, one for each condition that breaks */
+enum { SENSE_FINDS, SENSE_FINDS_ANY, SENSE_FINDS_CELL, SENSE_NUMBERS, SENSE_FACES, SENSE_NOBODY, SENSE_TELLS, SENSE_SLIPS, SENSE_GOES_ON,
+       SENSE_AFTER, SENSE_LURKS, SENSE_ASKS, SENSE_FLIES, SENSE_BY, SENSE_SCRIPTS = SENSE_BY + 14 };
+/* the params of the class */
+enum { SENSE_HP, SENSE_D, SENSE_DX, SENSE_DY, SENSE_N, SENSE_PARAMS };
+
+/*
+ * Those a sense may find, looked at in their order, each though one was found before it, so the last that fits is found, as
+ * a registry of bodies that comes to a nearer one later; what the senses asked for; and one whose place is asked for then.
+ */
+typedef struct {
+    dgx_ge_sensed_t       them[2];
+    int                   count;
+    dgx_ge_sense_t        asked[8];
+    int                   senses;
+    const dgx_ge_actor_t *flying;
+    int32_t               flown;
+} eyes_t;
+
+static bool eyes_sense(const dgx_ge_actor_t *actor, const dgx_ge_sense_t *query, dgx_ge_sensed_t *found, void *ctx)
+{
+    eyes_t *e   = ctx;
+    bool    any = false;
+    int32_t y, vx, vy;
+
+    CHECK(e->senses < 8);
+    if (e->senses < 8) e->asked[e->senses++] = *query;
+    if (e->flying) dgx_ge_actor_state_at(e->flying, 50, &e->flown, &y, &vx, &vy);
+    for (int i = 0; i < e->count; i++) {
+        const dgx_ge_actor_t *a = e->them[i].actor;
+        if (query->cells != !a || (a && query->kind != 0xFFFF && a->anim->id != query->kind)) continue;
+        if (dgx_ge_actor_sees(actor, query->where, &e->them[i], query->cells)) *found = e->them[i], any = true;
+    }
+    return any;
+}
+
+/* two actors of a kind, of 5 lives at 30, 40 from the one looking and of 4 at 6, 8 */
+static void two_seen(eyes_t *e, dgx_ge_actor_t them[2], const dgx_ge_anim_t *kind)
+{
+    static const int at[2][2] = {{30, 40}, {6, 8}};
+    *e                        = (eyes_t){.count = 2};
+    for (int i = 0; i < 2; i++) {
+        dgx_ge_actor_start(&them[i], kind, 0, 0, 0, 0);
+        them[i].params[SENSE_HP] = 5 - i;
+        e->them[i]               = (dgx_ge_sensed_t){.dx = at[i][0], .dy = at[i][1], .actor = &them[i]};
+    }
+}
+
+/* the actor's lives, distance, offset and n are these */
+static bool sensed_are(const dgx_ge_actor_t *a, int32_t hp, int32_t d, int32_t dx, int32_t dy, int32_t n)
+{
+    const int32_t *p = a->params;
+    const bool     are = p[SENSE_HP] == hp && p[SENSE_D] == d && p[SENSE_DX] == dx && p[SENSE_DY] == dy && p[SENSE_N] == n;
+    if (!are) fprintf(stderr, "script %d: hp %d d %d dx %d dy %d n %d\n", a->script, (int)p[SENSE_HP], (int)p[SENSE_D], (int)p[SENSE_DX], (int)p[SENSE_DY], (int)p[SENSE_N]);
+    return are;
+}
+
+/* an actor of the class at 0, 0 in a script, its params 20, 21 .. 24, that sees by these eyes; its steps of the moment 0 made */
+static void look_by(dgx_ge_actor_t *a, const dgx_ge_anim_t *kind, int script, const dgx_ge_terrain_t *terrain)
+{
+    dgx_ge_actor_start(a, kind, script, 0, 0, 0);
+    a->terrain = terrain;
+    dgx_ge_actor_advance(a, 0, NULL, NULL);
+}
+
+typedef struct {
+    dgx_ge_actor_t         *a;
+    const dgx_ge_anim_t    *kind;
+    int                     script;
+    const dgx_ge_terrain_t *terrain;
+} looking_t;
+
+static void look_now(void *arg)
+{
+    const looking_t *l = arg;
+    look_by(l->a, l->kind, l->script, l->terrain);
+}
+
+/* what is asked of the game, and what the taking is given of the one found and reads of it */
+static void sensed_numbers(const dgx_ge_anim_t *kind, eyes_t *e, const dgx_ge_terrain_t *terrain)
+{
+    dgx_ge_anim_t  other = *kind, unnamed = *kind;
+    dgx_ge_actor_t a, them[2];
+
+    errors   = 0;
+    other.id = 7;
+    two_seen(e, them, kind);
+    them[0].anim             = &other;
+    them[0].params[SENSE_HP] = 100000001; /* more than a float holds */
+    look_by(&a, kind, SENSE_FINDS, terrain);
+    CHECK(sensed_are(&a, 100000001, 50, 30, 40, 24) && a.image == 1 && !a.holding);
+    CHECK(e->senses == 1 && e->asked[0].kind == 7 && !e->asked[0].cells && e->asked[0].radius == 11 && e->asked[0].seen && !e->asked[0].where);
+
+    /* the radius within its limits; of any kind the last there is */
+    two_seen(e, them, kind);
+    look_by(&a, kind, SENSE_FINDS_ANY, terrain);
+    CHECK(sensed_are(&a, 4, 10, 6, 8, 24) && e->senses == 2 && e->asked[0].kind == 0xFFFF && e->asked[0].radius == 0 && e->asked[1].radius == 65535 && !e->asked[1].seen);
+
+    /* whole numbers of an actor, whose kind may have no names; its speed as the one looking faces */
+    them[1].script = 3, them[1].flip = true, them[1].image = -1, them[1].turn = 3, them[1].vx = 640, them[1].vy = -384;
+    unnamed.param_names = NULL;
+    them[1].anim        = &unnamed;
+    look_by(&a, kind, SENSE_NUMBERS, terrain);
+    CHECK(sensed_are(&a, 20, 3, 1, -1, 270));
+    look_by(&a, kind, SENSE_FACES, terrain);
+    CHECK(sensed_are(&a, 20, -150, -250, 8, -6));
+
+    /* a param of the one found goes before what every actor has of that name */
+    static const char *const names[] = {"script", "vx"};
+    dgx_ge_anim_t            named   = *kind;
+    named.param_names = names, named.params = 2;
+    them[1].anim      = &named;
+    them[1].params[0] = 44, them[1].params[1] = 6;
+    look_by(&a, kind, SENSE_NUMBERS, terrain);
+    CHECK(sensed_are(&a, 20, 44, 1, -1, 270));
+
+    /* a cell */
+    *e = (eyes_t){.them = {{.dx = 3, .dy = -4, .tile = 5, .mod = 200, .cell = 100000001}}, .count = 1};
+    look_by(&a, kind, SENSE_FINDS_CELL, terrain);
+    CHECK(sensed_are(&a, 20, 5, 5, 200, 100000001) && e->asked[0].cells);
+    CHECK(errors == 0 && !dgx_ge_expr_its);
+}
+
+/* the taking is called with nobody found, -1 0 0, and copies nothing; its is an error in it */
+static void nobody(const dgx_ge_anim_t *kind, eyes_t *e, const dgx_ge_terrain_t *terrain)
+{
+    const dgx_ge_terrain_t blind = {0}, *const lands[] = {terrain, &blind, NULL};
+    dgx_ge_actor_t         a, them[2];
+
+    two_seen(e, them, kind);
+    for (int i = 0; i < 3; i++) {
+        errors = 0;
+        look_by(&a, kind, SENSE_NOBODY, lands[i]);
+        CHECK(sensed_are(&a, 20, -1, 0, 0, -1) && a.holding && a.image == -1);
+        CHECK(errors == 2 && !strncmp(last_error, "sense find: ", 12));
+        looking_t again = {&a, kind, SENSE_NOBODY, lands[i]};
+        CHECK(log_lines_with(look_now, &again, ": its: hp of nobody") == 1);
+    }
+}
+
+/*
+ * A condition that does what it may not, or breaks: nothing of it is done, it is told once and not asked of the next one,
+ * the taking is not called, though one was found before, and the script ends with an error.
+ */
+static void condition_only_counts(const dgx_ge_anim_t *kind, eyes_t *e, const dgx_ge_terrain_t *terrain)
+{
+    /* what is told, and by Tcl or by the log of the engine alone; in the order of the scripts */
+    static const struct {
+        const char *text;
+        bool        logged;
+    } broken[] = {{": dx: not in a method the engine calls", false}, {": frame: not in a method the engine calls", false},
+                  {": sense find: not in a method the engine calls", false}, {"writes a param", false}, {"writes a variable of the game", false},
+                  {"divide by zero", false}, {"no finite number", true}, {"no finite number", true}, {"ran out of its 1024 steps", false},
+                  {": its: the one found has no wings", false}, {": its: the one found has no tile", false}, {"refused", false},
+                  {"wrong # args", false}, {"divide by zero", false}};
+    dgx_ge_actor_t a, them[2];
+
+    _Static_assert(sizeof broken / sizeof broken[0] == SENSE_SCRIPTS - SENSE_BY, "a text for every condition");
+    for (int i = 0; i < SENSE_SCRIPTS - SENSE_BY; i++) {
+        two_seen(e, them, kind);
+        if (i == SENSE_SCRIPTS - SENSE_BY - 1) them[0].params[SENSE_HP] = 6, them[1].params[SENSE_HP] = 5; /* the first fits, the second breaks it */
+        errors          = 0;
+        looking_t  l    = {&a, kind, SENSE_BY + i, terrain};
+        const int  told = log_lines_with(look_now, &l, broken[i].text);
+        const bool same = sensed_are(&a, 20, 21, 22, 23, 24) && a.x == 0 && a.image == -1 && a.holding && game_values[0] == 7;
+        const bool right = same && told == 1 && errors == (broken[i].logged ? 1 : 2) && !strncmp(last_error, "sense where: ", 13) && !dgx_ge_expr_its;
+        if (!right) fprintf(stderr, "condition %d: told %d times, %d errors, last: %s\n", i, told, errors, last_error);
+        CHECK(right);
+    }
+
+    /* what it tries and catches is not done; a sense that failed and was caught leaves nothing to the next */
+    two_seen(e, them, kind);
+    errors = 0;
+    look_by(&a, kind, SENSE_GOES_ON, terrain);
+    CHECK(sensed_are(&a, 4, 10, 6, 8, 24) && a.x == 0 && a.image == 2 && !a.holding && game_values[0] == 8 && errors == 2);
+    game_values[0] = 7;
+}
+
+/* what the taking writes is told before the next step, or as the script stops at its error; in a rehearsal nothing is told, nor a variable written */
+static void taking_writes(const dgx_ge_anim_t *kind, eyes_t *e, const dgx_ge_terrain_t *terrain)
+{
+    static game_log_t l;
+    dgx_ge_actor_t    a, them[2];
+
+    two_seen(e, them, kind);
+    errors = 0;
+    l      = (game_log_t){.on = -1};
+    dgx_ge_actor_start(&a, kind, SENSE_TELLS, 0, 0, 0);
+    a.terrain = terrain;
+    dgx_ge_actor_advance(&a, 0, hear_game, &l);
+    CHECK(errors == 0 && sensed_are(&a, 8, 10, 22, 23, 24) && game_values[0] == 8);
+    CHECK(l.count == 4 && said_is(&l, 0, &a, DGX_GE_ANIM_PARAM, SENSE_HP) && said_is(&l, 1, &a, DGX_GE_ANIM_PARAM, SENSE_D));
+    CHECK(said_is(&l, 2, &a, DGX_GE_ANIM_VAR, 0) && said_is(&l, 3, &a, DGX_GE_ANIM_SIGNAL, 3));
+
+    /* a step in it: what was written before stays, the script ends */
+    l = (game_log_t){.on = -1};
+    dgx_ge_actor_start(&a, kind, SENSE_SLIPS, 0, 0, 0);
+    a.terrain = terrain;
+    advance_to(&a, 0, 300, 50, hear_game, &l);
+    CHECK(errors == 2 && !strncmp(last_error, "sense find: ", 12) && a.holding && a.image == 1 && a.x == 0);
+    CHECK(sensed_are(&a, 20, 6, 22, 23, 24) && game_values[0] == 9);
+    CHECK(l.count == 2 && said_is(&l, 0, &a, DGX_GE_ANIM_PARAM, SENSE_D) && said_is(&l, 1, &a, DGX_GE_ANIM_VAR, 0));
+
+    errors = 0;
+    dgx_ge_actor_start(&a, kind, SENSE_TELLS, 0, 0, 0);
+    a.terrain = terrain;
+    dgx_ge_actor_rehearse(&a, 0);
+    CHECK(errors == 0 && sensed_are(&a, 8, 10, 22, 23, 24) && game_values[0] == 9 && a.image == 1);
+    game_values[0] = 7;
+}
+
+/* the game that is asked a question moves another actor on */
+static float answer_by_steps(int what, const dgx_ge_actor_t *who, void *ctx)
+{
+    dgx_ge_actor_t *other = ctx;
+    (void)what, (void)who;
+    dgx_ge_actor_advance(other, other->due_ms, NULL, NULL);
+    return 0;
+}
+
+/*
+ * Another actor makes its steps inside a condition: they are steps, with a sense of their own, where what is found for the
+ * first is not to be read; back in the condition its is of the one it was. A path is worked out inside that sense, at the
+ * third level.
+ */
+static void sense_in_sense(const dgx_ge_anim_t *kind, eyes_t *e, const dgx_ge_terrain_t *terrain)
+{
+    static eyes_t          theirs;
+    const dgx_ge_terrain_t beyond = {.sense = eyes_sense, .ctx = &theirs};
+    dgx_ge_actor_t         a, b, flying, them[2], others[2];
+
+    errors = 0;
+    two_seen(e, them, kind);
+    two_seen(&theirs, others, kind);
+    others[1].params[SENSE_HP] = 77;
+    look_by(&flying, kind, SENSE_FLIES, NULL);
+    theirs.flying = &flying;
+    dgx_ge_actor_start(&b, kind, SENSE_LURKS, 0, 0, 0);
+    b.terrain           = &beyond;
+    dgx_ge_expr_ask     = answer_by_steps;
+    dgx_ge_expr_ask_ctx = &b;
+    look_by(&a, kind, SENSE_ASKS, terrain);
+    dgx_ge_expr_ask     = NULL;
+    dgx_ge_expr_ask_ctx = NULL;
+    CHECK(errors == 0 && a.image == 1 && !a.holding && sensed_are(&a, 4, 10, 6, 8, 24)); /* the one of 4 lives fits alone */
+    CHECK(b.image == 1 && !b.holding && sensed_are(&b, 77, 10, 6, 8, 24) && b.x == 2 * 5 * 256 && theirs.senses == 2);
+    CHECK(theirs.flown == 5 * 256 && flying.path && !dgx_ge_expr_its);
+
+    /* over, there is nobody to read of */
+    look_by(&a, kind, SENSE_AFTER, terrain);
+    CHECK(errors == 1 && !strncmp(last_error, "its: hp ", 8) && a.holding && a.params[SENSE_D] == 10);
+}
+
+/* the actors of the class SENSES */
+static void senses(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
+{
+    static const char *const names[SENSE_SCRIPTS] = {"finds", "finds_any", "finds_cell", "numbers", "faces", "nobody", "tells", "slips", "goes_on",
+                                                     "after", "lurks", "asks", "flies", "by_moves", "by_shows", "by_seeks", "by_writes", "by_scores",
+                                                     "by_divides", "by_texts", "by_nothing", "by_turns", "by_wings", "by_tile", "by_hidden", "by_words", "by_first"};
+    static const char *const param_names[SENSE_PARAMS] = {"hp", "d", "dx", "dy", "n"};
+    static const int32_t     initial[SENSE_PARAMS]     = {20, 21, 22, 23, 24};
+    static eyes_t            eyes;
+    const dgx_ge_terrain_t   terrain = {.sense = eyes_sense, .ctx = &eyes};
+    dgx_tcl_proc_t           methods[SENSE_SCRIPTS];
+    dgx_ge_anim_t            kind;
+
+    kind_of(&kind, tcl, unit, procs, "SENSES", methods, names, SENSE_SCRIPTS,
+            (dgx_ge_kind_parts_t){.initial = initial, .params = SENSE_PARAMS, .param_names = param_names, .events = 1});
+    game_values[0] = 7;
+    sensed_numbers(&kind, &eyes, &terrain);
+    nobody(&kind, &eyes, &terrain);
+    condition_only_counts(&kind, &eyes, &terrain);
+    taking_writes(&kind, &eyes, &terrain);
+    sense_in_sense(&kind, &eyes, &terrain);
+    errors = 0;
+}
+
 /* a text run as a script of its own, which no actor runs; false when it does not compile */
 static bool run_text(dgx_tcl_t *tcl, dgx_tcl_unit_t *unit, const char *text)
 {
@@ -1541,8 +1821,8 @@ static bool run_text(dgx_tcl_t *tcl, dgx_tcl_unit_t *unit, const char *text)
 
 /*
  * The commands in a script that no actor runs: one that steps an actor, or asks of it, is an error that names the
- * command, and the next script runs; a question that needs no actor is answered. A goto and a path are written only in
- * a method of a kind of actors, so C calls one, for no actor.
+ * command, and the next script runs; a question that needs no actor is answered. A goto, a path and a sense are written
+ * only in a method of a kind of actors, so C calls one, for no actor.
  */
 static void no_actor(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
 {
@@ -1561,7 +1841,7 @@ static void no_actor(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *pro
         {"timer start 1", "timer start"}, {"timer stop 1", "timer stop"}, {"timer hold 1", "timer hold"}, {"timer go 1", "timer go"},
         {"steer seek 1 2 3 4", "steer seek"}, {"steer flee 1 2 3 4", "steer flee"}, {"steer arrive 1 2 3 4 5", "steer arrive"},
         {"steer pursue 1 2 3 4 5 6", "steer pursue"}, {"steer evade 1 2 3 4 5 6", "steer evade"}, {"steer wander 1 2 3 4", "steer wander"},
-        {"timer ms 1", "timer ms"}, {"pocket count 1", "pocket count"},
+        {"timer ms 1", "timer ms"}, {"pocket count 1", "pocket count"}, {"its hp", "its"},
         {"key held 30", "key held"}, {"key fresh 31", "key fresh"}, {"key pressed 30", "key pressed"},
         {"set ::game(lives) [rnd 5]", NULL}, {"set ::game(lives) [game 1]", NULL}, {"set ::game(lives) [music playing]", NULL},
         {"set ::game(lives) [key held 0]", NULL}, {"set ::game(lives) [key pressed 29]", NULL}, {"set ::game(lives) [expr {int([key axis lx])}]", NULL},
@@ -1584,14 +1864,15 @@ static void no_actor(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *pro
         CHECK(right);
         CHECK(run_text(tcl, &after[i], "incr ::game(score)") && game_values[0] == i + 1);
     }
-    const dgx_tcl_proc_t away = dgx_tcl_proc_at(tcl, unit, (uint32_t)method_number(procs, "AWAY", "away"));
-    errors                    = 0;
-    CHECK(dgx_tcl_method_call(tcl, dgx_tcl_class_find(tcl, unit, "AWAY", 4), away, NULL, NULL, 0, 100, NULL) == DGX_TCL_CALLED_FAILED);
-    CHECK(errors == 1 && !strcmp(last_error, "goto: no actor runs this script"));
-    const dgx_tcl_proc_t led = dgx_tcl_proc_at(tcl, unit, (uint32_t)method_number(procs, "AWAY", "led"));
-    errors                   = 0;
-    CHECK(dgx_tcl_method_call(tcl, dgx_tcl_class_find(tcl, unit, "AWAY", 4), led, NULL, NULL, 0, 100, NULL) == DGX_TCL_CALLED_FAILED);
-    CHECK(errors == 1 && !strcmp(last_error, "path: no actor runs this script"));
+    static const char *const methods[][2] = {{"away", "goto"}, {"led", "path"}, {"finds", "sense find"}, {"finds_where", "sense where"}};
+    for (int i = 0; i < (int)(sizeof methods / sizeof methods[0]); i++) {
+        const dgx_tcl_proc_t method = dgx_tcl_proc_at(tcl, unit, (uint32_t)method_number(procs, "AWAY", methods[i][0]));
+        char                 wanted[64];
+        errors = 0;
+        snprintf(wanted, sizeof wanted, "%s: no actor runs this script", methods[i][1]);
+        CHECK(dgx_tcl_method_call(tcl, dgx_tcl_class_find(tcl, unit, "AWAY", 4), method, NULL, NULL, 0, 100, NULL) == DGX_TCL_CALLED_FAILED);
+        CHECK(errors == 1 && !strcmp(last_error, wanted));
+    }
     errors = 0;
 }
 
@@ -1675,6 +1956,7 @@ static void link_and_load(const char *path, const char *procs, const char *big, 
     shot_of_tcl(&tcl, &unit, procs);
     game_vars(&tcl, &unit, procs);
     paths(&tcl, &unit, procs);
+    senses(&tcl, &unit, procs);
     no_actor(&tcl, &unit, procs);
     too_many_variables(&tcl, big);
     dgx_tcl_deinit(&tcl);

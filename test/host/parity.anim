@@ -510,7 +510,41 @@ script wanders
     frame STAND 10ms
     goto wanders
 
-group up: stand, walk, turned, tints, tells, cells, appears, gifts, kept, timers, musics, leaves, dice, edges, asks, keys, waits, bag, hands, draws, shoots, hurries, arms, scores, strikes, rests, paths, steers
+# those of test_tcl_parity.c around it, each step a sense into the two params: one nearer that does not fit, a radius
+# worked out, one behind a hedge and the same looked for by eye, all of it again as the actor is turned; cells; nobody
+script senses
+    sense WALKER within 100 where its.hurts >= 4 into steps, hurts
+    frame STAND 10ms
+    sense any within 30 + hurts into _, steps, hurts
+    frame WALK_1 10ms
+    sense any within 2 + steps into steps, hurts
+    frame WALK_2 10ms
+    sense WALKER within 100 where its.hurts > 4 into _, steps, _, hurts = its.steps
+    frame STAND 10ms
+    sense WALKER within 100 seen where its.hurts > 4 into _, _, steps, hurts = its.steps * 2 + hurts
+    frame WALK_1 10ms
+    set hurts 90
+    flip
+    rotate 90
+    sense WALKER within 100 where its.flip and its.rotation == hurts into _, steps, hurts
+    frame WALK_2 10ms
+    sense any within 100 where its.image == 3 and its.script == 1 into _, _, _, steps = its.vx * 100, hurts = its.vy * 100
+    frame STAND 10ms
+    sense cell within 60 where its.mod >= 2 into steps, hurts
+    frame WALK_1 10ms
+    sense cell within 60 seen where its.mod >= 2 into _, _, steps, hurts = its.cell
+    frame WALK_2 10ms
+    sense cell within steps * steps * 1000 into steps, _, _, hurts = its.tile * 10 + its.mod
+    frame STAND 10ms
+    sense cell within 60 where its.mod > 200 into hurts
+    frame WALK_1 10ms
+    sense WALKER within hurts * 1000 into steps, _, hurts, hurts = its.hurts
+    frame WALK_2 10ms
+    rotate to 0
+    flip
+    goto senses
+
+group up: stand, walk, turned, tints, tells, cells, appears, gifts, kept, timers, musics, leaves, dice, edges, asks, keys, waits, bag, hands, draws, shoots, hurries, arms, scores, strikes, rests, paths, steers, senses
 
 on stop: walk -> stand branch
 on stop: turned -> stand end

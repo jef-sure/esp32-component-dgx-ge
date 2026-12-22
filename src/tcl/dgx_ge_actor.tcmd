@@ -16,7 +16,8 @@ owner dgx_ge_actor_t params 4 set
 field x y vx vy now image amount rotation
 
 # names of the pack, which the packer gives in the module's CONSTANTS file: pictures, masks, points of pictures,
-# kinds (animations of the pack), dialogs (the musics and the timers are in sets of their own)
+# kinds (animations of the pack; for sense also any, -1, and cell, -2), dialogs (the musics and the timers are in sets of
+# their own)
 enum image
 enum mask
 enum point
@@ -57,10 +58,11 @@ command accel {x float} {y float}
 # the place by a formula of t: two methods of t, the seconds from now as a float, each giving a number of points, forward
 # and down along the axes the actor has now, from where it is now. They are called as often as it is moved, until a
 # velocity, an accel, a steer or another path. They only work out: params are read as they are then; a step, a question
-# (game, rnd, key, timer, music, pocket count), a param or a variable of the game written is an error of Tcl. A field
+# (game, rnd, key, timer, music, pocket count, its), a param or a variable of the game written is an error of Tcl. A field
 # read (x y vx vy now image amount rotation) is no number, and ends the path even when that error is caught; a variable
 # of the game read is not refused, though the place should not depend on it. A formula with an error, or with no finite
-# number, ends the path: the actor stays where it was, its velocity 0, and its script goes on
+# number, ends the path: the actor stays where it was, its velocity 0, and its script goes on. When the levels of
+# light_depth are used up the interpreter refuses the call, and the path ends too, though its formula is right
 command path {x method} {y method}
 command masks {list args mask}
 # what is held at a point: the picture it is shown by from now (-1 none; of a series its first); let go, and a shot of a
@@ -101,10 +103,20 @@ command cell clear {c int}
 command appear {k kind} {e event} {x float} {y float} {-left} {-with list {}}
 command vanish
 
-# the nearest one of a kind (any, cell) within a radius: into is called with its distance (-1 none) and offset, where
-# (sense where) with each one looked at, its. its params
-command sense find {what any} {radius float} {into method} {-seen}
-command sense where {what any} {radius float} {cond method} {into method} {-seen}
+# the nearest one of a kind within a radius of so many points (rounded, 0..65535), -1 an actor of any kind, -2 a cell of
+# the grid; -seen: only one that a look reaches within it, by what the tiles veil; sense where: only one of which cond
+# gives a number that is not 0. Then into is called, whether one was found or not, with three whole numbers: how far it is,
+# -1 nobody, and the offset to it, forward and down, 0 0 with nobody. Both are methods of the class, exported.
+# cond has no parameters. It only works out: it reads the params and the fields and asks (its, game, rnd, key, ...); a
+# step, a param or a variable of the game written is an error of Tcl. When it fails, or gives no finite number, no other
+# is looked at, into is not called, and sense ends with an error.
+# into may write params and variables of the game, told to the game before the next step; a step in it is an error. When it
+# fails, what it has written stays, and sense ends with an error.
+# its, in these two: of the one looked at or found, a param by the name its kind gives it, else vx vy (floats, along the
+# axes of the one looking), image, script, flip, rotation; of a cell tile, mod, cell (its number of the game). Elsewhere,
+# with nobody found, and for a name it has not, an error
+command sense find {what kind} {radius float} {into method} {-seen}
+command sense where {what kind} {radius float} {cond method} {into method} {-seen}
 command its {name any}
 
 # the velocity steered (Reynolds) toward a place, away from it, toward it slowing within a radius, toward or away from where

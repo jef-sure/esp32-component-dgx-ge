@@ -177,10 +177,12 @@ oo::class create GAME {
 # a script of no actor
 proc bonus {} {incr ::game(score) 10}
 
-# a goto and nothing before it, and a path the same
+# a goto and nothing before it, a path and the senses the same
 oo::class create AWAY {
     method away {} {goto away}
     method led {} {path away away}
+    method finds {} {sense find -1 10 away}
+    method finds_where {} {sense where -1 10 away away}
 }
 
 # a kind that goes by formulas of t, after 3 points at a velocity: whole ones, one past any place, and ones that
@@ -241,10 +243,73 @@ oo::class create PATHS {
     method of_amount {t} {return $amount}
     method of_rotation {t} {return $rotation}
     method hides_x {t} {catch {expr {$x + 1}}; return 1}
+    method adds_x {t} {expr {$x + 1}}
+    method seeks {t} {sense find -1 100 goes}
+    method finds {t} {its image}
     method turns {t} {while 1 {}}
     method texts {t} {return far}
     method nothing {t} {}
     method endless {t} {expr {1 / 0.0}}
     method hidden {t} {return 1}
     unexport hidden
+}
+
+# a kind that senses others (-1 any, -2 a cell, else the number of a kind): what is found goes into its params, by takings that
+# copy it, and by some that do what they may not or find an error; conditions of all sorts
+oo::class create SENSES {
+    variable hp d dx dy n rotation
+    method finds {} {sense find 7 10.5 copies -seen; frame 1 100}
+    method finds_any {} {sense find -1 -5 copies; sense find -1 1e9 copies; frame 1 100}
+    method finds_cell {} {sense find -2 100 copies_cell; frame 1 100}
+    method numbers {} {sense find -1 100 copies_numbers; frame 1 100}
+    method faces {} {rotate 90; sense find -1 100 copies_speed; frame 1 100}
+    method nobody {} {sense find 5 100 copies; sense find 5 100 asks_hp; frame 1 100}
+    method tells {} {sense find -1 100 writes_all; signal 3; frame 1 100}
+    method slips {} {frame 1 100; sense find -1 100 steps_too; set n 9; frame 2 100}
+    method goes_on {} {catch {sense where -1 100 divides copies}; catch {sense find -1 100 steps_too}; sense where -1 100 hides copies; frame 2 100}
+    method after {} {sense find -1 100 copies; catch {its hp}; its hp; frame 1 100}
+    method lurks {} {catch {set n [its hp]}; dx 5; sense find -1 100 copies; frame 1 100}
+    method asks {} {sense where -1 100 asks_game copies; frame 1 100}
+    method flies {} {path along along; frame 1 1000}
+    method along {t} {expr {100 * $t}}
+
+    method copies {found x y} {set d $found; set dx $x; set dy $y; if {$found >= 0} {set hp [its hp]}}
+    method copies_cell {found x y} {set d $found; set dx [its tile]; set dy [its mod]; set n [its cell]}
+    method copies_numbers {found x y} {set d [its script]; set dx [its flip]; set dy [its image]; set n [its rotation]}
+    method copies_speed {found x y} {set d [expr {round([its vx] * 100)}]; set dx [expr {round([its vy] * 100)}]; set dy $x; set n $y}
+    method asks_hp {found x y} {set n $found; set n [its hp]}
+    method writes_all {found x y} {set d $found; incr ::game(score); set hp 8}
+    method steps_too {found x y} {set d 6; incr ::game(score); dx 1; set hp 0}
+
+    method hides {} {catch {dx 1}; catch {set hp 0}; catch {incr ::game(score)}; return 1}
+    method asks_game {} {expr {[its hp] + [game 1] + [its hp] + [rnd 0] + $rotation == 8}}
+
+    method by_moves {} {sense where -1 100 moves copies; set n 9; frame 1 100}
+    method by_shows {} {sense where -1 100 shows copies; set n 9; frame 1 100}
+    method by_seeks {} {sense where -1 100 seeks copies; set n 9; frame 1 100}
+    method by_writes {} {sense where -1 100 writes copies; set n 9; frame 1 100}
+    method by_scores {} {sense where -1 100 scores copies; set n 9; frame 1 100}
+    method by_divides {} {sense where -1 100 divides copies; set n 9; frame 1 100}
+    method by_texts {} {sense where -1 100 texts copies; set n 9; frame 1 100}
+    method by_nothing {} {sense where -1 100 nothing copies; set n 9; frame 1 100}
+    method by_turns {} {sense where -1 100 turns copies; set n 9; frame 1 100}
+    method by_wings {} {sense where -1 100 wings copies; set n 9; frame 1 100}
+    method by_tile {} {sense where -1 100 tile copies; set n 9; frame 1 100}
+    method by_hidden {} {sense where -1 100 hidden copies; set n 9; frame 1 100}
+    method by_words {} {sense where -1 100 copies copies; set n 9; frame 1 100}
+    method by_first {} {sense where -1 100 first copies; set n 9; frame 1 100}
+    method moves {} {dx 1}
+    method shows {} {frame 1 100}
+    method seeks {} {sense find -1 100 copies}
+    method writes {} {set hp 0; return 1}
+    method scores {} {set ::game(score) 0; return 1}
+    method divides {} {expr {1 / 0}}
+    method texts {} {return far}
+    method nothing {} {}
+    method turns {} {while 1 {}}
+    method wings {} {its wings}
+    method tile {} {its tile}
+    method hidden {} {return 1}
+    unexport hidden
+    method first {} {expr {[its hp] / ([its hp] - 5)}}
 }

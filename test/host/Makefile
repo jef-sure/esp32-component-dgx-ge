@@ -509,8 +509,8 @@ $(BUILD)/parity/parity_anim.h $(BUILD)/parity/parity.tcmd &: make_parity.py pari
 $(BUILD)/tcl_parity.dgxt $(BUILD)/tcl_parity.procs &: tcl_parity.tcl $(BUILD)/parity/parity.tcmd tcl_game.tcmd $(TCMDS) $(TCLC) | $(BUILD)
 	$(TCLC) $(addprefix -c ,$(TCMDS)) -c $(BUILD)/parity/parity.tcmd -c tcl_game.tcmd -g -p $(BUILD)/tcl_parity.procs -o $(BUILD)/tcl_parity.dgxt tcl_parity.tcl
 
-$(BUILD)/test_tcl_parity: test_tcl_parity.c test_tcl.h $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(TCL_GEN) tcl_game.h $(GAME_GEN) $(BUILD)/parity/parity_anim.h $(ROOT)/src/dgx_ge_actor_tcl.h $(HEADERS) | $(BUILD)
-	$(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) -I$(BUILD)/parity -I. $(CFLAGS) test_tcl_parity.c $(BUILD)/tcl_game_desc.c $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c -lm -o $@
+$(BUILD)/test_tcl_parity: test_tcl_parity.c test_tcl.h $(ENGINE_SRCS) $(ROOT)/src/dgx_ge_tiles.c $(BUILD)/test_pack.h $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(TCL_GEN) tcl_game.h $(GAME_GEN) $(BUILD)/parity/parity_anim.h $(ROOT)/src/dgx_ge_actor_tcl.h $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) -I$(BUILD)/parity -I. $(CFLAGS) test_tcl_parity.c $(BUILD)/tcl_game_desc.c $(ENGINE_SRCS) $(ROOT)/src/dgx_ge_tiles.c $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(DGX_SRCS) -lm -o $@
 
-run-test_tcl_parity: $(BUILD)/test_tcl_parity $(BUILD)/tcl_parity.dgxt $(BUILD)/tcl_parity.procs
-	./$(BUILD)/test_tcl_parity $(BUILD)/tcl_parity.dgxt $(BUILD)/tcl_parity.procs
+run-test_tcl_parity: $(BUILD)/test_tcl_parity $(BUILD)/tcl_parity.dgxt $(BUILD)/tcl_parity.procs $(BUILD)/test.pack
+	./$(BUILD)/test_tcl_parity $(BUILD)/tcl_parity.dgxt $(BUILD)/tcl_parity.procs $(BUILD)/test.pack

@@ -43,8 +43,8 @@ bool dgx_ge_tcl_in_step(dgx_tcl_call_t *call, const char *name);
 /*
  * What the engine calls a method of a kind for, to take its answer at once, and what that method may do besides
  * arithmetic: nothing, for the place of a path by t, which depends on t and the params alone; for a condition of sense,
- * ask and read the fields; for the one that takes what sense has found, write params too. The rules of the keys of a
- * script are called so as well. None of them makes a step of the script.
+ * ask and read the fields; for the one that takes what sense has found, write params and variables of the game too. The
+ * rules of the keys of a script are called so as well. None of them makes a step of the script.
  */
 typedef enum {
     ASK_NOTHING, /* no such call: a step of a script, or a script of no actor */
@@ -59,6 +59,9 @@ ask_t dgx_ge_actor_tcl_asked(const void *owner);
 
 /* A formula of a path has read this field of its actor: whatever it answers, it has no number. */
 void dgx_ge_actor_tcl_field_read(const char *name);
+
+/* A method the engine calls was refused to write this: the log says so when the call ends with an error. */
+void dgx_ge_actor_tcl_write_refused(const char *what);
 
 /*
  * What the script has changed since the last step it made, told to the game now, before the next is made: the params
@@ -85,6 +88,23 @@ void dgx_ge_actor_tcl_enter(dgx_ge_actor_t *a, int script);
  * answers, at any time of the rule; true when it is in a new script.
  */
 bool dgx_ge_actor_tcl_hold(dgx_ge_actor_t *a);
+
+/*
+ * The nearest of what is looked for, answered by the terrain of the actor: actors of a kind of the pack by its number, or of
+ * any, or cells, within a radius (points, rounded, within 0..65535), with seen only those a look reaches; with cond (NULL
+ * none) those of which that method gives a number that is not 0. Then into is called with the distance, -1 nobody found,
+ * and the offset along the axes of the actor, whole points; what it writes is told as the script's own changes are. NULL,
+ * or what failed: the condition, and then into is not called, or into itself, and then what it wrote before stays.
+ */
+enum { SENSE_ANY = -1, SENSE_CELL = -2 };
+const char *dgx_ge_actor_tcl_sense(dgx_ge_actor_t *a, int32_t what, float radius, const dgx_tcl_proc_t *cond, dgx_tcl_proc_t into, bool seen);
+
+/*
+ * Of the one a sense has found (dgx_ge_expr_its, not NULL), by name: a param as its kind names it, or else what every actor
+ * has: its velocity along the axes of the one looking, picture, script, flip, rotation; of a cell its tile, mod and
+ * number. False: it has none such.
+ */
+bool dgx_ge_actor_tcl_its(dgx_tcl_str_t name, dgx_tcl_number_t *v);
 
 /* The masks of collisions active from now, a bit each; the hits said before are no more. */
 void dgx_ge_actor_tcl_masks(dgx_ge_actor_t *a, uint16_t masks);

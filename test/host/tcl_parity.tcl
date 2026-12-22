@@ -432,6 +432,53 @@ oo::class create PARITY {
         set steps [steer wander 60 10 30 $steps]
         frame STAND 10
     }
+
+    method senses {} {
+        sense where WALKER 100 hurt_4 into_d_dx
+        frame STAND 10
+        sense find any [expr {30 + $hurts}] into_dx_dy
+        frame WALK_1 10
+        sense find any [expr {2 + $steps}] into_d_dx
+        frame WALK_2 10
+        sense where WALKER 100 hurt_more copies_steps
+        frame STAND 10
+        sense where WALKER 100 hurt_more adds_steps -seen
+        frame WALK_1 10
+        set hurts 90
+        flip
+        rotate 90
+        sense where WALKER 100 turned_so into_dx_dy
+        frame WALK_2 10
+        sense where any 100 shows_so copies_speed
+        frame STAND 10
+        sense where cell 60 grown into_d_dx
+        frame WALK_1 10
+        sense where cell 60 -seen grown copies_cell
+        frame WALK_2 10
+        sense find cell [expr {$steps * $steps * 1000}] copies_tile
+        frame STAND 10
+        sense where cell 60 overgrown into_hurts
+        frame WALK_1 10
+        sense find WALKER [expr {$hurts * 1000}] copies_hurts
+        frame WALK_2 10
+        rotate 0 -to
+        flip
+    }
+    method hurt_4 {} {expr {[its hurts] >= 4}}
+    method hurt_more {} {expr {[its hurts] > 4}}
+    method turned_so {} {expr {[its flip] && [its rotation] == $hurts}}
+    method shows_so {} {expr {[its image] == 3 && [its script] == 1}}
+    method grown {} {expr {[its mod] >= 2}}
+    method overgrown {} {expr {[its mod] > 200}}
+    method into_d_dx {d dx dy} {set steps $d; set hurts $dx}
+    method into_dx_dy {d dx dy} {set steps $dx; set hurts $dy}
+    method into_hurts {d dx dy} {set hurts $d}
+    method copies_steps {d dx dy} {set steps $dx; if {$d >= 0} {set hurts [its steps]}}
+    method adds_steps {d dx dy} {set steps $dy; if {$d >= 0} {set hurts [expr {[its steps] * 2 + $hurts}]}}
+    method copies_speed {d dx dy} {if {$d >= 0} {set steps [expr {round([its vx] * 100)}]; set hurts [expr {round([its vy] * 100)}]}}
+    method copies_cell {d dx dy} {set steps $dy; if {$d >= 0} {set hurts [its cell]}}
+    method copies_tile {d dx dy} {set steps $d; if {$d >= 0} {set hurts [expr {[its tile] * 10 + [its mod]}]}}
+    method copies_hurts {d dx dy} {set steps $d; set hurts $dy; if {$d >= 0} {set hurts [its hurts]}}
 }
 
 # messages for the tests that listen to one of them closely: an event of the file, others appearing with params, one
@@ -496,6 +543,10 @@ oo::class create CHANGES {
     method pursues {} {incr hurts; steer pursue 60 10 3 4 5 6; frame STAND 200}
     method evades {} {incr hurts; steer evade 60 10 3 4 5 6; frame STAND 200}
     method wanders {} {incr hurts; steer wander 60 10 0 0; frame STAND 200}
+    method finds {} {incr hurts; sense find WALKER 100 found; frame STAND 200}
+    method finds_where {} {incr hurts; sense where WALKER 100 fits found; frame STAND 200}
+    method fits {} {return 1}
+    method found {d dx dy} {set steps 77}
 }
 
 # words out of range, each an error of its command the game hears nothing of
@@ -574,4 +625,10 @@ oo::class create WRONG {
     method hidden_n {} {frame -1 100 -n 1}
     method series_first {} {frame [expr {40000 | 1 << 16}] 100}
     method series_last {} {frame [expr {32766 | 3 << 16}] 100 -n 0}
+    method find_past {} {sense find 65535 100 found; frame STAND 100}
+    method find_below {} {sense find -3 100 found; frame STAND 100}
+    method where_past {} {sense where 70000 100 fits found; frame STAND 100}
+    method its_outside {} {its image; frame STAND 100}
+    method found {d dx dy} {frame FALLEN 100}
+    method fits {} {return 1}
 }

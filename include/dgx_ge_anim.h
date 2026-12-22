@@ -404,7 +404,8 @@ typedef struct dgx_ge_sense {
     bool           cells;  /* cells of a grid (not empty), not bodies */
     int            x, y;   /* where the one looking is, points of the scene */
     int            radius; /* points */
-    const uint8_t *where;  /* an expression of the one looking that the one found must make not 0 (its.); NULL none */
+    const uint8_t *where;  /* an expression of the one looking that the one found must make not 0 (its.), of a kind of Tcl what
+                              stands for its method; for dgx_ge_actor_sees alone, good during the sense; NULL none */
     bool           seen;   /* only one the look reaches within radius, as the terrain's sight says (sense ... seen) */
 } dgx_ge_sense_t;
 
@@ -422,7 +423,10 @@ typedef struct dgx_ge_sensed {
  * not of owner (the one looking, and what it holds), that makes where not 0.
  * Bodies that are no actors (dgx_ge_collisions_actor) are not seen.
  */
-/* Does where of the one looking hold of one found (its. reads it: a cell when cells)? NULL where: yes. For the answers to a sense. */
+/*
+ * Does where of the one looking hold of one found (its. reads it: a cell when cells)? NULL where: yes. For the answers to a
+ * sense. One of a kind of Tcl calls its method; when that breaks, no other is asked in this sense, and the answer is no.
+ */
 bool dgx_ge_actor_sees(const dgx_ge_actor_t *looking, const uint8_t *where, const dgx_ge_sensed_t *found, bool cells);
 
 struct dgx_ge_collisions;

@@ -3,9 +3,9 @@
  * dgx_tclc -H declares for them. The owner of each is the actor whose light context runs the method of its script
  * (dgx_ge_anim.c, tcl_steps). A frame, the moves between frames, paths by formulas and steering, what a script tells the
  * game (signals, sounds, music, tints, timers, cells, its holder, others that appear), its masks, contacts and hits, its
- * hands and pockets, the transitions, and what it asks (the game, its dice, keys, timers, music, how many of a kind it
- * has) do what the steps and the expressions of the code do, with the params, the variables of the game, the fields, the
- * turns and the velocities; the other commands do nothing yet and answer OK.
+ * hands and pockets, what it senses, the transitions, and what it asks (the game, its dice, keys, timers, music, how many
+ * of a kind it has) do what the steps and the expressions of the code do, with the params, the variables of the game, the
+ * fields, the turns and the velocities; the other commands, those of the rules of keys, do nothing yet and answer OK.
  * Copyright (c) 2026 Anton Petrusevich
  *     Author: Anton Petrusevich
  */
@@ -158,14 +158,22 @@ dgx_tcl_number_t dgx_ge_tcl_field_get(void *owner, uint32_t field)
 }
 
 /*
- * A param written by a script: the game is told of the change, a rehearsal tells nobody. Of the methods the engine calls
- * only the one that takes what sense has found may write them.
+ * May a script of this owner write a param or a variable of the game now: in a step, and of the methods the engine calls in
+ * the one that takes what a sense has found; false, the log to tell what it was, in the others.
  */
+static bool may_write(const void *owner, const char *what)
+{
+    const ask_t asked = dgx_ge_actor_tcl_asked(owner);
+    if (asked == ASK_NOTHING || asked == ASK_TAKING) return true;
+    dgx_ge_actor_tcl_write_refused(what);
+    return false;
+}
+
+/* A param written by a script: the game is told of the change, a rehearsal tells nobody. */
 dgx_tcl_status_t dgx_ge_tcl_param_set(void *owner, uint32_t param, int32_t value)
 {
     if (param >= DGX_GE_ANIM_PARAMS) return DGX_TCL_ERROR; /* never: a class with more variables than the actor holds is not loaded */
-    const ask_t asked = dgx_ge_actor_tcl_asked(owner);
-    if (asked != ASK_NOTHING && asked != ASK_TAKING) return DGX_TCL_ERROR;
+    if (!may_write(owner, "a param")) return DGX_TCL_ERROR;
     dgx_ge_actor_tcl_param_set(owner, (int)param, value);
     return DGX_TCL_OK;
 }
@@ -564,22 +572,36 @@ dgx_tcl_status_t dgx_ge_tcl_vanish(dgx_tcl_call_t *call)
     return told(call, dgx_ge_actor_tcl_say(call->owner, DGX_GE_ANIM_VANISH, 0));
 }
 
-dgx_tcl_status_t dgx_ge_tcl_find(dgx_tcl_call_t *call, dgx_tcl_str_t what, float radius, dgx_tcl_proc_t into, bool seen)
+/* the nearest one looked for, given to a method; cond NULL: any will do. The error of a method that failed is told already; the command ends with one too */
+static dgx_tcl_status_t sense(dgx_tcl_call_t *call, const char *name, int32_t what, float radius, const dgx_tcl_proc_t *cond, dgx_tcl_proc_t into, bool seen)
 {
-    (void)call;
-    return DGX_TCL_OK;
+    dgx_tcl_status_t end;
+    if (!begins(call, name, &end)) return end;
+    if (!within(call, name, what, SENSE_CELL, UINT16_MAX - 1)) return DGX_TCL_ERROR; /* 65535 is no kind */
+    const char *const failed = dgx_ge_actor_tcl_sense(call->owner, what, radius, cond, into, seen);
+    return failed ? dgx_tcl_errorf(call, "%s: its %s failed", name, failed) : DGX_TCL_OK;
 }
 
-dgx_tcl_status_t dgx_ge_tcl_where(dgx_tcl_call_t *call, dgx_tcl_str_t what, float radius, dgx_tcl_proc_t cond, dgx_tcl_proc_t into, bool seen)
+dgx_tcl_status_t dgx_ge_tcl_find(dgx_tcl_call_t *call, int32_t what, float radius, dgx_tcl_proc_t into, bool seen)
 {
-    (void)call;
-    return DGX_TCL_OK;
+    return sense(call, "sense find", what, radius, NULL, into, seen);
 }
 
+dgx_tcl_status_t dgx_ge_tcl_where(dgx_tcl_call_t *call, int32_t what, float radius, dgx_tcl_proc_t cond, dgx_tcl_proc_t into, bool seen)
+{
+    return sense(call, "sense where", what, radius, &cond, into, seen);
+}
+
+/* of the one a sense of this actor has found, in the methods that sense calls; elsewhere an error, whatever another looks for meanwhile */
 dgx_tcl_status_t dgx_ge_tcl_its(dgx_tcl_call_t *call, dgx_tcl_str_t name)
 {
-    (void)call;
-    return DGX_TCL_OK;
+    dgx_tcl_number_t v;
+    if (!of_actor(call, "its") || !may_ask(call, "its")) return DGX_TCL_ERROR;
+    const ask_t asked = dgx_ge_actor_tcl_asked(call->owner);
+    if (asked != ASK_CONDITION && asked != ASK_TAKING) return dgx_tcl_errorf(call, "its: %s is read only in the methods that sense calls", name.text);
+    if (!dgx_ge_expr_its) return dgx_tcl_errorf(call, "its: %s of nobody: the sense has found none", name.text);
+    if (!dgx_ge_actor_tcl_its(name, &v)) return dgx_tcl_errorf(call, "its: the one found has no %s", name.text);
+    return v.is_float ? dgx_tcl_return_float(call, v.f) : dgx_tcl_return_int(call, v.i);
 }
 
 /* the velocity steered one of the ways, by the numbers of it */
@@ -800,11 +822,11 @@ dgx_tcl_status_t dgx_ge_tcl_timer_ms(dgx_tcl_call_t *call, int32_t t)
     return dgx_tcl_return_int(call, dgx_ge_expr_timer((unsigned)t, ((const dgx_ge_actor_t *)call->owner)->due_ms));
 }
 
-/* before a script writes a variable of the game: a rehearsal leaves it as it is, a method the engine calls may not; ctx, the values */
+/* before a script writes a variable of the game: a rehearsal leaves it as it is, one that may not is refused; ctx, the values */
 static dgx_tcl_write_t var_write(void *ctx, void *owner, int field, const dgx_tcl_field_value_t *value)
 {
     const int32_t *values = ctx;
-    if (dgx_ge_actor_tcl_asked(owner) != ASK_NOTHING) return DGX_TCL_WRITE_REFUSE;
+    if (!may_write(owner, "a variable of the game")) return DGX_TCL_WRITE_REFUSE;
     return dgx_ge_actor_tcl_var_set(owner, field, value->number.i != values[field]) ? DGX_TCL_WRITE_IT : DGX_TCL_WRITE_SKIP;
 }
 

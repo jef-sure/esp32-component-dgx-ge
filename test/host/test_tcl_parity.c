@@ -17,10 +17,13 @@
 #include "dgx_ge_timer_cmds.h"
 #include "dgx_ge_game.h"
 #include "dgx_ge_mask.h"
+#include "dgx_ge_pack.h"
 #include "dgx_ge_pockets.h"
+#include "dgx_ge_tiles.h"
 #include "dgx_ge_timers.h"
 #include "tcl_game_desc.h"
 #include "parity_anim.h"
+#include "test_pack.h"
 
 #define EVERY_MS  5
 #define MESSAGES  512
@@ -48,11 +51,12 @@ typedef struct {
 } log_t;
 
 static dgx_ge_anim_t code, tcl_kind; /* the kind of DGAN and the same of Tcl */
+static dgx_ge_anim_t stranger, stranger_tcl; /* the same of another number in the pack */
 static bool          visited[PARITY_SCRIPTS];
 static int           changes[PARITY_PARAMS]; /* the moments of the last run at which a param was another than before */
 
-/* what a machine changes of the game: its dice, its variables, its pockets and the things drawn out of them */
-enum { VARS = sizeof(tcl_game_t) / sizeof(int32_t), PLACES = 3 };
+/* what a machine changes of the game: its dice, its variables, its pockets and the things drawn out of them; and those its actors may sense */
+enum { VARS = sizeof(tcl_game_t) / sizeof(int32_t), PLACES = 3, HERD = 5 };
 typedef struct {
     uint32_t         dice;
     int32_t          values[VARS];
@@ -61,6 +65,8 @@ typedef struct {
     dgx_ge_pocket_t  places[PLACES];
     dgx_ge_actor_t   hands[DGX_GE_ANIM_CARRIED];
     dgx_ge_pockets_t pockets;
+    dgx_ge_actor_t   herd[HERD];
+    dgx_ge_collisions_t *bodies;
 } store_t;
 #define STORE_OF(s, kind)                                           \
     {.vars    = {.values = s.values, .count = VARS},                \
@@ -83,6 +89,8 @@ static int script_number(const char *script)
     return 0;
 }
 
+static void herd_begins(store_t *s, const dgx_ge_anim_t *kind, const dgx_ge_anim_t *other);
+
 /* both games as they begin; the pockets: things that stand, two on their way with params of their own, some of a kind of shots */
 static void stores_begin(void)
 {
@@ -97,6 +105,8 @@ static void stores_begin(void)
     memcpy(store_tcl.places, places, sizeof places);
     memset(store.hands, 0, sizeof store.hands);
     memset(store_tcl.hands, 0, sizeof store_tcl.hands);
+    herd_begins(&store, &code, &stranger);
+    herd_begins(&store_tcl, &tcl_kind, &stranger_tcl);
 }
 
 /* the rest of the game, which the scripts only ask, the same for both machines at a moment */
@@ -132,7 +142,54 @@ static uint8_t ground_sides(const dgx_ge_actor_t *actor, int32_t x, int32_t y, i
                      (solid(mask, x - r, y) ? DGX_GE_TOUCH_LEFT : 0) | (solid(mask, x + r, y) ? DGX_GE_TOUCH_RIGHT : 0));
 }
 
-static const dgx_ge_terrain_t ground = {.touches = ground_touches, .sides = ground_sides};
+/*
+ * What the actors of a scene sense, round 160, 100: the bodies of the herd of their machine, and cells of 8 by 8 from
+ * 120, 76, 12 across: a hedge no look goes through at 184, 100, and some others, grown 1, 2 or 3 (mod).
+ */
+enum { COLS = 12, ROWS = 6 };
+static dgx_ge_pack_t    pack;
+static dgx_ge_tileset_t tiles;
+static uint16_t         cells[ROWS * COLS] = {[1 * COLS] = TEST_TILES_TILE_FLOOR, [3 * COLS + 6] = TEST_TILES_TILE_BLOCK, [3 * COLS + 8] = TEST_TILES_TILE_HEDGE,
+                                              [3 * COLS + 9] = TEST_TILES_TILE_FLOOR, [5 * COLS + 1] = TEST_TILES_TILE_FLOOR};
+static uint8_t          mods[ROWS * COLS] = {[1 * COLS] = 3, [3 * COLS + 6] = 1, [3 * COLS + 9] = 2, [5 * COLS + 1] = 1};
+static dgx_ge_grid_t    field = {.tileset = &tiles, .cells = cells, .mods = mods, .cols = COLS, .rows = ROWS, .x = 120, .y = 76};
+static int              sensed; /* how many senses of either machine have found one since this was last 0 */
+
+static void herd_begins(store_t *s, const dgx_ge_anim_t *kind, const dgx_ge_anim_t *other)
+{
+    static const struct {
+        int     x, y, script, image;
+        int32_t steps, hurts;
+    } them[HERD] = {{170, 100, 0, 1, 50, 1}, {140, 90, 1, 3, 300, 4}, {200, 100, 0, 1, -7, 5}, {163, 104, 0, 2, 6, 6}, {160, 160, 0, 4, 11, 9}};
+
+    if (!s->bodies) s->bodies = dgx_ge_collisions_create(HERD, HERD);
+    for (int i = 0; i < HERD; i++) {
+        dgx_ge_actor_t     *a    = &s->herd[i];
+        const dgx_ge_body_t body = {.pack = &pack, .image = TEST_IMG_ONE, .x = (int16_t)them[i].x, .y = (int16_t)them[i].y};
+        dgx_ge_actor_start(a, i == 3 ? other : kind, them[i].script, them[i].x, them[i].y, 0);
+        a->image = (int16_t)them[i].image, a->params[0] = them[i].steps, a->params[1] = them[i].hurts;
+        if (i == 1) a->flip = true, a->turn = 1, a->vx = 896, a->vy = -7 * 256;
+        dgx_ge_collisions_set(s->bodies, i, &body, (uint16_t)(i + 2), 1);
+        dgx_ge_collisions_actor(s->bodies, i, a);
+    }
+}
+
+static bool ground_sense(const dgx_ge_actor_t *actor, const dgx_ge_sense_t *query, dgx_ge_sensed_t *found, void *ctx)
+{
+    (void)ctx;
+    const bool any = query->cells ? dgx_ge_sense_cells(&field, actor, query, found)
+                                  : dgx_ge_sense_bodies((actor->anim->is_tcl ? &store_tcl : &store)->bodies, 1, actor, query, found);
+    sensed += any;
+    return any;
+}
+
+static int ground_sight(int x0, int y0, int x1, int y1, int radius, void *ctx)
+{
+    (void)ctx;
+    return dgx_ge_grid_sight(&field, x0, y0, x1, y1, radius);
+}
+
+static const dgx_ge_terrain_t ground = {.touches = ground_touches, .sides = ground_sides, .sense = ground_sense, .sight = ground_sight};
 static uint32_t               ground_ms; /* from this moment on the two actors have it */
 
 static int music_now(void *ctx)
@@ -617,6 +674,23 @@ static void wandered(void)
     visited[a.script] = true;
 }
 
+/* the params the senses of the script leave, one after another: those of the one meant to be found */
+static void sensed_right(void)
+{
+    static const int32_t found[][2] = {{22, -20}, {3, 4}, {5, 3}, {40, -7}, {60, 15}, {10, 20}, {700, -350}, {36, -4}, {36, 12}, {13, 11}, {13, -1}, {-1, 0}};
+    dgx_ge_actor_t       a;
+
+    stores_begin();
+    play_in(&store_tcl);
+    dgx_ge_actor_start(&a, &tcl_kind, script_number("senses"), 160, 100, 0);
+    a.terrain = &ground;
+    for (int i = 0; i < (int)(sizeof found / sizeof found[0]); i++) {
+        dgx_ge_actor_advance(&a, 10 * (uint32_t)i, NULL, NULL);
+        if (a.params[0] != found[i][0] || a.params[1] != found[i][1]) fprintf(stderr, "sense %d: %d %d\n", i, (int)a.params[0], (int)a.params[1]);
+        CHECK(a.params[0] == found[i][0] && a.params[1] == found[i][1]);
+    }
+}
+
 /* the game sends on what a thing tells its holder, at once */
 static void to_holder(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
 {
@@ -770,7 +844,7 @@ static void nothing_to_ask(void)
 {
     const dgx_ge_timers_t *const seen  = dgx_ge_timers_seen;
     const dgx_ge_sound_t *const  sound = dgx_ge_expr_sound;
-    static const char *const     asking[] = {"dice", "edges", "asks", "keys", "waits", "bag", "wanders"};
+    static const char *const     asking[] = {"dice", "edges", "asks", "keys", "waits", "bag", "wanders", "senses"};
 
     dgx_ge_timers_seen = NULL, dgx_ge_expr_sound = NULL, dgx_ge_expr_input = NULL, dgx_ge_expr_ask = NULL;
     errors = 0;
@@ -845,7 +919,8 @@ static void out_of_range(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char 
                                         "carry_point", "carry_series", "release_point", "release_speed", "release_least",
                                         "release_turned", "release_far", "shoot_point", "shoot_kind", "shoot_below",
                                         "shoot_speed", "draw_point", "draw_kind", "draw_below", "stow_point",
-                                        "picture_n", "hidden_n", "series_first", "series_last"};
+                                        "picture_n", "hidden_n", "series_first", "series_last",
+                                        "find_past", "find_below", "where_past", "its_outside"};
     static const char *const commands[] = {"tint:",   "tint:",   "tell holder:", "tell holder:", "cell tell:",   "cell tell:",
                                            "appear:", "appear:", "appear:",      "appear:",      "appear:",      "appear -with:",
                                            "appear -with:", "go:", "timer start:", "timer go:",  "music play:",  "music play:",
@@ -859,7 +934,8 @@ static void out_of_range(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char 
                                            "carry:", "carry:", "release:", "release:", "release:",
                                            "release:", "release:", "shoot:", "shoot:", "shoot:",
                                            "shoot:", "pocket draw:", "pocket draw:", "pocket draw:", "pocket stow:",
-                                           "frame:", "frame:", "frame:", "frame:"};
+                                           "frame:", "frame:", "frame:", "frame:",
+                                           "sense find:", "sense find:", "sense where:", "its:"};
     enum { WORDS = sizeof names / sizeof names[0] };
     _Static_assert(WORDS == sizeof commands / sizeof commands[0], "a command for every script");
     static dgx_tcl_proc_t methods[WORDS];
@@ -893,9 +969,10 @@ static void changes_first(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char
                                         "contact_off", "watches",  "unwatches",   "hits",     "draws",     "stows",   "keeps",   "tells",
                                         "tells_cell", "presses",   "clears",      "appears",  "vanishes",  "leads",   "branches", "holds",
                                         "leaves",    "plays",      "hushes",      "loudens",  "starts",    "stops",   "waits",   "goes",
-                                        "paths",     "seeks",      "flees",       "arrives",  "pursues",   "evades",  "wanders"};
+                                        "paths",     "seeks",      "flees",       "arrives",  "pursues",   "evades",  "wanders",
+                                        "finds",     "finds_where"};
     enum { STEPS = sizeof names / sizeof names[0] };
-    static const uint8_t  rules[] = {PARITY_EV_HIT, 0, 0 + 1, DGX_GE_ANIM_RULE_GROUP | DGX_GE_WHEN_NOW}, groups[(STEPS + 7) / 8] = {0xFE, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+    static const uint8_t  rules[] = {PARITY_EV_HIT, 0, 0 + 1, DGX_GE_ANIM_RULE_GROUP | DGX_GE_WHEN_NOW}, groups[(STEPS + 7) / 8] = {0xFE, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
     static dgx_tcl_proc_t methods[STEPS];
     static log_t          log;
     dgx_ge_anim_t         kind;
@@ -914,6 +991,7 @@ static void changes_first(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char
     for (int i = 1; i < STEPS; i++) {
         dgx_ge_actor_t a;
         start_laden(&a, &kind, i);
+        a.terrain = &ground;
         /* something for contact off and unwatch to take away */
         a.contact = true, a.contact_event = PARITY_EV_STOP;
         a.contacts[0].mask = 1, a.contacts[0].from = DGX_GE_TOUCH_BELOW, a.contacts[0].reach = 1, a.contacts[0].on = PARITY_EV_STOP, a.contacts[0].off = 0xFF;
@@ -1098,8 +1176,8 @@ int main(int argc, char **argv)
     const dgx_tcl_config_t  config = {.memory = &memory, .error = on_error};
     size_t                  size;
 
-    if (argc < 3) {
-        fprintf(stderr, "usage: %s tcl_parity.dgxt tcl_parity.procs\n", argv[0]);
+    if (argc < 4) {
+        fprintf(stderr, "usage: %s tcl_parity.dgxt tcl_parity.procs test.pack\n", argv[0]);
         return EXIT_FAILURE;
     }
     uint8_t *module = read_file(argv[1], &size);
@@ -1121,6 +1199,12 @@ int main(int argc, char **argv)
     dgx_ge_expr_ask     = answer_to;
     dgx_ge_expr_ask_ctx = &input;
 
+    size_t         tiles_size;
+    uint8_t *const pack_data = read_file(argv[3], &size);
+    CHECK(pack_data && dgx_ge_pack_open(&pack, pack_data, size));
+    const uint8_t *const tiles_data = dgx_ge_pack_blob(&pack, TEST_BLOB_TILES, &tiles_size);
+    CHECK(tiles_data && dgx_ge_tileset_open(&tiles, &pack, tiles_data, tiles_size));
+
     CHECK(dgx_ge_anim_open(&code, parity_blob, sizeof parity_blob));
     const uint16_t event_names = events_of_file(argv[2], event_of);
     kind_of(&tcl_kind, &tcl, &unit, argv[2], "PARITY", methods, parity_scripts, PARITY_SCRIPTS,
@@ -1139,6 +1223,8 @@ int main(int argc, char **argv)
                                   .stack       = PARITY_STACK});
     CHECK(code.pockets == PLACES && code.stack == 3);
     code.id = tcl_kind.id = PARITY_KIND; /* a thing of a pocket is made of the kind of its number */
+    stranger = code, stranger_tcl = tcl_kind;
+    stranger.id = stranger_tcl.id = PARITY_KIND + 1;
     /* numbered otherwise in the file, or a command that takes a number of the file for one of the pack passes unseen */
     CHECK(event_names == PARITY_EVENTS && event_of[0] != 0);
     logs_compared();
@@ -1248,6 +1334,18 @@ int main(int argc, char **argv)
     SAME_ON("steers", 500, {125, PARITY_EV_HIT});
     ANSWERED_ON("steers", DGX_GE_ANIM_PARAM);
     wandered();
+    /* the senses: twelve a round of 120 ms, two of them of nobody; with no ground to answer them, none */
+    sensed_right();
+    sensed = 0;
+    SAME_ON("senses", 595);
+    CHECK(sensed == 2 * 5 * 10 && changes[0] > 40 && changes[1] > 40);
+    SAME_ON("senses", 400, {165, PARITY_EV_HIT});
+    ANSWERED_ON("senses", DGX_GE_ANIM_PARAM);
+    ground_ms = UINT32_MAX;
+    sensed    = 0;
+    SAME_ON("senses", 240);
+    CHECK(sensed == 0);
+    ground_ms = 0;
     rehearsed();
     nothing_to_ask();
 
@@ -1273,6 +1371,10 @@ int main(int argc, char **argv)
     }
     dgx_tcl_deinit(&tcl);
     dgx_ge_timers_free(&timers);
+    dgx_ge_collisions_destroy(&store.bodies);
+    dgx_ge_collisions_destroy(&store_tcl.bodies);
+    dgx_ge_tileset_close(&tiles);
+    free(pack_data);
     free(module);
     CHECK_DONE();
 }

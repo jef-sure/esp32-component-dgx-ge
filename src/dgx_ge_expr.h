@@ -66,13 +66,20 @@ enum { KEY_HELD = 0, KEY_FRESH = 1, KEY_PRESSED = 2 };
 /* What ITS reads beyond the params of the one found. */
 enum { ITS_VX = 0xF0, ITS_VY, ITS_IMAGE, ITS_SCRIPT, ITS_FLIP, ITS_TILE, ITS_MOD, ITS_CELL, ITS_ROTATION };
 
-/* The one a sense found, for its. while its expression is worked out; NULL otherwise. */
+/*
+ * The one a sense found, for its. while its expression is worked out, or the method of a kind of Tcl a sense calls; NULL
+ * otherwise, and in the method that takes what is found when nobody is.
+ */
 typedef struct {
     const int32_t *params;
     int            count;
     float          vx, vy; /* points a second, x forward of the one looking */
     int            image, script, flip, tile, mod, cell;
     int            rotation; /* its turn, degrees clockwise */
+#if DGX_GE_TCL
+    const dgx_ge_actor_t *actor; /* the actor it is, whose kind names its params: NULL none */
+    bool                  is_cell;
+#endif
 } dgx_ge_its_t;
 extern const dgx_ge_its_t *dgx_ge_expr_its;
 

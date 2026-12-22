@@ -420,13 +420,15 @@ float dgx_ge_actor_eval(const dgx_ge_actor_t *actor, const uint8_t *expr)
 
 #if DGX_GE_TCL
 /*
- * What a method of a kind of Tcl is being called for now, whose, and the field of the actor its formula has read (NULL
- * none): one state, put back after each call and set aside while a step is made, so one may be inside another.
+ * What a method of a kind of Tcl is being called for now, whose, the field of the actor its formula has read (NULL
+ * none), and what it was refused to write (NULL nothing): one state, put back after each call and set aside while a step
+ * is made, so one may be inside another.
  */
 typedef struct {
     ask_t                 what;
     const dgx_ge_actor_t *of;
     const char           *field;
+    const char           *wrote;
 } asked_t;
 static asked_t asked;
 
@@ -440,40 +442,62 @@ void dgx_ge_actor_tcl_field_read(const char *name)
     asked.field = name;
 }
 
-/*
- * A method of the kind called for its answer, with these words: true and the number it gave. False when it gave no
- * finite number, an error or the end of its steps, which the interpreter tells, or anything else, which the log tells;
- * and when a formula of a path read a field of the actor, which the interpreter has no way to refuse.
- */
-static bool tcl_number(const dgx_ge_actor_t *a, dgx_tcl_proc_t method, const dgx_tcl_number_t *words, uint32_t n, ask_t what, float *v)
+void dgx_ge_actor_tcl_write_refused(const char *what)
 {
-    const asked_t    was = asked;
-    dgx_tcl_number_t got;
+    asked.wrote = what;
+}
+
+/*
+ * A method of the kind called for what the engine asks of it, with these words: true when it ran to its end, *number
+ * whether that was with a number, and which. False after an error or the end of its steps, which the interpreter tells (a
+ * write refused is told by the log besides, for the interpreter does not say why); and when a formula of a path read a
+ * field of the actor, which the interpreter has no way to refuse.
+ */
+static bool tcl_called(const dgx_ge_actor_t *a, dgx_tcl_proc_t method, const dgx_tcl_number_t *words, uint32_t n, ask_t what, bool *number, dgx_tcl_number_t *got)
+{
+    const asked_t was = asked;
 
     asked = (asked_t){.what = what, .of = a};
     /* the owner is not const to the interpreter; what is asked of a method decides what it may write */
-    const dgx_tcl_called_t done  = dgx_tcl_method_call(a->anim->tcl, a->anim->cls, method, (void *)(uintptr_t)a, words, n, DGX_GE_TCL_CALL_STEPS, &got);
-    const char *const      field = asked.field;
-    asked                        = was;
-    if (field) {
-        ESP_LOGE("dgx-ge", "path: a formula of script %d of kind %d reads %s: the place depends on t and the params alone", a->script, a->anim->id, field);
+    const dgx_tcl_called_t done = dgx_tcl_method_call(a->anim->tcl, a->anim->cls, method, (void *)(uintptr_t)a, words, n, DGX_GE_TCL_CALL_STEPS, got);
+    const asked_t          met  = asked;
+    asked                       = was;
+    *number                     = done == DGX_TCL_CALLED_NUMBER;
+    if (met.field) {
+        ESP_LOGE("dgx-ge", "path: a formula of script %d of kind %d reads %s: the place depends on t and the params alone", a->script, a->anim->id, met.field);
         return false;
     }
-    if (done == DGX_TCL_CALLED_FAILED || done == DGX_TCL_CALLED_SPENT) return false;
+    if (done != DGX_TCL_CALLED_FAILED && done != DGX_TCL_CALLED_SPENT) return true;
+    if (met.wrote) ESP_LOGE("dgx-ge", "a method the engine calls in script %d of kind %d writes %s: it may only work out its answer", a->script, a->anim->id, met.wrote);
+    return false;
+}
+
+/* The same for a number it must give: true and the number. False too when it gave no finite one, which the log tells. */
+static bool tcl_number(const dgx_ge_actor_t *a, dgx_tcl_proc_t method, const dgx_tcl_number_t *words, uint32_t n, ask_t what, float *v)
+{
+    dgx_tcl_number_t got;
+    bool             number;
+
+    if (!tcl_called(a, method, words, n, what, &number, &got)) return false;
     *v = got.is_float ? got.f : (float)got.i;
-    if (done == DGX_TCL_CALLED_NUMBER && isfinite(*v)) return true;
+    if (number && isfinite(*v)) return true;
     ESP_LOGE("dgx-ge", "a method the engine calls in script %d of kind %d gave no finite number", a->script, a->anim->id);
     return false;
 }
 
-#define FIXED_MOST 1073741824 /* 2^30 of 1/256 of a point: as far as a place or a speed of Tcl goes, for the sums of the moves */
+/*
+ * 2^30 of 1/256 of a point: as far as a place or a speed that Tcl gives goes. It may be turned round, and dx, dy or a shift of
+ * the scene added to it, with as much again to spare. The way of a velocity is not kept so: a place at 2^30 with a speed of
+ * 2^30 is past 32 bits after a second.
+ */
+#define FIXED_MOST 1073741824
 
 static int32_t fixed_within(int64_t v)
 {
     return v > FIXED_MOST ? FIXED_MOST : v < -FIXED_MOST ? -FIXED_MOST : (int32_t)v;
 }
 
-/* points, of a place or a speed, as 1/256 of a point, not a number as none, and kept far enough from the limits for the sums of the moves */
+/* points, of a place or a speed, as 1/256 of a point, not a number as none, and kept within FIXED_MOST */
 static int32_t fixed_of(float v)
 {
     const float f = v * 256.0f;
@@ -834,8 +858,52 @@ static dgx_ge_its_t its_of(const dgx_ge_actor_t *looking, const dgx_ge_sensed_t 
         dgx_ge_orient_apply_f(dgx_ge_orient_inverse(dgx_ge_actor_orient(looking)), &w.vx, &w.vy);
         w.image = o->image, w.script = o->script, w.flip = o->flip, w.rotation = dgx_ge_actor_rotation(o);
     }
+#if DGX_GE_TCL
+    w.actor = f->actor, w.is_cell = cells;
+#endif
     return w;
 }
+
+#if DGX_GE_TCL
+/* A method of a kind of Tcl called as tcl_called calls it, its the one found for as long as it runs, NULL nobody. */
+static bool tcl_called_with(const dgx_ge_actor_t *a, const dgx_ge_its_t *its, dgx_tcl_proc_t method, const dgx_tcl_number_t *words, uint32_t n, ask_t what)
+{
+    const dgx_ge_its_t *was = dgx_ge_expr_its;
+    dgx_tcl_number_t    got;
+    bool                number;
+    dgx_ge_expr_its = its;
+    const bool done = tcl_called(a, method, words, n, what, &number, &got);
+    dgx_ge_expr_its = was;
+    return done;
+}
+
+/* What where of a query is, for one looking of a kind of Tcl: the method of the condition; set when it broke in this sense. */
+typedef struct {
+    dgx_tcl_proc_t method;
+    bool          *broke;
+} condition_t;
+
+bool dgx_ge_actor_tcl_its(dgx_tcl_str_t name, dgx_tcl_number_t *v)
+{
+    const dgx_ge_its_t *w = dgx_ge_expr_its;
+    const struct {
+        const char      *name;
+        bool             of_cell;
+        dgx_tcl_number_t v;
+    } all[] = {{"vx", false, dgx_tcl_number_float(w->vx)},       {"vy", false, dgx_tcl_number_float(w->vy)},
+               {"image", false, dgx_tcl_number_int(w->image)},   {"script", false, dgx_tcl_number_int(w->script)},
+               {"flip", false, dgx_tcl_number_int(w->flip)},     {"rotation", false, dgx_tcl_number_int(w->rotation)},
+               {"tile", true, dgx_tcl_number_int(w->tile)},      {"mod", true, dgx_tcl_number_int(w->mod)},
+               {"cell", true, dgx_tcl_number_int(w->cell)}};
+
+    if (!w->is_cell && !w->actor) return false; /* something the game found that is neither */
+    const int param = !w->is_cell && w->actor->anim ? param_named(w->actor->anim, name) : -1;
+    if (param >= 0) return *v = dgx_tcl_number_int(w->params[param]), true;
+    for (unsigned i = 0; i < sizeof all / sizeof all[0]; ++i)
+        if (all[i].of_cell == w->is_cell && strlen(all[i].name) == name.len && !memcmp(all[i].name, name.text, name.len)) return *v = all[i].v, true;
+    return false;
+}
+#endif
 
 /* Does the one looking take it: where of its own, its. the one found (NULL where: yes)? */
 static bool sees(const dgx_ge_actor_t *looking, const uint8_t *where, const dgx_ge_sensed_t *f, bool cells)
@@ -843,9 +911,22 @@ static bool sees(const dgx_ge_actor_t *looking, const uint8_t *where, const dgx_
     if (!where) return true;
     const dgx_ge_its_t  w   = its_of(looking, f, cells);
     const dgx_ge_its_t *was = dgx_ge_expr_its;
-    dgx_ge_expr_its         = &w;
-    const bool yes          = dgx_ge_actor_eval(looking, where) != 0;
-    dgx_ge_expr_its         = was;
+    bool                yes;
+#if DGX_GE_TCL
+    if (looking->anim->is_tcl) {
+        const condition_t *c = (const void *)where;
+        float              v = 0;
+        if (*c->broke) return false; /* told once: nobody more is asked of */
+        dgx_ge_expr_its = &w;
+        *c->broke       = !tcl_number(looking, c->method, NULL, 0, ASK_CONDITION, &v);
+        yes             = !*c->broke && v != 0;
+    } else
+#endif
+    {
+        dgx_ge_expr_its = &w;
+        yes             = dgx_ge_actor_eval(looking, where) != 0;
+    }
+    dgx_ge_expr_its = was;
     return yes;
 }
 
@@ -882,6 +963,28 @@ bool dgx_ge_sense_bodies(const struct dgx_ge_collisions *c, uint16_t owner, cons
     memset(found, 0, sizeof(*found));
     found->dx = dx, found->dy = dy, found->actor = dgx_ge_collisions_actor_of(c, h);
     return true;
+}
+
+/*
+ * What an actor looks for from where it is: actors of a kind (0xFFFF any), or cells; the radius rounded and kept within
+ * 0..65535; where: as dgx_ge_sense_t has it.
+ */
+static dgx_ge_sense_t query_of(const dgx_ge_actor_t *a, uint16_t kind, bool cells, float radius, const uint8_t *where, bool seen)
+{
+    const int32_t r = param_of(radius);
+    return (dgx_ge_sense_t){.kind = kind, .cells = cells, .x = dgx_ge_actor_x(a), .y = dgx_ge_actor_y(a), .radius = r < 0 ? 0 : r > 65535 ? 65535 : r,
+                            .where = where, .seen = seen};
+}
+
+/* A sense answered by the terrain of the actor: got, the distance (-1 nobody) and the offset along its axes, x forward; false: nobody. */
+static bool sense(const dgx_ge_actor_t *a, const dgx_ge_sense_t *q, dgx_ge_sensed_t *f, int32_t got[3])
+{
+    memset(f, 0, sizeof(*f));
+    const bool found = a->terrain && a->terrain->sense && a->terrain->sense(a, q, f, a->terrain->ctx);
+    int32_t    dx = found ? f->dx : 0, dy = found ? f->dy : 0;
+    dgx_ge_orient_apply(dgx_ge_orient_inverse(dgx_ge_actor_orient(a)), &dx, &dy);
+    got[0] = found ? (int32_t)lroundf(sqrtf((float)dx * dx + (float)dy * dy)) : -1, got[1] = dx, got[2] = dy;
+    return found;
 }
 
 /* A vector no longer than most. */
@@ -1192,6 +1295,21 @@ int dgx_ge_actor_tcl_steer(dgx_ge_actor_t *a, unsigned way, const float v[STEER_
     steered(a, way, v, deg, &vx, &vy);
     go_steered(a, dgx_ge_actor_orient(a), vx, vy);
     return deg;
+}
+
+const char *dgx_ge_actor_tcl_sense(dgx_ge_actor_t *a, int32_t what, float radius, const dgx_tcl_proc_t *cond, dgx_tcl_proc_t into, bool seen)
+{
+    const bool           cells = what == SENSE_CELL;
+    bool                 broke = false;
+    const condition_t    where = {.method = cond ? *cond : (dgx_tcl_proc_t){0}, .broke = &broke};
+    const dgx_ge_sense_t q     = query_of(a, what < 0 ? 0xFFFF : (uint16_t)what, cells, radius, cond ? (const void *)&where : NULL, seen);
+    dgx_ge_sensed_t      f;
+    int32_t              got[3];
+    const bool           found = sense(a, &q, &f, got);
+    if (broke) return "condition";
+    const dgx_ge_its_t     w       = its_of(a, &f, cells);
+    const dgx_tcl_number_t words[] = {dgx_tcl_number_int(got[0]), dgx_tcl_number_int(got[1]), dgx_tcl_number_int(got[2])};
+    return tcl_called_with(a, found ? &w : NULL, into, words, 3, ASK_TAKING) ? NULL : "method that takes what is found";
 }
 
 void dgx_ge_actor_tcl_masks(dgx_ge_actor_t *a, uint16_t masks)
@@ -1600,17 +1718,13 @@ static bool make_steps(dgx_ge_actor_t *a, dgx_ge_anim_say_fn say, void *ctx)
                 if (end + 2 > left || end + 2 + p[end + 1] > left) goto broken;
                 end += 2 + p[end + 1];
             }
-            const bool      cells = p[1] & 1;
+            const bool cells = p[1] & 1;
             /* the radius: as written, or worked out now (hungry, it smells farther) */
-            const long      r     = rexpr ? lroundf(eval(a, rexpr, 0)) : u16_at(p + 4);
-            dgx_ge_sense_t  q     = {u16_at(p + 2), cells, dgx_ge_actor_x(a), dgx_ge_actor_y(a), (int)(r < 0 ? 0 : r > 65535 ? 65535 : r), where[0] ? where : NULL,
-                                     (p[1] & 2) != 0};
-            dgx_ge_sensed_t f;
-            memset(&f, 0, sizeof(f));
-            const bool found = a->terrain && a->terrain->sense && a->terrain->sense(a, &q, &f, a->terrain->ctx);
-            int32_t dx = found ? f.dx : 0, dy = found ? f.dy : 0;
-            dgx_ge_orient_apply(dgx_ge_orient_inverse(o), &dx, &dy); /* of its axes: x forward */
-            const int  got[3] = {found ? (int)lroundf(sqrtf((float)dx * dx + (float)dy * dy)) : -1, dx, dy};
+            const float          r = rexpr ? eval(a, rexpr, 0) : (float)u16_at(p + 4);
+            const dgx_ge_sense_t q = query_of(a, u16_at(p + 2), cells, r, where[0] ? where : NULL, (p[1] & 2) != 0);
+            dgx_ge_sensed_t      f;
+            int32_t              got[3];
+            const bool           found = sense(a, &q, &f, got);
             for (int k = 0; k < 3; ++k)
                 if (outs[k] < anim->params) set_param(a, outs[k], got[k], say, ctx);
             if (found) {
