@@ -157,6 +157,17 @@ oo::class create HELPER {
     method other {} {frame 2 100}
 }
 
+# pauses refused, made in a method the script calls, and the errors caught: a hold, a frame between the hits of one step,
+# and a frame in a script that shows no other
+oo::class create REFUSED {
+    variable n image
+    method held {} {catch {my holds}; frame 5 100; frame 6 100}
+    method shown {} {frame 1 100; hit 1 -damage 1 2; catch {my shows}; set n $image; hit 3 -damage 2 2; frame 2 100}
+    method none {} {incr n; catch {my shows}}
+    method holds {} {hold}
+    method shows {} {frame 7 500 -at {3 4}}
+}
+
 # a kind that writes the variables of the game, ::game: each before what the script says, and after all it says
 oo::class create GAME {
     variable n

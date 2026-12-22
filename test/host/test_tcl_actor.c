@@ -916,6 +916,13 @@ static void steps_apart(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *
     CHECK(errors == 0);
 }
 
+/* what a mask does to another now is this damage; 0: nothing */
+static bool does(const dgx_ge_actor_t *a, int mask, int on, int damage)
+{
+    dgx_ge_hit_t hit = {0};
+    return dgx_ge_actor_hit(a, mask, on, &hit) == (damage != 0) && hit.damage == damage;
+}
+
 /* signal 1 answered with event 0, at once */
 static void answer(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
 {
@@ -950,6 +957,56 @@ static void jump_from_helper(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const c
     CHECK(dgx_ge_actor_event(&a, 1, 300, answer, NULL));
     CHECK(!a.holding && a.script == 1 && a.image == 2 && a.due_ms == 400);
     CHECK(errors == 0);
+}
+
+/*
+ * A frame and a hold in a method the script calls are refused, for only the script's own method pauses. The script that
+ * catches the error goes on as if it had not tried: no hold, no picture, the same step of it, and no frame shown.
+ */
+static void pause_refused(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
+{
+    static const char *const names[] = {"held", "shown", "none"};
+    dgx_tcl_proc_t           methods[3];
+    dgx_ge_anim_t            kind;
+    dgx_ge_actor_t           a;
+
+    kind_of(&kind, tcl, unit, procs, "REFUSED", methods, names, 3, (dgx_ge_kind_parts_t){.params = 1});
+    errors = 0;
+    dgx_ge_actor_start(&a, &kind, 0, 0, 0, 0);
+    for (uint32_t t = 0; t < 1000; t += 100) {
+        dgx_ge_actor_advance(&a, t, NULL, NULL);
+        CHECK(!a.holding && a.image == (t % 200 ? 6 : 5) && a.due_ms == t + 100);
+    }
+    dgx_ge_actor_start(&a, &kind, 1, 0, 0, 0);
+    dgx_ge_actor_advance(&a, 100, NULL, NULL);
+    CHECK(a.params[0] == 1 && a.image == 2 && a.image_dx == 0 && a.image_dy == 0 && a.due_ms == 200 && !a.holding);
+    CHECK(does(&a, 1, 2, 1) && does(&a, 3, 2, 2));
+    dgx_ge_actor_start(&a, &kind, 2, 0, 0, 0);
+    advance_to(&a, 0, 200, 50, NULL, NULL);
+    CHECK(a.holding && a.image == -1 && a.image_dx == 0 && a.params[0] == 1);
+    CHECK(errors == 0);
+}
+
+/* signal 3 answered by moving the actor itself on to that very moment */
+static void advance_in_say(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
+{
+    if (what == DGX_GE_ANIM_SIGNAL && value == 3) dgx_ge_actor_advance(actor, at_ms, advance_in_say, ctx);
+}
+
+/* a game that advances an actor from inside its own say: an error, and the actor stops at its next frame */
+static void advanced_in_say(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
+{
+    static const char *const names[] = {"count"};
+    dgx_tcl_proc_t           methods[1];
+    dgx_ge_anim_t            kind;
+    dgx_ge_actor_t           a;
+
+    kind_of(&kind, tcl, unit, procs, "TALLY", methods, names, 1, (dgx_ge_kind_parts_t){.params = 1});
+    errors = 0;
+    dgx_ge_actor_start(&a, &kind, 0, 0, 0, 0);
+    advance_to(&a, 0, 500, 50, advance_in_say, NULL);
+    CHECK(errors == 1 && a.holding && a.params[0] == 1 && a.image == 1);
+    errors = 0;
 }
 
 typedef struct {
@@ -1364,6 +1421,8 @@ typedef struct {
     dgx_ge_life_t life;
     int           bytes; /* what the save says of the length of the record, all of it there */
     bool          cut;   /* the chunk ends in the record */
+    bool          bare;  /* no record at all, as after a life of a kind of code */
+    int           more;  /* so many bytes after the life */
 } forged_t;
 
 static bool forged_loads(ground_t *g, const forged_t *f)
@@ -1382,9 +1441,12 @@ static bool forged_loads(ground_t *g, const forged_t *f)
     dgx_ge_save_u8(&s, life->pending_when), dgx_ge_save_u16(&s, life->pc ? life->pc : (uint16_t)(life->entering | life->framed << 1));
     dgx_ge_save_u32(&s, life->due_ms);
     for (int k = 0; k < DGX_GE_CELL_OWN; k++) dgx_ge_save_i32(&s, life->own[k]);
-    dgx_ge_save_u16(&s, (uint16_t)f->bytes);
-    dgx_ge_save_bytes(&s, &life->steps, (size_t)(f->cut ? whole - 1 : f->bytes < whole ? f->bytes : whole));
-    if (f->bytes > whole) dgx_ge_save_bytes(&s, none, (size_t)(f->bytes - whole));
+    if (!f->bare) {
+        dgx_ge_save_u16(&s, (uint16_t)f->bytes);
+        dgx_ge_save_bytes(&s, &life->steps, (size_t)(f->cut ? whole - 1 : f->bytes < whole ? f->bytes : whole));
+        if (f->bytes > whole) dgx_ge_save_bytes(&s, none, (size_t)(f->bytes - whole));
+    }
+    dgx_ge_save_bytes(&s, none, (size_t)f->more);
     dgx_ge_save_chunk_end(&s);
     const size_t bytes = dgx_ge_save_end(&s);
 
@@ -1429,6 +1491,14 @@ static void saved_spoiled(void)
     f = gate, f.cut = true;
     CHECK(!forged_loads(&into, &f));
     CHECK(errors == 0); /* not asked of the interpreter */
+    /* bytes after the last life, whichever machine it is of */
+    f = gate, f.more = 1;
+    CHECK(!forged_loads(&into, &f));
+    f = gate, f.life.kind = LIFE_GATE, f.life.entering = f.life.framed = false, f.bare = true;
+    CHECK(forged_loads(&into, &f));
+    f.more = 1;
+    CHECK(!forged_loads(&into, &f));
+    CHECK(forged_loads(&into, &gate));
     /* the members of the record, each spoiled */
     f = gate, f.life.steps.light.module ^= 1;
     CHECK(!forged_loads(&into, &f));
@@ -1684,13 +1754,6 @@ static void game_vars(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *pr
     CHECK(errors == 0);
 #undef START
 #undef BEGIN
-}
-
-/* what a mask does to another now is this damage; 0: nothing */
-static bool does(const dgx_ge_actor_t *a, int mask, int on, int damage)
-{
-    dgx_ge_hit_t hit = {0};
-    return dgx_ge_actor_hit(a, mask, on, &hit) == (damage != 0) && hit.damage == damage;
 }
 
 /*
@@ -2719,6 +2782,8 @@ static void link_and_load(const char *path, const char *procs, const char *big, 
     past_event(&tcl, &unit, procs);
     steps_apart(&tcl, &unit, procs);
     jump_from_helper(&tcl, &unit, procs);
+    pause_refused(&tcl, &unit, procs);
+    advanced_in_say(&tcl, &unit, procs);
     rehearse_silent(&tcl, &unit, procs);
     world_replay(&tcl, &unit, procs);
     lives_kinds(&tcl, &unit, procs);

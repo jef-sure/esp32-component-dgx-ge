@@ -282,6 +282,7 @@ static bool load(const dgx_ge_cells_t *c, dgx_ge_cells_t *into, dgx_ge_load_t *l
         if (l->failed) return false; /* the lives of kinds of Tcl are longer than was counted */
         if (into) into->lives[i] = f;
     }
+    if (dgx_ge_load_left(l)) return false; /* no save has more after its last life: this one was made otherwise */
     if (into) into->count = count;
     return true;
 }

@@ -218,9 +218,10 @@ static int32_t picture_of(dgx_tcl_call_t *call, const char *name, int32_t img, i
 
 /*
  * A picture for so many ms, moved by -at {dx dy} from the actor (forward and down of its axes): the step ends, the
- * light context pauses and the machine adds the time. An event at once waiting is taken first, in turn: when it leads
- * into a new script, that script goes on from this moment instead, with no picture of this one. The time is kept
- * within 1..65535 ms and the picture within -1..32767, as those of the code are; n: which one of a series.
+ * light context pauses, and the machine then shows the picture and adds the time (a pause refused shows nothing). An
+ * event at once waiting is taken first, in turn: when it leads into a new script, that script goes on from this moment
+ * instead, with no picture of this one. The time is kept within 1..65535 ms and the picture within -1..32767, as those
+ * of the code are; n: which one of a series.
  */
 dgx_tcl_status_t dgx_ge_tcl_frame(dgx_tcl_call_t *call, int32_t img, int32_t ms, dgx_tcl_list_t at, int32_t n)
 {
@@ -237,11 +238,7 @@ dgx_tcl_status_t dgx_ge_tcl_frame(dgx_tcl_call_t *call, int32_t img, int32_t ms,
     const int32_t picture = picture_of(call, "frame", img, n, &ok);
     if (!ok) return DGX_TCL_ERROR;
     if (dgx_ge_actor_tcl_take_now(a)) return into_script(call, a);
-    a->image    = (int16_t)picture;
-    a->image_dx = (int8_t)dx;
-    a->image_dy = (int8_t)dy;
-    a->framed   = true;
-    ++a->made;
+    dgx_ge_actor_tcl_frame(a, (int16_t)picture, (int8_t)dx, (int8_t)dy);
     return dgx_tcl_light_pause(call, ms < 1 ? 1 : ms > 65535 ? 65535 : ms);
 }
 
@@ -492,7 +489,7 @@ dgx_tcl_status_t dgx_ge_tcl_hit(dgx_tcl_call_t *call, int32_t m, int32_t damage,
 
     if (!begins(call, "hit", &end)) return end;
     if (!within(call, "hit: mask", m, 0, 15) || !mask_bits(call, "hit: mask", on, &bits) || !within(call, "hit: -damage", damage, INT16_MIN, INT16_MAX) ||
-        !named_event(call, "hit", event, &sent) || !named_event(call, "hit", recoil, &back))
+        !named_event(call, "hit: -event", event, &sent) || !named_event(call, "hit: -recoil", recoil, &back))
         return DGX_TCL_ERROR;
     if (!bits) return dgx_tcl_errorf(call, "hit: mask %d on what?", (int)m);
     const dgx_ge_hit_t hit = {.mask = (uint8_t)m, .on = bits, .damage = (int16_t)damage, .event = (int16_t)sent, .recoil = (int16_t)back};
@@ -572,7 +569,7 @@ dgx_tcl_status_t dgx_ge_tcl_appear(dgx_tcl_call_t *call, int32_t k, int32_t e, f
     dgx_tcl_status_t end;
 
     if (!begins(call, "appear", &end)) return end;
-    if (!within(call, "appear: kind", k, 0, UINT16_MAX) || !told_event(call, "appear", e, &event)) return DGX_TCL_ERROR;
+    if (!a_kind(call, "appear: kind", k) || !told_event(call, "appear", e, &event)) return DGX_TCL_ERROR;
     /* a place of whole points within 32 bits; not a number is none */
     if (!(fabsf(x) < 2147483648.0f && fabsf(y) < 2147483648.0f)) return dgx_tcl_errorf(call, "appear: no place %g %g", (double)x, (double)y);
     if (n % 2) return dgx_tcl_errorf(call, "appear -with: {name number ...}, not %d words", (int)n);
@@ -704,10 +701,8 @@ dgx_tcl_status_t dgx_ge_tcl_hold(dgx_tcl_call_t *call)
 {
     dgx_tcl_status_t end;
     if (!begins(call, "hold", &end)) return end;
-    dgx_ge_actor_t *a = call->owner;
-    if (dgx_ge_actor_tcl_hold(a)) return into_script(call, a);
-    a->holding = true;
-    return dgx_tcl_light_pause(call, 0);
+    if (dgx_ge_actor_tcl_hold(call->owner)) return into_script(call, call->owner);
+    return dgx_tcl_light_pause(call, TCL_PAUSE_HOLD);
 }
 
 dgx_tcl_status_t dgx_ge_tcl_go(dgx_tcl_call_t *call, int32_t e)

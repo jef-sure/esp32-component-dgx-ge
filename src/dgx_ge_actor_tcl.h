@@ -90,6 +90,15 @@ bool dgx_ge_actor_tcl_tell_changes(dgx_ge_actor_t *a);
  */
 bool dgx_ge_actor_tcl_take_now(dgx_ge_actor_t *a);
 
+/*
+ * The picture of the frame that is about to pause the light context, and where it is moved to, forward and down: shown,
+ * and the frame counted, once the pause is taken, for the interpreter may refuse it.
+ */
+void dgx_ge_actor_tcl_frame(const dgx_ge_actor_t *a, int16_t image, int8_t dx, int8_t dy);
+
+/* What a hold pauses the light context with, where a frame gives its ms, 1..65535: the actor holds once the pause is taken. */
+#define TCL_PAUSE_HOLD (-1)
+
 /* A transition waiting taken: at the end of the script (goto) any, at a branch point one for it; true when taken. */
 bool dgx_ge_actor_tcl_take_pending(dgx_ge_actor_t *a, bool at_end);
 

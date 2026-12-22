@@ -611,6 +611,7 @@ oo::class create WRONG {
     method appear_none {} {appear WALKER -1 0 0; frame STAND 100}
     method kind_past {} {appear 65536 go 0 0; frame STAND 100}
     method kind_below {} {appear -1 go 0 0; frame STAND 100}
+    method kind_none {} {appear 65535 go 0 0; frame STAND 100}
     method place_past {} {appear WALKER go 3e9 0; frame STAND 100}
     method with_odd {} {appear WALKER go 0 0 -with {steps 1 hurts}; frame STAND 100}
     method with_word {} {appear WALKER go 0 0 -with {steps 1 hurts many}; frame STAND 100}

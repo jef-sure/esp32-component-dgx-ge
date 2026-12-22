@@ -684,7 +684,9 @@ bool dgx_ge_actor_control(dgx_ge_actor_t *actor, dgx_ge_input_t *input, uint32_t
  * It is worked out through every step from the last time on, however many,
  * for their moves add up and their branch points may change the script; time
  * is never lost. Give it the clock of the game, which stands while the game
- * is paused.
+ * is paused. A game does not advance an actor from inside that actor's own say
+ * (a kind of Tcl then stops with an error); events may be sent to it there
+ * (dgx_ge_actor_event).
  */
 void dgx_ge_actor_advance(dgx_ge_actor_t *actor, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx);
 

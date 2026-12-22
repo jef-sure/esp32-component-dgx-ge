@@ -1196,6 +1196,9 @@ typedef struct in_step {
        game, a bit for each a message can name */
     bool                  changed;
     uint32_t              vars[256 / 32];
+    /* the picture of the frame its script asks for, shown once the light context has paused at it (tcl_paused) */
+    int16_t               image;
+    int8_t                image_dx, image_dy;
 #endif
 } in_step_t;
 static in_step_t *stepping;
@@ -1241,6 +1244,12 @@ void dgx_ge_actor_tcl_enter(dgx_ge_actor_t *a, int script)
 bool dgx_ge_actor_tcl_hold(dgx_ge_actor_t *a)
 {
     return take_pending(a, true) || (a->now[0] && take_now(a, true));
+}
+
+void dgx_ge_actor_tcl_frame(const dgx_ge_actor_t *a, int16_t image, int8_t dx, int8_t dy)
+{
+    if (!stepping || stepping->actor != a) return; /* a method the game itself calls: its pause is refused */
+    stepping->image = image, stepping->image_dx = dx, stepping->image_dy = dy;
 }
 
 void dgx_ge_actor_tcl_param_set(dgx_ge_actor_t *a, int param, int32_t value)
@@ -1390,6 +1399,22 @@ bool dgx_ge_actor_tcl_shoot(dgx_ge_actor_t *a, uint8_t point, uint16_t kind, int
 }
 
 /*
+ * The light context has paused, at a hold or at a frame: only now is the actor at its hold, or its picture shown. The
+ * interpreter may refuse the pause a command asks for (one in a method the script calls, say), and a script that
+ * catches that error goes on as if it had not tried.
+ */
+static void tcl_paused(dgx_ge_actor_t *a, int32_t ms)
+{
+    if (ms == TCL_PAUSE_HOLD) {
+        a->holding = true;
+        return;
+    }
+    a->image = stepping->image, a->image_dx = stepping->image_dx, a->image_dy = stepping->image_dy;
+    a->framed = true;
+    ++a->made;
+}
+
+/*
  * The steps of a kind of Tcl, made by the light context of the actor: a command frame pauses it for the time of its
  * picture; the end of the method is the end of the script, where a transition waiting for the end is taken, or the
  * script is entered again at the same moment. A method that ends with no frame since its script was entered would
@@ -1411,6 +1436,7 @@ static bool tcl_steps(dgx_ge_actor_t *a)
         }
         int32_t                      ms   = 0;
         const dgx_tcl_light_status_t done = dgx_tcl_light_resume(anim->tcl, &a->steps.light, a, DGX_GE_TCL_STEPS, &ms);
+        if (done == DGX_TCL_LIGHT_PAUSED) tcl_paused(a, ms);
         /* what it changed after the last step, told as it stops (a command that pauses it told those before) */
         const bool led = dgx_ge_actor_tcl_tell_changes(a);
         switch (done) {

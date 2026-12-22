@@ -1034,7 +1034,7 @@ static bool untouched(const dgx_ge_actor_t *a)
 static void out_of_range(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs, const uint8_t *event_of, uint16_t event_names)
 {
     static const char *const names[] = {"layer_past", "layer_below", "holder_past", "holder_none", "cell_past",  "cell_none",
-                                        "appear_past", "appear_none", "kind_past",  "kind_below",  "place_past", "with_odd",
+                                        "appear_past", "appear_none", "kind_past",  "kind_below",  "kind_none",  "place_past", "with_odd",
                                         "with_word",  "exit_past",   "timer_past",  "timer_below", "music_past", "play_fade",
                                         "stop_fade",  "level_past",  "level_below", "level_fade",
                                         "held_arrows", "fresh_arrows", "pressed_arrows", "held_past", "held_below",
@@ -1050,14 +1050,14 @@ static void out_of_range(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char 
                                         "picture_n", "hidden_n", "series_first", "series_last",
                                         "find_past", "find_below", "where_past", "its_outside", "sends_itself", "uses"};
     static const char *const commands[] = {"tint:",   "tint:",   "tell holder:", "tell holder:", "cell tell:",   "cell tell:",
-                                           "appear:", "appear:", "appear:",      "appear:",      "appear:",      "appear -with:",
+                                           "appear:", "appear:", "appear:",      "appear:",      "appear:",      "appear:",      "appear -with:",
                                            "appear -with:", "go:", "timer start:", "timer go:",  "music play:",  "music play:",
                                            "music stop:", "music volume:", "music volume:", "music volume:",
                                            "key held:", "key fresh:", "key pressed:", "key held:", "key held:",
                                            "key held:", "key fresh:", "key pressed:",
                                            "game:",   "game:",   "pocket count:", "pocket count:", "timer ms:", "timer ms:",
                                            "masks:",  "masks:",  "hit:",         "hit:",         "hit:",         "hit:",
-                                           "hit:",    "hit:",    "hit:",         "hit:",         "contact on:",
+                                           "hit:",    "hit: -event:", "hit: -recoil:", "hit:",   "contact on:",
                                            "contact watch:", "contact watch:", "contact watch:", "contact watch:", "contact watch:", "contact watch:",
                                            "contact watch:", "contact watch:", "contact watch:", "contact watch:", "contact unwatch:",
                                            "carry:", "carry:", "release:", "release:", "release:",
