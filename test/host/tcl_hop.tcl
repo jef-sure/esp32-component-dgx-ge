@@ -71,3 +71,16 @@ oo::class create TALLY {
     variable n
     method count {} {incr n; signal 3; sound 1; velocity 10 0; frame [expr {$n % 4}] 100; dx 1}
 }
+
+# the events of this file, numbered otherwise than the test's pack numbers them
+enum event poke stop hit
+oo::class create EVENTS {
+    method wait {} {contact on hit; frame 1 100}
+}
+
+# a script that says its signal from a method it calls
+oo::class create HELPER {
+    method outer {} {my inner; frame 1 100}
+    method inner {} {signal 1}
+    method other {} {frame 2 100}
+}

@@ -31,6 +31,26 @@ bool dgx_ge_tcl_owner_fits(void)
     return dgx_ge_tcl_commands.owner && dgx_ge_tcl_commands.owner->nparams <= DGX_GE_ANIM_PARAMS;
 }
 
+bool dgx_ge_tcl_event(dgx_tcl_call_t *call, const char *name, int32_t word, int32_t *event)
+{
+    const dgx_ge_anim_t *kind  = ((const dgx_ge_actor_t *)call->owner)->anim;
+    const int            count = kind->event_of ? kind->event_names : kind->events;
+
+    if (word < -1 || word >= count) {
+        dgx_tcl_errorf(call, "%s: no event %d", name, (int)word);
+        return false;
+    }
+    *event = word < 0 || !kind->event_of ? word : kind->event_of[word];
+    return true;
+}
+
+bool dgx_ge_tcl_in_step(dgx_tcl_call_t *call, const char *name)
+{
+    /* the engine calls no method but those of the scripts, so every command is made in a step */
+    (void)call, (void)name;
+    return true;
+}
+
 /* what the scripts read of the actor: the place in points of the scene, the velocity along its own axes, the time of the step */
 dgx_tcl_number_t dgx_ge_tcl_field_get(void *owner, uint32_t field)
 {
@@ -80,6 +100,7 @@ dgx_tcl_status_t dgx_ge_tcl_frame(dgx_tcl_call_t *call, int32_t img, int32_t ms,
     a->image_dx = (int8_t)dx;
     a->image_dy = (int8_t)dy;
     a->framed   = true;
+    ++a->made;
     return dgx_tcl_light_pause(call, ms < 1 ? 1 : ms > 65535 ? 65535 : ms);
 }
 
@@ -144,7 +165,7 @@ dgx_tcl_status_t dgx_ge_tcl_path(dgx_tcl_call_t *call, dgx_tcl_proc_t x, dgx_tcl
     return DGX_TCL_OK;
 }
 
-dgx_tcl_status_t dgx_ge_tcl_masks(dgx_tcl_call_t *call, dgx_tcl_list_t args)
+dgx_tcl_status_t dgx_ge_tcl_masks(dgx_tcl_call_t *call, dgx_tcl_ints_t list)
 {
     (void)call;
     return DGX_TCL_OK;
@@ -219,7 +240,7 @@ dgx_tcl_status_t dgx_ge_tcl_unwatch(dgx_tcl_call_t *call, int32_t m)
     return DGX_TCL_OK;
 }
 
-dgx_tcl_status_t dgx_ge_tcl_hit(dgx_tcl_call_t *call, int32_t m, int32_t damage, int32_t event, int32_t recoil, dgx_tcl_list_t on)
+dgx_tcl_status_t dgx_ge_tcl_hit(dgx_tcl_call_t *call, int32_t m, int32_t damage, int32_t event, int32_t recoil, dgx_tcl_ints_t on)
 {
     (void)call;
     return DGX_TCL_OK;
@@ -395,19 +416,19 @@ dgx_tcl_status_t dgx_ge_tcl_rnd(dgx_tcl_call_t *call, int32_t n)
     return DGX_TCL_OK;
 }
 
-dgx_tcl_status_t dgx_ge_tcl_held(dgx_tcl_call_t *call, dgx_ge_tcl_b_t b)
+dgx_tcl_status_t dgx_ge_tcl_held(dgx_tcl_call_t *call, int32_t b)
 {
     (void)call;
     return DGX_TCL_OK;
 }
 
-dgx_tcl_status_t dgx_ge_tcl_fresh(dgx_tcl_call_t *call, dgx_ge_tcl_b_t b)
+dgx_tcl_status_t dgx_ge_tcl_fresh(dgx_tcl_call_t *call, int32_t b)
 {
     (void)call;
     return DGX_TCL_OK;
 }
 
-dgx_tcl_status_t dgx_ge_tcl_pressed(dgx_tcl_call_t *call, dgx_ge_tcl_b_t b)
+dgx_tcl_status_t dgx_ge_tcl_pressed(dgx_tcl_call_t *call, int32_t b)
 {
     (void)call;
     return DGX_TCL_OK;
@@ -419,7 +440,7 @@ dgx_tcl_status_t dgx_ge_tcl_axis(dgx_tcl_call_t *call, dgx_ge_tcl_a_t a)
     return DGX_TCL_OK;
 }
 
-dgx_tcl_status_t dgx_ge_tcl_use(dgx_tcl_call_t *call, dgx_tcl_list_t args)
+dgx_tcl_status_t dgx_ge_tcl_use(dgx_tcl_call_t *call, dgx_tcl_ints_t keys)
 {
     (void)call;
     return DGX_TCL_OK;

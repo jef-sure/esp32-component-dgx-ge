@@ -29,6 +29,12 @@ enum exit
 enum event file
 enum game file
 
+# the buttons of a pad by the numbers of their bits (DGX_GE_KEY_* of dgx_ge_input.h, as the assembler of animations
+# numbers them), and those that are no button of it: tap, the pointer; fwd and back, the arrow the actor faces and the
+# one behind it (the button BACK is select); arrows, the four of them, for key use
+enum button {left 0} {right 1} {up 2} {down 3} {action 4} {a 4} {start 5} {select 6} {b 7} {x 8} {y 9} {home 10} {lb 11} \
+    {rb 12} {lt 13} {rt 14} {l3 15} {r3 16} {tap 29} {fwd 30} {back 31} {arrows 32}
+
 # --- steps -----------------------------------------------------------------------------------------------------------
 
 # a picture for so many ms, moved from the actor forward and down: the step ends, the light context pauses
@@ -41,7 +47,7 @@ command velocity {x float} {y float}
 command accel {x float} {y float}
 # the place by a formula of t: two methods of t, each giving a number
 command path {x method} {y method}
-command masks {args}
+command masks {list args mask}
 command carry {p point} {img image}
 command release {p point} {vx float 0} {vy float 0}
 command shoot {p point} {k kind} {vx float 0} {vy float 0}
@@ -57,7 +63,7 @@ command contact unwatch {m mask}
 
 # what a mask does when it meets these masks of another: hits of one step go together, and hold until the next hit of
 # a later step, masks or another script
-command hit {m mask} {-damage int 0} {-event event -1} {-recoil event -1} {on args}
+command hit {m mask} {-damage int 0} {-event event -1} {-recoil event -1} {on args mask}
 
 command pocket draw {p point} {k kind}
 command pocket stow {p point}
@@ -100,12 +106,12 @@ command go {e exit}
 command game {q game}
 # the dice of the game: 0..n
 command rnd {n int}
-command key held {b enum left right up down a action b x y start select home lb rb lt rt l3 r3 tap fwd back}
-command key fresh {b enum left right up down a action b x y start select home lb rb lt rt l3 r3 tap fwd back}
-command key pressed {b enum left right up down a action b x y start select home lb rb lt rt l3 r3 tap fwd back}
+command key held {b button}
+command key fresh {b button}
+command key pressed {b button}
 command key axis {a enum lx ly rx ry lt rt}
 # of the keys rules: buttons used by a move (arrows: the four), an event at once
-command key use {args}
+command key use {keys args button}
 command send {e event}
 
 # --- declarations ----------------------------------------------------------------------------------------------------

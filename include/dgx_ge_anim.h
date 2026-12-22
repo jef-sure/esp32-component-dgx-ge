@@ -152,19 +152,45 @@ typedef struct {
     dgx_tcl_ooclass_t        cls;
     const dgx_tcl_proc_t    *methods; /* the method of each script, by its number */
     const int32_t           *initial32; /* the values the params start with */
+    const char *const       *param_names; /* the names of its params, by their numbers: NULL not known */
+    const uint8_t           *event_of;    /* the pack's number of each event of its file: NULL the same */
+    uint16_t                 event_names; /* how many events its file names, in event_of */
+    const dgx_tcl_proc_t    *key_methods; /* the method of the keys rules of each script, id 0 none: NULL no rules */
 #endif
 } dgx_ge_anim_t;
 
 #if DGX_GE_TCL
+/* The parts of a kind of Tcl besides its class, as a tool that packs the scripts of a game finds them. */
+typedef struct {
+    const dgx_tcl_proc_t *methods; /* the method of each script, by its number */
+    uint16_t              scripts;
+    const int32_t        *initial;     /* the values the params start with: NULL all 0 */
+    const char *const    *param_names; /* the names of the params, by their numbers: NULL not known */
+    uint16_t              params;
+    const uint8_t        *rules; /* of passing between scripts, as a blob of version 13 keeps them: 4 bytes each, sorted by event */
+    uint16_t              rule_count;
+    const uint8_t        *groups; /* those the rules name, (scripts + 7) / 8 bytes each */
+    uint16_t              group_count;
+    uint16_t              events; /* of the pack: the rules, the takes and dgx_ge_actor_event speak of events by its numbers */
+    /*
+     * The events a file of scripts names are numbered in the file, and one kind sends them to another: the pack's
+     * number of each, by its number in the file. NULL: the numbers are the same.
+     */
+    const uint8_t        *event_of;
+    uint16_t              event_names; /* how many the file names, in event_of */
+    const dgx_tcl_proc_t *keys;        /* the method of the keys rules of each script, id 0 none: NULL no rules of keys */
+    const uint8_t        *takes;       /* the take rules, as in a blob: count u8, then 6 bytes each; NULL none */
+    uint8_t               pockets;     /* places for things of a character, 0 none */
+    uint8_t               stack;       /* how many of a thing of this kind go into one place, 0 as 1 */
+    uint16_t              id;          /* the kind's number in the pack, 0xFFFF none */
+} dgx_ge_kind_parts_t;
+
 /*
- * Put together a kind of Tcl from its parts, in memory: the class and the methods of its scripts (scripts of them),
- * the params' starting values, and the rules of passing between scripts as the blob of version 13 keeps them (4 bytes
- * each, sorted by event; the groups they name, (scripts + 7) / 8 bytes each). Nothing is copied: the arrays stay as long
- * as the kind is used. False, the kind left empty, when it has more params than an actor holds (DGX_GE_ANIM_PARAMS).
+ * Put together a kind of Tcl from its class and its parts, in memory. Nothing is copied but parts itself: the arrays
+ * stay as long as the kind is used. False, the kind left empty, when it has more params than an actor holds
+ * (DGX_GE_ANIM_PARAMS), or a rule, a take rule or an event of event_of that a blob or the pack could not have.
  */
-bool dgx_ge_kind_tcl(dgx_ge_anim_t *kind, struct dgx_tcl_t *tcl, dgx_tcl_ooclass_t cls, const dgx_tcl_proc_t *methods,
-                     uint16_t scripts, const int32_t *initial, uint16_t params, const uint8_t *rules, uint16_t nrules,
-                     const uint8_t *groups, uint16_t ngroups, uint16_t events);
+bool dgx_ge_kind_tcl(dgx_ge_anim_t *kind, struct dgx_tcl_t *tcl, dgx_tcl_ooclass_t cls, const dgx_ge_kind_parts_t *parts);
 #endif
 
 /* Take the blob of scripts that lies at data; false when it is not one. Its kind is not known (id 0xFFFF): dgx_ge_kind knows it. */
@@ -268,6 +294,7 @@ typedef struct dgx_ge_actor {
     DGX_TCL_LIGHT_OF(DGX_GE_ACTOR_CELLS) steps;
     bool                 framed;
     bool                 entering;
+    uint16_t             made; /* the frames shown and the scripts entered, counted round: which step it is at, as pc tells of a script of code */
     /*
      * The params its script has changed that the game is still to be told of, a bit each: a write runs inside the
      * interpreter, where the game may not step an actor of Tcl, so it is told at the next command of the step.

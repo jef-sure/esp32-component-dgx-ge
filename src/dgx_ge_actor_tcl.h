@@ -26,6 +26,18 @@ _Static_assert(DGX_GE_TCL_OWNER_PARAMS == DGX_GE_ANIM_PARAMS, "the owner line of
 bool dgx_ge_tcl_owner_fits(void);
 
 /*
+ * A word of the enum event as the command `name` got it, the file's number or -1 for none: true and the pack's number of
+ * the event (dgx_ge_kind_parts_t.event_of), -1 staying -1; false, the error of Tcl set, when the kind has no such event.
+ */
+bool dgx_ge_tcl_event(dgx_tcl_call_t *call, const char *name, int32_t word, int32_t *event);
+
+/*
+ * May the command `name` do what only a step of the script may: true in one; false, with the error of Tcl
+ * "<name>: not in a method the engine calls" set, in a method the engine calls for its answer.
+ */
+bool dgx_ge_tcl_in_step(dgx_tcl_call_t *call, const char *name);
+
+/*
  * For the commands of src/dgx_ge_tcl.c, at a frame: the next event at once waiting taken, in turn, where the script
  * this one leads to ends the step; true when the actor is in a new script (whose method runs from its start).
  */

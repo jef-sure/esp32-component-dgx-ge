@@ -12,7 +12,7 @@ CFLAGS  += -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare
 PYTHON  ?= python3
 BUILD   := build
 
-TESTS := test_pack test_scene test_frame test_anim test_mask test_tiles test_world test_save test_shots test_pockets test_cells test_graph test_timers test_show test_chase test_walk test_walk_bind test_dialog test_text test_label test_sound test_mixer test_music test_music_chip test_synth test_synth_chip test_synth_default test_talk_view test_crowd test_input test_layout test_hits test_now test_now_2 test_glue test_freertos test_freertos_mute test_game_vars test_orient test_keys test_going test_board test_take test_tcl_actor
+TESTS := test_pack test_scene test_frame test_anim test_mask test_tiles test_world test_save test_shots test_pockets test_cells test_graph test_timers test_show test_chase test_walk test_walk_bind test_dialog test_text test_label test_sound test_mixer test_music test_music_chip test_synth test_synth_chip test_synth_default test_talk_view test_crowd test_input test_layout test_hits test_now test_now_2 test_glue test_freertos test_freertos_mute test_game_vars test_orient test_keys test_going test_board test_take test_tcl_actor test_tcl_parity
 
 # what of DGX the engine stands on, as DGX gives it for a computer (DGX 0.8: host/dgx_host.mk, its sources by group, the
 # stubs of ESP-IDF); its fonts each test names
@@ -489,8 +489,22 @@ $(BUILD)/hello/hello_bot.h: make_hello_bot.py $(ROOT)/examples/hello/game_data/B
 	mkdir -p $(BUILD)/hello
 	$(PYTHON) -I make_hello_bot.py $(ROOT)/examples/hello/game_data/BOT.anim $@
 
-$(BUILD)/test_tcl_actor: test_tcl_actor.c $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(TCL_GEN) $(BUILD)/hello/hello_bot.h $(ROOT)/src/dgx_ge_actor_tcl.h $(HEADERS) | $(BUILD)
+$(BUILD)/test_tcl_actor: test_tcl_actor.c test_tcl.h $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(TCL_GEN) $(BUILD)/hello/hello_bot.h $(ROOT)/src/dgx_ge_actor_tcl.h $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) -I$(BUILD)/hello $(CFLAGS) test_tcl_actor.c $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c -lm -o $@
 
 run-test_tcl_actor: $(BUILD)/test_tcl_actor $(BUILD)/tcl_hop.dgxt $(BUILD)/tcl_hop.procs $(BUILD)/tcl_big.dgxt
 	./$(BUILD)/test_tcl_actor $(BUILD)/tcl_hop.dgxt $(BUILD)/tcl_hop.procs $(BUILD)/tcl_big.dgxt
+
+# the same scripts on both machines of actors: an animation, assembled with the names its class of Tcl is compiled with
+$(BUILD)/parity/parity_anim.h $(BUILD)/parity/parity.tcmd &: make_parity.py parity.anim $(ROOT)/tools/dgx_ge_anim.py | $(BUILD)
+	mkdir -p $(BUILD)/parity
+	$(PYTHON) -I make_parity.py parity.anim $(BUILD)/parity
+
+$(BUILD)/tcl_parity.dgxt $(BUILD)/tcl_parity.procs &: tcl_parity.tcl $(BUILD)/parity/parity.tcmd $(TCMDS) $(TCLC) | $(BUILD)
+	$(TCLC) $(addprefix -c ,$(TCMDS)) -c $(BUILD)/parity/parity.tcmd -g -p $(BUILD)/tcl_parity.procs -o $(BUILD)/tcl_parity.dgxt tcl_parity.tcl
+
+$(BUILD)/test_tcl_parity: test_tcl_parity.c test_tcl.h $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(TCL_GEN) $(BUILD)/parity/parity_anim.h $(ROOT)/src/dgx_ge_actor_tcl.h $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) -I$(BUILD)/parity $(CFLAGS) test_tcl_parity.c $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c -lm -o $@
+
+run-test_tcl_parity: $(BUILD)/test_tcl_parity $(BUILD)/tcl_parity.dgxt $(BUILD)/tcl_parity.procs
+	./$(BUILD)/test_tcl_parity $(BUILD)/tcl_parity.dgxt $(BUILD)/tcl_parity.procs

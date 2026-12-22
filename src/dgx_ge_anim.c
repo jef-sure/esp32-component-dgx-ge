@@ -442,6 +442,7 @@ static void enter(dgx_ge_actor_t *a, int script)
         /* its method from the start, once its light context runs again: it may run now, at a frame */
         a->framed   = false;
         a->entering = true;
+        ++a->made;
     } else
 #endif
         a->pc = u16_at(a->anim->table + 2 * script);
@@ -505,29 +506,47 @@ static cell_t cell_of(const dgx_ge_actor_t *a, int event)
 }
 
 #if DGX_GE_TCL
-bool dgx_ge_kind_tcl(dgx_ge_anim_t *kind, struct dgx_tcl_t *tcl, dgx_tcl_ooclass_t cls, const dgx_tcl_proc_t *methods,
-                     uint16_t scripts, const int32_t *initial, uint16_t params, const uint8_t *rules, uint16_t nrules,
-                     const uint8_t *groups, uint16_t ngroups, uint16_t events)
+/* The take rules given with a kind of Tcl: each by an event of the pack, in a way there is; NULL none. */
+static bool takes_ok(const uint8_t *takes, uint32_t events)
+{
+    for (int i = 0; takes && i < takes[0]; ++i) {
+        const uint8_t *t = takes + 1 + 6 * i;
+        if (t[0] >= events || t[1] == DGX_GE_TAKE_NONE || t[1] > DGX_GE_TAKE_SEARCH) return false;
+    }
+    return true;
+}
+
+bool dgx_ge_kind_tcl(dgx_ge_anim_t *kind, struct dgx_tcl_t *tcl, dgx_tcl_ooclass_t cls, const dgx_ge_kind_parts_t *parts)
 {
     memset(kind, 0, sizeof *kind);
-    if (params > DGX_GE_ANIM_PARAMS || !rules_ok(rules, nrules, 13, scripts, events, ngroups)) return false;
+    if (parts->params > DGX_GE_ANIM_PARAMS || !takes_ok(parts->takes, parts->events) ||
+        !rules_ok(parts->rules, parts->rule_count, 13, parts->scripts, parts->events, parts->group_count))
+        return false;
+    for (int i = 0; parts->event_of && i < parts->event_names; ++i)
+        if (parts->event_of[i] >= parts->events) return false;
     kind->is_tcl      = true;
     kind->tcl         = tcl;
     kind->cls         = cls;
-    kind->methods     = methods;
-    kind->initial32   = initial;
-    kind->scripts     = scripts;
-    kind->params      = params;
-    kind->events      = events;
-    kind->matrix      = rules;
-    kind->rules       = nrules;
+    kind->methods     = parts->methods;
+    kind->scripts     = parts->scripts;
+    kind->initial32   = parts->initial;
+    kind->param_names = parts->param_names;
+    kind->params      = parts->params;
+    kind->matrix      = parts->rules;
+    kind->rules       = parts->rule_count;
     kind->sparse      = true;
     kind->version     = 13;
-    kind->groups      = groups;
-    kind->group_count = ngroups;
-    kind->group_bytes = (uint8_t)((scripts + 7) / 8);
-    kind->id          = 0xFFFF;
-    kind->code        = NULL;
+    kind->groups      = parts->groups;
+    kind->group_count = parts->group_count;
+    kind->group_bytes = (uint8_t)((parts->scripts + 7) / 8);
+    kind->events      = parts->events;
+    kind->event_of    = parts->event_of;
+    kind->event_names = parts->event_names;
+    kind->key_methods = parts->keys;
+    kind->takes       = parts->takes;
+    kind->pockets     = parts->pockets;
+    kind->stack       = parts->stack ? parts->stack : 1;
+    kind->id          = parts->id;
     return true;
 }
 #endif
@@ -1383,11 +1402,26 @@ typedef struct {
     uint32_t ms;
     int32_t  x, y, vx, vy;
     uint16_t pc;
+#if DGX_GE_TCL
+    uint16_t made; /* of a kind of Tcl, in place of pc: the step it was at */
+#endif
     uint8_t  script;
 } seen_t;
 
+static seen_t seen_of(const dgx_ge_actor_t *a)
+{
+    return (seen_t){.any = true, .ms = a->moved_ms, .x = a->x, .y = a->y, .vx = a->vx, .vy = a->vy, .pc = a->pc,
+#if DGX_GE_TCL
+                    .made = a->made,
+#endif
+                    .script = a->script};
+}
+
 static bool seen_again(const seen_t *s, const dgx_ge_actor_t *a)
 {
+#if DGX_GE_TCL
+    if (a->anim->is_tcl && s->made != a->made) return false;
+#endif
     return s->any && s->ms == a->moved_ms && s->x == a->x && s->y == a->y && s->vx == a->vx && s->vy == a->vy && s->pc == a->pc &&
            s->script == a->script;
 }
@@ -1433,7 +1467,7 @@ static bool look_point(dgx_ge_actor_t *a, seen_t *last, dgx_ge_anim_say_fn say, 
             move_to(a, now);
             return false;
         }
-        *last       = (seen_t){true, now, a->x, a->y, a->vx, a->vy, a->pc, a->script};
+        *last       = seen_of(a);
         c.from_ms   = a->looked_ms;
         c.to_ms     = now;
         a->touching = true;

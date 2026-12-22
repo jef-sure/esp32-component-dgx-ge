@@ -1,0 +1,63 @@
+# The scripts test_tcl_parity.c runs on both machines: here as an animation, in tcl_parity.tcl as the methods of a
+# class. One more script is a script here, a method of the same name there, and a tape of events in the test. The
+# names of pictures and masks are given by make_parity.py, to both.
+event stop, hit, go
+
+param steps 2
+param hurts 0
+
+script stand
+    frame STAND 120ms
+    frame STAND 80ms at 1,-2
+    goto stand
+
+# strides: params written before and after what is said, a stop taken between them
+script walk
+    add steps 1
+    add steps 1
+    sound 3
+    frame WALK_1 100ms
+    dx 2
+    add hurts 1
+    frame WALK_2 100ms at -1,3
+    dx 2
+    dy -1
+    signal 1
+    add hurts -1
+    branch
+    add steps -1
+    goto walk
+
+# turns, velocities and accelerations along the axes it has at each
+script turned
+    rotate 90
+    velocity 40 10
+    accel 0 30
+    frame TURN 70ms
+    dx 5
+    flip
+    accel -12 7
+    frame TURN 90ms at 3,4
+    rotate to 180
+    dx -3
+    velocity -25 0
+    frame STAND 45ms
+    rotate -90
+    accel 0 0
+    goto turned
+
+script fallen
+    velocity 0 0
+    accel 0 0
+    add hurts 1
+    signal 2
+    frame FALLEN 150ms
+    hold
+
+group up: stand, walk, turned
+
+on stop: walk -> stand branch
+on stop: turned -> stand end
+on hit: up -> fallen now
+on go: stand -> walk now
+on go: fallen -> stand end
