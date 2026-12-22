@@ -33,6 +33,85 @@ static bool placed(const dgx_ge_actor_t *actor, int kind, dgx_ge_item_t *item, v
     return true;
 }
 
+/*
+ * The game answers what an actor of a show says by ending the show, or by beginning one: the actor whose step it is
+ * goes on to the end of its step, and the show plays no further.
+ */
+typedef enum { STOP, AGAIN, OTHER, STOP_AGAIN, PLAY_STOP } answer_t;
+
+typedef struct {
+    dgx_ge_show_t  *show;
+    dgx_ge_kinds_t *kinds;
+    const uint8_t  *other; /* the blob of another show */
+    size_t          other_size;
+    answer_t        answer;
+    int             at;    /* the signal it answers, counted from 1 */
+    int             heard; /* the signals */
+    int             after; /* those after its answer */
+    bool            answered;
+} caller_t;
+
+static void answers(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
+{
+    caller_t *c = ctx;
+    if (what != DGX_GE_ANIM_SIGNAL) return;
+    c->after += c->answered;
+    if (++c->heard != c->at) return;
+    c->answered = true;
+    switch (c->answer) {
+    case STOP: dgx_ge_show_stop(c->show); break;
+    case AGAIN: CHECK(dgx_ge_show_start(c->show, c->kinds, at_ms)); break;
+    case OTHER:
+        dgx_ge_show_stop(c->show);
+        CHECK(dgx_ge_show_open(c->show, c->other, c->other_size) && dgx_ge_show_start(c->show, c->kinds, at_ms));
+        break;
+    case STOP_AGAIN:
+        dgx_ge_show_stop(c->show);
+        dgx_ge_show_stop(c->show);
+        CHECK(dgx_ge_show_start(c->show, c->kinds, at_ms));
+        dgx_ge_show_stop(c->show);
+        CHECK(dgx_ge_show_start(c->show, c->kinds, at_ms));
+        break;
+    case PLAY_STOP: /* played from inside its own play, and stopped there */
+        c->at = c->heard + 1, c->answer = STOP;
+        dgx_ge_show_play(c->show, at_ms + 150 < 999 ? at_ms + 150 : 999, answers, c); /* short of its end */
+        break;
+    }
+}
+
+/* Every signal of the show answered in turn, on time and in one late call: at 0 and every 100 ms two actors, and the two cues. */
+static void answered(const dgx_ge_pack_t *pack, dgx_ge_kinds_t *kinds)
+{
+    size_t         size, other_size;
+    const uint8_t *blob = dgx_ge_pack_blob(pack, TEST_BLOB_CALLS, &size), *other = dgx_ge_pack_blob(pack, TEST_BLOB_SHOW, &other_size);
+    dgx_ge_show_t  show;
+    caller_t       all = {.show = &show, .at = -1};
+
+    CHECK(dgx_ge_show_open(&show, blob, size) && dgx_ge_show_start(&show, kinds, 0));
+    CHECK(!dgx_ge_show_play(&show, 900, answers, &all) && all.heard > 15);
+    dgx_ge_show_stop(&show);
+    for (answer_t answer = STOP; answer <= PLAY_STOP; ++answer)
+        for (int at = 1; at < all.heard; ++at)
+            for (int late = 0; late < 2; ++late) {
+                caller_t c     = {.show = &show, .kinds = kinds, .other = other, .other_size = other_size, .answer = answer, .at = at};
+                bool     ended = false;
+                CHECK(dgx_ge_show_open(&show, blob, size) && dgx_ge_show_start(&show, kinds, 0));
+                for (uint32_t ms = late ? 900 : 0; ms <= 900 && !c.answered; ms += 50) ended = dgx_ge_show_play(&show, ms, answers, &c);
+                /* nothing is said after it, but by the play inside the play */
+                CHECK(c.answered && (answer == PLAY_STOP || c.after == 0));
+                if (answer == STOP || answer == PLAY_STOP) {
+                    CHECK(ended && !show.cast && !show.images && dgx_ge_show_play(&show, 950, answers, &c));
+                } else {
+                    /* the new one begins whole, from its first moment */
+                    CHECK(!ended && show.cast && show.next_cue == 0 && !show.over && show.actors == 2);
+                    CHECK(show.cast[0].image == -1 && show.cast[1].image == -1 && !show.cast[0].holding);
+                    CHECK(!dgx_ge_show_play(&show, show.start_ms + 50, NULL, NULL) && show.cast[1].image >= 0);
+                    CHECK(dgx_ge_show_play(&show, show.start_ms + 2000, NULL, NULL));
+                }
+                dgx_ge_show_stop(&show);
+            }
+}
+
 int main(int argc, char **argv)
 {
     size_t   size = 0;
@@ -92,6 +171,8 @@ int main(int argc, char **argv)
     CHECK(still && dgx_ge_show_open(&show, still, n) && show.actors == 0 && dgx_ge_show_start(&show, &kinds, 100));
     CHECK(!dgx_ge_show_play(&show, 1500, NULL, NULL) && dgx_ge_show_play(&show, 2100, NULL, NULL));
     dgx_ge_show_stop(&show);
+
+    answered(&pack, &kinds);
 
     dgx_ge_scene_destroy(&scene);
     dgx_ge_frame_destroy(&frame);

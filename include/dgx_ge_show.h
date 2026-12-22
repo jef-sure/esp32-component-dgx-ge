@@ -59,10 +59,16 @@ bool dgx_ge_show_start(dgx_ge_show_t *show, dgx_ge_kinds_t *kinds, uint32_t now_
 /* A picture of its backdrop, the i-th: a picture of the pack (its set, for the game to give colors); -1 none such. */
 int dgx_ge_show_picture(const dgx_ge_show_t *show, int i);
 
-/* Its actors and their pictures given back. */
+/*
+ * Its actors and their pictures given back. From the say of dgx_ge_show_play too, as is dgx_ge_show_start: the show is
+ * stopped, or begun anew, at once; the actor whose step it is comes to the end of that step, and the play then ends.
+ */
 void dgx_ge_show_stop(dgx_ge_show_t *show);
 
-/* On to now: every cue come, each at its moment, the actors moved on (what they say, to say); true when it is over. */
+/*
+ * On to now: every cue come, each at its moment, the actors moved on (what they say, to say); true when it is over, or
+ * stopped from the say; false when the say has begun it anew (it goes on from the next call).
+ */
 bool dgx_ge_show_play(dgx_ge_show_t *show, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx);
 
 /* Cut short (a button): over. */

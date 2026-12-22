@@ -31,9 +31,36 @@ static const uint8_t *cue_at(const dgx_ge_show_t *s, int i)
     return s->base + HEADER_BYTES + s->pictures * PICTURE_BYTES + s->actors * ACTOR_BYTES + i * CUE_BYTES;
 }
 
+/*
+ * The shows being played, the latest first: what an actor of one says in its step may stop that show, or begin another
+ * in its place. Its actors are then taken from the show, but given back only as the play ends that goes through them.
+ */
+typedef struct playing {
+    dgx_ge_actor_t *cast;
+    bool            taken; /* from the show: this play gives them back */
+    struct playing *up;
+} playing_t;
+static playing_t *playing;
+
+/* The outermost play that goes through these actors, NULL none: the one that ends last. */
+static playing_t *play_of(const dgx_ge_actor_t *cast)
+{
+    playing_t *of = NULL;
+    for (playing_t *p = playing; p; p = p->up)
+        if (cast && p->cast == cast) of = p;
+    return of;
+}
+
 void dgx_ge_show_stop(dgx_ge_show_t *s)
 {
-    free(s->cast);
+    playing_t *p = play_of(s->cast);
+    if (p) {
+        /* the one in its step comes to the end of it, and none makes another */
+        for (int i = 0; i < s->actors; ++i) s->cast[i].holding = true;
+        p->taken = true;
+    } else {
+        free(s->cast);
+    }
     free(s->images);
     s->cast = NULL, s->images = NULL;
 }
@@ -62,10 +89,17 @@ bool dgx_ge_show_start(dgx_ge_show_t *s, dgx_ge_kinds_t *kinds, uint32_t now_ms)
     return true;
 }
 
-bool dgx_ge_show_play(dgx_ge_show_t *s, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx)
+/* The actors moved on to a moment; false when what one said has taken them from the show. */
+static bool move_on(const dgx_ge_show_t *s, const dgx_ge_actor_t *cast, uint32_t ms, dgx_ge_anim_say_fn say, void *ctx)
 {
-    if (s->over || !s->images) return true; /* not begun (its pictures are kept from its start, actors or none) */
-    /* the cues come, each at its own moment: the actors up to it first, then told */
+    for (int i = 0; s->cast == cast && i < s->actors; ++i) dgx_ge_actor_advance(&s->cast[i], ms, say, ctx);
+    return s->cast == cast;
+}
+
+/* The cues come, each at its own moment, the actors up to it first, then told; then all on to now. */
+static void go_on(dgx_ge_show_t *s, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx)
+{
+    const dgx_ge_actor_t *cast = s->cast;
     while (s->next_cue < s->cues) {
         const uint8_t *c  = cue_at(s, s->next_cue);
         const uint32_t at = s->start_ms + u32_at(c);
@@ -73,14 +107,25 @@ bool dgx_ge_show_play(dgx_ge_show_t *s, uint32_t now_ms, dgx_ge_anim_say_fn say,
         ++s->next_cue;
         if (c[4] == DGX_GE_SHOW_END) {
             s->over = true;
-            return true;
+            return;
         }
         if (c[4] >= s->actors) continue;
-        for (int i = 0; i < s->actors; ++i) dgx_ge_actor_advance(&s->cast[i], at, say, ctx);
+        if (!move_on(s, cast, at, say, ctx)) return;
         dgx_ge_actor_event(&s->cast[c[4]], c[5], at, say, ctx);
+        if (s->cast != cast) return;
     }
-    for (int i = 0; i < s->actors; ++i) dgx_ge_actor_advance(&s->cast[i], now_ms, say, ctx);
-    return false;
+    move_on(s, cast, now_ms, say, ctx);
+}
+
+bool dgx_ge_show_play(dgx_ge_show_t *s, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx)
+{
+    if (s->over || !s->images) return true; /* not begun (its pictures are kept from its start, actors or none) */
+    playing_t me = {s->cast, false, playing};
+    playing      = &me;
+    go_on(s, now_ms, say, ctx);
+    playing = me.up;
+    if (me.taken) free(me.cast);
+    return s->over || !s->images; /* stopped by what an actor said: over; begun anew: the new one is not */
 }
 
 void dgx_ge_show_skip(dgx_ge_show_t *s)

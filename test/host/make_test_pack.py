@@ -845,6 +845,21 @@ pack.add_chase("HERO", sense="sight", sides=("down",), near={"down": -1})
 pack.add_show("SHOW", pictures=[{"picture": "FOUR", "x": 10, "y": 20, "layer": 0}, {"picture": "ONE", "x": 30, "y": 20, "layer": 0, "color": 3}],
               actors=[{"name": "a", "kind": "WAVE", "x": 50, "y": 60, "layer": 1}, {"name": "b", "kind": "WAVE", "x": 80, "y": 60, "flip": True, "layer": 1}],
               cues=[("1s", "end", None), ("700ms", "b", "wave"), (300, "a", "wave")])
+# a show whose actors speak all the time, each step a signal, and when its cue tells one (signal 2)
+pack.add_anim("CALLER", """
+event call
+script calling
+    signal 1
+    frame ONE 100ms
+    goto calling
+script called
+    signal 2
+    frame FOUR 100ms
+    goto calling
+on call: calling -> called now
+""")
+pack.add_show("CALLS", pictures=[], actors=[{"name": "a", "kind": "CALLER", "x": 50, "y": 60}, {"name": "b", "kind": "CALLER", "x": 80, "y": 60}],
+              cues=[(300, "a", "call"), (450, "b", "call"), ("1s", "end", None)])
 # a show of pictures alone, no actors: it lasts until its end
 pack.add_show("STILL", pictures=[{"picture": "FOUR", "x": 0, "y": 1, "layer": 0}], actors=[], cues=[("2s", "end", None)])
 # a crowd: a wolf that hunts sheep, sheep that run from it (they sense each other: made together), a mother that bears,
