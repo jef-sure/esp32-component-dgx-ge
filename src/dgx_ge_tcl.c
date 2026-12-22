@@ -1,11 +1,11 @@
 /*
  * The commands in C of an actor of Tcl (src/tcl/dgx_ge_actor.tcmd, dgx_ge_music.tcmd, dgx_ge_timer.tcmd): the functions
  * dgx_tclc -H declares for them. The owner of each is the actor whose light context runs the method of its script
- * (dgx_ge_anim.c, tcl_steps). A frame, the moves between frames, what a script tells the game (signals, sounds, music,
- * tints, timers, cells, its holder, others that appear), its masks, contacts and hits, its hands and pockets, the
- * transitions, and what it asks (the game, its dice, keys, timers, music, how many of a kind it has) do what the steps
- * and the expressions of the code do, with the params, the variables of the game, the fields, the turns and the
- * velocities; the other commands do nothing yet and answer OK.
+ * (dgx_ge_anim.c, tcl_steps). A frame, the moves between frames, paths by formulas and steering, what a script tells the
+ * game (signals, sounds, music, tints, timers, cells, its holder, others that appear), its masks, contacts and hits, its
+ * hands and pockets, the transitions, and what it asks (the game, its dice, keys, timers, music, how many of a kind it
+ * has) do what the steps and the expressions of the code do, with the params, the variables of the game, the fields, the
+ * turns and the velocities; the other commands do nothing yet and answer OK.
  * Copyright (c) 2026 Anton Petrusevich
  *     Author: Anton Petrusevich
  */
@@ -63,8 +63,18 @@ static bool of_actor(dgx_tcl_call_t *call, const char *name)
 
 bool dgx_ge_tcl_in_step(dgx_tcl_call_t *call, const char *name)
 {
-    /* the engine calls no method but those of the scripts, so every command of an actor is made in a step */
-    return of_actor(call, name);
+    if (!of_actor(call, name)) return false;
+    if (dgx_ge_actor_tcl_asked(call->owner) == ASK_NOTHING) return true;
+    dgx_tcl_errorf(call, "%s: not in a method the engine calls", name);
+    return false;
+}
+
+/* may the question `name` be asked here: anywhere but in the formula of a path; false, the error of Tcl set, there */
+static bool may_ask(dgx_tcl_call_t *call, const char *name)
+{
+    if (dgx_ge_actor_tcl_asked(call->owner) != ASK_FORMULA) return true;
+    dgx_tcl_errorf(call, "%s: not in the formula of a path: the place depends on t and the params alone", name);
+    return false;
 }
 
 /*
@@ -118,12 +128,20 @@ static bool a_kind(dgx_tcl_call_t *call, const char *name, int32_t k)
     return within(call, name, k, 0, UINT16_MAX - 1);
 }
 
-/* what the scripts read of the actor: the place in points of the scene, the velocity along its own axes, the time of the step */
+/*
+ * What the scripts read of the actor: the place in points of the scene, the velocity along its own axes, the time of the
+ * step. The interpreter takes no refusal here, so in the formula of a path a field is no number, any arithmetic with which
+ * is an error of Tcl, and one that is read ends the path even when the script catches that error or does not use it.
+ */
 dgx_tcl_number_t dgx_ge_tcl_field_get(void *owner, uint32_t field)
 {
     const dgx_ge_actor_t *a = owner;
     float                 vx = (float)a->vx / 256.0f, vy = (float)a->vy / 256.0f;
 
+    if (dgx_ge_actor_tcl_asked(a) == ASK_FORMULA) {
+        dgx_ge_actor_tcl_field_read(dgx_ge_tcl_commands.owner->fields[field]);
+        return dgx_tcl_number_float(NAN);
+    }
     switch ((dgx_ge_tcl_field_t)field) {
     case DGX_GE_TCL_FIELD_X: return dgx_tcl_number_float((float)a->x / 256.0f);
     case DGX_GE_TCL_FIELD_Y: return dgx_tcl_number_float((float)a->y / 256.0f);
@@ -139,10 +157,15 @@ dgx_tcl_number_t dgx_ge_tcl_field_get(void *owner, uint32_t field)
     return dgx_tcl_number_int(0);
 }
 
-/* a param written by a script: the game is told of the change, a rehearsal tells nobody */
+/*
+ * A param written by a script: the game is told of the change, a rehearsal tells nobody. Of the methods the engine calls
+ * only the one that takes what sense has found may write them.
+ */
 dgx_tcl_status_t dgx_ge_tcl_param_set(void *owner, uint32_t param, int32_t value)
 {
     if (param >= DGX_GE_ANIM_PARAMS) return DGX_TCL_ERROR; /* never: a class with more variables than the actor holds is not loaded */
+    const ask_t asked = dgx_ge_actor_tcl_asked(owner);
+    if (asked != ASK_NOTHING && asked != ASK_TAKING) return DGX_TCL_ERROR;
     dgx_ge_actor_tcl_param_set(owner, (int)param, value);
     return DGX_TCL_OK;
 }
@@ -264,7 +287,9 @@ dgx_tcl_status_t dgx_ge_tcl_accel(dgx_tcl_call_t *call, float x, float y)
 
 dgx_tcl_status_t dgx_ge_tcl_path(dgx_tcl_call_t *call, dgx_tcl_proc_t x, dgx_tcl_proc_t y)
 {
-    (void)call;
+    dgx_tcl_status_t end;
+    if (!begins(call, "path", &end)) return end;
+    dgx_ge_actor_tcl_path(call->owner, x, y);
     return DGX_TCL_OK;
 }
 
@@ -468,7 +493,7 @@ dgx_tcl_status_t dgx_ge_tcl_stow(dgx_tcl_call_t *call, int32_t p)
 
 dgx_tcl_status_t dgx_ge_tcl_count(dgx_tcl_call_t *call, int32_t k)
 {
-    if (!of_actor(call, "pocket count") || !a_kind(call, "pocket count", k)) return DGX_TCL_ERROR;
+    if (!of_actor(call, "pocket count") || !may_ask(call, "pocket count") || !a_kind(call, "pocket count", k)) return DGX_TCL_ERROR;
     return dgx_tcl_return_int(call, dgx_ge_actor_tcl_count(call->owner, (uint16_t)k));
 }
 
@@ -557,40 +582,46 @@ dgx_tcl_status_t dgx_ge_tcl_its(dgx_tcl_call_t *call, dgx_tcl_str_t name)
     return DGX_TCL_OK;
 }
 
+/* the velocity steered one of the ways, by the numbers of it */
+static dgx_tcl_status_t steer(dgx_tcl_call_t *call, const char *name, unsigned way, const float v[STEER_EXPRS])
+{
+    dgx_tcl_status_t end;
+    if (!begins(call, name, &end)) return end;
+    dgx_ge_actor_tcl_steer(call->owner, way, v, 0);
+    return DGX_TCL_OK;
+}
+
 dgx_tcl_status_t dgx_ge_tcl_seek(dgx_tcl_call_t *call, float speed, float force, float dx, float dy)
 {
-    (void)call;
-    return DGX_TCL_OK;
+    return steer(call, "steer seek", STEER_SEEK, (float[STEER_EXPRS]){speed, force, dx, dy});
 }
 
 dgx_tcl_status_t dgx_ge_tcl_flee(dgx_tcl_call_t *call, float speed, float force, float dx, float dy)
 {
-    (void)call;
-    return DGX_TCL_OK;
+    return steer(call, "steer flee", STEER_FLEE, (float[STEER_EXPRS]){speed, force, dx, dy});
 }
 
 dgx_tcl_status_t dgx_ge_tcl_arrive(dgx_tcl_call_t *call, float speed, float force, float radius, float dx, float dy)
 {
-    (void)call;
-    return DGX_TCL_OK;
+    return steer(call, "steer arrive", STEER_ARRIVE, (float[STEER_EXPRS]){speed, force, radius, dx, dy});
 }
 
 dgx_tcl_status_t dgx_ge_tcl_pursue(dgx_tcl_call_t *call, float speed, float force, float dx, float dy, float vx, float vy)
 {
-    (void)call;
-    return DGX_TCL_OK;
+    return steer(call, "steer pursue", STEER_PURSUE, (float[STEER_EXPRS]){speed, force, dx, dy, vx, vy});
 }
 
 dgx_tcl_status_t dgx_ge_tcl_evade(dgx_tcl_call_t *call, float speed, float force, float dx, float dy, float vx, float vy)
 {
-    (void)call;
-    return DGX_TCL_OK;
+    return steer(call, "steer evade", STEER_EVADE, (float[STEER_EXPRS]){speed, force, dx, dy, vx, vy});
 }
 
+/* the angle it goes at from now is the answer: the script keeps it for the next time */
 dgx_tcl_status_t dgx_ge_tcl_wander(dgx_tcl_call_t *call, float speed, float force, float spread, float angle)
 {
-    (void)call;
-    return DGX_TCL_OK;
+    dgx_tcl_status_t end;
+    if (!begins(call, "steer wander", &end)) return end;
+    return dgx_tcl_return_int(call, dgx_ge_actor_tcl_steer(call->owner, STEER_WANDER, (float[STEER_EXPRS]){speed, force, spread}, angle));
 }
 
 /*
@@ -645,20 +676,21 @@ dgx_tcl_status_t dgx_ge_tcl_go(dgx_tcl_call_t *call, int32_t e)
 /* the answer of the game: an integer when it is whole and within 32 bits, else a float */
 dgx_tcl_status_t dgx_ge_tcl_game(dgx_tcl_call_t *call, int32_t q)
 {
-    if (!within(call, "game", q, 0, 255)) return DGX_TCL_ERROR;
+    if (!may_ask(call, "game") || !within(call, "game", q, 0, 255)) return DGX_TCL_ERROR;
     const float v = dgx_ge_expr_ask ? dgx_ge_expr_ask(q, call->owner, dgx_ge_expr_ask_ctx) : 0;
     return v >= -2147483648.0f && v < 2147483648.0f && v == truncf(v) ? dgx_tcl_return_int(call, (int32_t)v) : dgx_tcl_return_float(call, v);
 }
 
 dgx_tcl_status_t dgx_ge_tcl_rnd(dgx_tcl_call_t *call, int32_t n)
 {
+    if (!may_ask(call, "rnd")) return DGX_TCL_ERROR;
     return dgx_tcl_return_int(call, dgx_ge_expr_rnd(n));
 }
 
 /* a button read one of the ways KEY_*: one of a pad, the pointer, or an arrow by the way it faces; the four arrows (32) are no one button */
 static dgx_tcl_status_t key(dgx_tcl_call_t *call, const char *name, int32_t b, unsigned how)
 {
-    if (!within(call, name, b, 0, 31)) return DGX_TCL_ERROR;
+    if (!may_ask(call, name) || !within(call, name, b, 0, 31)) return DGX_TCL_ERROR;
     if ((b == KEY_FWD || b == KEY_BACK) && !of_actor(call, name)) return DGX_TCL_ERROR;
     return dgx_tcl_return_bool(call, dgx_ge_expr_key((unsigned)b | how << 5, call->owner) != 0);
 }
@@ -683,6 +715,7 @@ _Static_assert(DGX_GE_TCL_A_LX == (int)DGX_GE_AXIS_LX && DGX_GE_TCL_A_LY == (int
                "the axes of key axis are those of the input, in its order");
 dgx_tcl_status_t dgx_ge_tcl_axis(dgx_tcl_call_t *call, dgx_ge_tcl_a_t a)
 {
+    if (!may_ask(call, "key axis")) return DGX_TCL_ERROR;
     return dgx_tcl_return_float(call, dgx_ge_expr_axis(a));
 }
 
@@ -727,6 +760,7 @@ dgx_tcl_status_t dgx_ge_tcl_music_volume(dgx_tcl_call_t *call, int32_t percent, 
 
 dgx_tcl_status_t dgx_ge_tcl_music_playing(dgx_tcl_call_t *call)
 {
+    if (!may_ask(call, "music playing")) return DGX_TCL_ERROR;
     return dgx_tcl_return_int(call, dgx_ge_expr_music());
 }
 
@@ -762,14 +796,15 @@ dgx_tcl_status_t dgx_ge_tcl_timer_go(dgx_tcl_call_t *call, int32_t t)
 /* at the moment of the step, as a timer of an expression is read */
 dgx_tcl_status_t dgx_ge_tcl_timer_ms(dgx_tcl_call_t *call, int32_t t)
 {
-    if (!of_actor(call, "timer ms") || !within(call, "timer ms", t, 0, 254)) return DGX_TCL_ERROR;
+    if (!of_actor(call, "timer ms") || !may_ask(call, "timer ms") || !within(call, "timer ms", t, 0, 254)) return DGX_TCL_ERROR;
     return dgx_tcl_return_int(call, dgx_ge_expr_timer((unsigned)t, ((const dgx_ge_actor_t *)call->owner)->due_ms));
 }
 
-/* before a script writes a variable of the game: a rehearsal leaves it as it is; ctx, the values */
+/* before a script writes a variable of the game: a rehearsal leaves it as it is, a method the engine calls may not; ctx, the values */
 static dgx_tcl_write_t var_write(void *ctx, void *owner, int field, const dgx_tcl_field_value_t *value)
 {
     const int32_t *values = ctx;
+    if (dgx_ge_actor_tcl_asked(owner) != ASK_NOTHING) return DGX_TCL_WRITE_REFUSE;
     return dgx_ge_actor_tcl_var_set(owner, field, value->number.i != values[field]) ? DGX_TCL_WRITE_IT : DGX_TCL_WRITE_SKIP;
 }
 

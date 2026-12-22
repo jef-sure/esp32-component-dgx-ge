@@ -443,7 +443,74 @@ script rests
     frame STAND 500ms
     hold
 
-group up: stand, walk, turned, tints, tells, cells, appears, gifts, kept, timers, musics, leaves, dice, edges, asks, keys, waits, bag, hands, draws, shoots, hurries, arms, scores, strikes, rests
+# throws by a formula of t, steps the power of them and hurts the gravity: both changed on the way, a move and a turn made
+# on it, a second begun along the axes it has after a flip and a turn, the velocity or the acceleration set out of one
+script paths
+    set steps 120
+    dx 1
+    set hurts 300
+    frame STAND 15ms
+    path x: 40*t, y: 0 - steps*t + hurts*t*t/2
+    frame WALK_1 95ms
+    dx 7
+    dy -2
+    frame WALK_2 60ms
+    add steps -30
+    add hurts 45
+    flip
+    frame WALK_1 85ms
+    velocity 10 -20
+    frame TURN 35ms
+    rotate 90
+    path x: sin(t*3)*50 - 30*t, y: exp(t) + sqrt(t + 1)*steps
+    dx 4
+    frame WALK_2 90ms
+    accel 5 -60
+    frame TURN 40ms
+    rotate to 0
+    flip
+    path x: t*steps, y: 0
+    frame WALK_1 25ms
+    path x: 0, y: min(t*200, 9)
+    frame WALK_2 70ms
+    accel 0 0
+    goto paths
+
+# the velocity steered each way but wander, along its axes as it turns; out of a path and an acceleration
+script steers
+    steer seek 60, 20 to 30, -40
+    frame STAND 20ms
+    steer flee 50, 15 from 10, hurts
+    frame WALK_1 20ms
+    steer arrive 60, 25, 100 to 20, 5
+    add hurts 3
+    frame WALK_2 20ms
+    flip
+    steer pursue 70, 30 to 40, -10, 5, 15
+    frame STAND 20ms
+    rotate 90
+    accel 40 30
+    frame TURN 20ms
+    steer evade 45.5, 12.25 from -7, 30, steps, -20
+    frame WALK_1 20ms
+    path x: 30*t, y: 10*t
+    frame WALK_2 20ms
+    steer arrive 60, 500, 10 to 0, -80
+    frame STAND 20ms
+    steer seek 60, 1000 to 0, 0
+    frame TURN 20ms
+    steer flee -5, 10 from 3, 4
+    frame STAND 20ms
+    goto steers
+
+# fifty casts of the dice, the angle past the half of a turn on both sides
+script wanders
+    add steps 100
+    steer wander 60, 10, 30 angle steps
+    frame STAND 10ms
+    goto wanders
+
+group up: stand, walk, turned, tints, tells, cells, appears, gifts, kept, timers, musics, leaves, dice, edges, asks, keys, waits, bag, hands, draws, shoots, hurries, arms, scores, strikes, rests, paths, steers
 
 on stop: walk -> stand branch
 on stop: turned -> stand end
@@ -458,3 +525,5 @@ on stop: landed -> dives now
 on hit: dives -> ashore now
 on go: ashore -> drops now
 on stop: drops -> rests now
+# the path goes on in another script
+on stop: paths -> stand now

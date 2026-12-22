@@ -359,6 +359,79 @@ oo::class create PARITY {
         frame STAND 500
         hold
     }
+
+    # a formula is given t, a float
+    method paths {} {
+        set steps 120
+        dx 1
+        set hurts 300
+        frame STAND 15
+        path thrown_x thrown_y
+        frame WALK_1 95
+        dx 7
+        dy -2
+        frame WALK_2 60
+        incr steps -30
+        incr hurts 45
+        flip
+        frame WALK_1 85
+        velocity 10 -20
+        frame TURN 35
+        rotate 90
+        path swung_x swung_y
+        dx 4
+        frame WALK_2 90
+        accel 5 -60
+        frame TURN 40
+        rotate 0 -to
+        flip
+        path run_x none
+        frame WALK_1 25
+        path none sunk_y
+        frame WALK_2 70
+        accel 0 0
+    }
+    method thrown_x {t} {expr {40 * $t}}
+    method thrown_y {t} {expr {0 - $steps * $t + $hurts * $t * $t / 2}}
+    method swung_x {t} {expr {sin($t * 3) * 50 - 30 * $t}}
+    method swung_y {t} {expr {exp($t) + sqrt($t + 1) * $steps}}
+    method run_x {t} {expr {$t * $steps}}
+    method sunk_y {t} {expr {min($t * 200, 9)}}
+    method none {t} {return 0}
+
+    method steers {} {
+        steer seek 60 20 30 -40
+        frame STAND 20
+        steer flee 50 15 10 $hurts
+        frame WALK_1 20
+        steer arrive 60 25 100 20 5
+        incr hurts 3
+        frame WALK_2 20
+        flip
+        steer pursue 70 30 40 -10 5 15
+        frame STAND 20
+        rotate 90
+        accel 40 30
+        frame TURN 20
+        steer evade 45.5 12.25 -7 30 $steps -20
+        frame WALK_1 20
+        path away_x away_y
+        frame WALK_2 20
+        steer arrive 60 500 10 0 -80
+        frame STAND 20
+        steer seek 60 1000 0 0
+        frame TURN 20
+        steer flee -5 10 3 4
+        frame STAND 20
+    }
+    method away_x {t} {expr {30 * $t}}
+    method away_y {t} {expr {10 * $t}}
+
+    method wanders {} {
+        incr steps 100
+        set steps [steer wander 60 10 30 $steps]
+        frame STAND 10
+    }
 }
 
 # messages for the tests that listen to one of them closely: an event of the file, others appearing with params, one
@@ -415,6 +488,14 @@ oo::class create CHANGES {
     method stops {} {incr hurts; timer stop bomb; frame STAND 200}
     method waits {} {incr hurts; timer hold bomb; frame STAND 200}
     method goes {} {incr hurts; timer go bomb; frame STAND 200}
+    method paths {} {incr hurts; path formula formula; frame STAND 200}
+    method formula {t} {return $t}
+    method seeks {} {incr hurts; steer seek 60 10 3 4; frame STAND 200}
+    method flees {} {incr hurts; steer flee 60 10 3 4; frame STAND 200}
+    method arrives {} {incr hurts; steer arrive 60 10 5 3 4; frame STAND 200}
+    method pursues {} {incr hurts; steer pursue 60 10 3 4 5 6; frame STAND 200}
+    method evades {} {incr hurts; steer evade 60 10 3 4 5 6; frame STAND 200}
+    method wanders {} {incr hurts; steer wander 60 10 0 0; frame STAND 200}
 }
 
 # words out of range, each an error of its command the game hears nothing of

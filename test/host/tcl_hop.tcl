@@ -177,7 +177,74 @@ oo::class create GAME {
 # a script of no actor
 proc bonus {} {incr ::game(score) 10}
 
-# a goto and nothing before it
+# a goto and nothing before it, and a path the same
 oo::class create AWAY {
     method away {} {goto away}
+    method led {} {path away away}
+}
+
+# a kind that goes by formulas of t, after 3 points at a velocity: whole ones, one past any place, and ones that
+# break: each in place of a whole one is the end of the path
+oo::class create PATHS {
+    variable n x y vx vy now image amount rotation
+    method goes {} {velocity 30 0; frame 1 100; path along down; frame 2 100; frame 3 1000; hold}
+    method divided {} {velocity 30 0; frame 1 100; path divides down; frame 2 100; frame 3 1000; hold}
+    method moved {} {velocity 30 0; frame 1 100; path along moves; frame 2 100; frame 3 1000; hold}
+    method far {} {path huge deep; frame 1 100}
+    method speaks {} {path along down; frame 1 100; signal 1; incr n; dx 5; contact watch 1 below -on 0; incr n; dy 2; frame 2 1000; hold}
+    method wild {} {
+        steer seek 1e38 1e38 1e38 1e38
+        steer pursue 1e38 1e38 1e30 1 1e38 1e38
+        set n [steer wander 1e15 1e15 1e30 1e30]
+        frame 1 100
+        steer arrive 0 1e38 0 1 1
+        frame 2 100
+    }
+    method along {t} {expr {100 * $t}}
+    method down {t} {expr {$n * $t}}
+    method huge {t} {expr {1e30 * $t}}
+    method deep {t} {expr {-1e38 * $t}}
+    method late {t} {expr {$t < 0.18 ? 100 * $t : 1 / 0}}
+    method keeps {t} {
+        catch {set n 5}
+        catch {incr ::game(score)}
+        catch {dx 1}
+        catch {rnd 6}
+        expr {100 * $t}
+    }
+    method divides {t} {expr {1 / 0}}
+    method moves {t} {dx 1}
+    method shows {t} {frame 1 100}
+    method leads {t} {goto goes}
+    method begins {t} {path along down}
+    method steers {t} {steer wander 1 2 3 4}
+    method says {t} {signal 1}
+    method starts {t} {timer start 1}
+    method plays {t} {music play 1}
+    method sets {t} {set n 5; return 1}
+    method scores {t} {set ::game(score) 5; return 1}
+    method asks {t} {game 1}
+    method casts {t} {rnd 6}
+    method holds {t} {key held 1}
+    method freshens {t} {key fresh 1}
+    method presses {t} {key pressed 1}
+    method leans {t} {key axis lx}
+    method hears {t} {music playing}
+    method counts {t} {timer ms 1}
+    method owns {t} {pocket count 1}
+    method of_x {t} {return $x}
+    method of_y {t} {return $y}
+    method of_vx {t} {return $vx}
+    method of_vy {t} {return $vy}
+    method of_now {t} {return $now}
+    method of_image {t} {return $image}
+    method of_amount {t} {return $amount}
+    method of_rotation {t} {return $rotation}
+    method hides_x {t} {catch {expr {$x + 1}}; return 1}
+    method turns {t} {while 1 {}}
+    method texts {t} {return far}
+    method nothing {t} {}
+    method endless {t} {expr {1 / 0.0}}
+    method hidden {t} {return 1}
+    unexport hidden
 }

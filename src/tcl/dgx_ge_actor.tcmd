@@ -10,9 +10,9 @@ include dgx_ge_actor_tcl.h
 # does), since the interpreter reads the variables straight from the array
 owner dgx_ge_actor_t params 4 set
 
-# what the scripts read of the actor, read only: where it is (points of the scene), its velocity (points a second,
-# x forward), the moment of the step (seconds of the game's clock), the picture it shows (-1 none), how many it is (a
-# stack lying), its turn (degrees: 0, 90, 180, 270)
+# what the scripts read of the actor, read only, but not in the formula of a path: where it is (points of the scene), its
+# velocity (points a second, x forward), the moment of the step (seconds of the game's clock), the picture it shows (-1
+# none), how many it is (a stack lying), its turn (degrees: 0, 90, 180, 270)
 field x y vx vy now image amount rotation
 
 # names of the pack, which the packer gives in the module's CONSTANTS file: pictures, masks, points of pictures,
@@ -37,7 +37,12 @@ enum button {left 0} {right 1} {up 2} {down 3} {action 4} {a 4} {start 5} {selec
 
 # --- steps -----------------------------------------------------------------------------------------------------------
 # Before each of them is made the game is told of the params and the variables of the game changed since the one before;
-# when it answers with an event at once, the script that leads to goes on, and the step is not made.
+# when it answers with an event at once, the script that leads to goes on, and the step is not made. Two of this section,
+# pocket count and its, are questions: they make no step and tell nothing.
+#
+# A method the engine calls for its answer (the formulas of a path, those of sense and of the rules of keys) is no script:
+# a step in it is an error. Such a method is exported, as one whose name begins with a small letter is, and runs to its
+# end in one go; it takes one level of the interpreter's light_depth, beside those of the steps it is called inside.
 
 # a picture for so many ms, moved from the actor forward and down: the step ends, the light context pauses. A series of
 # pictures, which lie one after another in the pack, is one number too: its first | (how many << 16); -n: which of it,
@@ -49,7 +54,13 @@ command flip
 command rotate {degrees float} {-to}
 command velocity {x float} {y float}
 command accel {x float} {y float}
-# the place by a formula of t: two methods of t, each giving a number
+# the place by a formula of t: two methods of t, the seconds from now as a float, each giving a number of points, forward
+# and down along the axes the actor has now, from where it is now. They are called as often as it is moved, until a
+# velocity, an accel, a steer or another path. They only work out: params are read as they are then; a step, a question
+# (game, rnd, key, timer, music, pocket count), a param or a variable of the game written is an error of Tcl. A field
+# read (x y vx vy now image amount rotation) is no number, and ends the path even when that error is caught; a variable
+# of the game read is not refused, though the place should not depend on it. A formula with an error, or with no finite
+# number, ends the path: the actor stays where it was, its velocity 0, and its script goes on
 command path {x method} {y method}
 command masks {list args mask}
 # what is held at a point: the picture it is shown by from now (-1 none; of a series its first); let go, and a shot of a
@@ -96,6 +107,10 @@ command sense find {what any} {radius float} {into method} {-seen}
 command sense where {what any} {radius float} {cond method} {into method} {-seen}
 command its {name any}
 
+# the velocity steered (Reynolds) toward a place, away from it, toward it slowing within a radius, toward or away from where
+# one at a place with a velocity will be: no faster than speed (points a second), changed by force at most; dx dy and
+# vx vy along its axes, x forward. An accel and a path end. wander goes at an angle, moved by the dice of the game within
+# the spread both ways, and answers it, whole degrees -180..179, for the next: set a [steer wander 60 10 30 $a]
 command steer seek {speed float} {force float} {dx float} {dy float}
 command steer flee {speed float} {force float} {dx float} {dy float}
 command steer arrive {speed float} {force float} {radius float} {dx float} {dy float}

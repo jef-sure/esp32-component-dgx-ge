@@ -265,7 +265,7 @@ typedef struct dgx_ge_actor {
     signed int           rest_x : 21, rest_vx : 11;
     signed int           rest_y : 21, rest_vy : 11;
     /* a path: the place a formula of the time gives, from where and when it began */
-    uint16_t             path;   /* where its step is in the code + 1, 0 none */
+    uint16_t             path;   /* where its step is in the code + 1, of a kind of Tcl 1 (path_by); 0 none */
     uint8_t              path_orient; /* the way it faced when it began (dgx_ge_orient): its formula is of those axes */
     uint32_t             path_ms;
     int32_t              path_x, path_y;
@@ -315,6 +315,7 @@ typedef struct dgx_ge_actor {
     DGX_TCL_LIGHT_OF(DGX_GE_ACTOR_CELLS) steps;
     bool                 framed;
     bool                 entering;
+    dgx_tcl_proc_t       path_by[2]; /* while it is on a path: the methods of t that give the place, x forward and y down */
     uint16_t             made; /* the frames shown since the script was entered, counted round: its place in the script, as pc is for a kind of code */
     /*
      * The params its script has changed that the game is still to be told of, a bit each: a write runs inside the
@@ -438,7 +439,10 @@ bool dgx_ge_sense_bodies(const struct dgx_ge_collisions *c, uint16_t owner, cons
  */
 bool dgx_ge_terrain_ray(const dgx_ge_terrain_t *terrain, int32_t x0, int32_t y0, int32_t x1, int32_t y1, int step, dgx_ge_contact_t *hit);
 
-/* Where the actor is and how fast it goes at a moment between its last two looks (or any moment of its present motion). */
+/*
+ * Where the actor is and how fast it goes at a moment between its last two looks (or any moment of its present motion).
+ * On a path of Tcl whose formula breaks at that moment: where it is now, at rest; the path itself ends as it is moved on.
+ */
 void dgx_ge_actor_state_at(const dgx_ge_actor_t *actor, uint32_t ms, int32_t *x, int32_t *y, int32_t *vx, int32_t *vy);
 
 /*

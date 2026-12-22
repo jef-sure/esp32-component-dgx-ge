@@ -5,11 +5,13 @@
  * STEP step by their light contexts: a frame pauses one for its time, the end of a method is the end of its script.
  * The variables of a game are linked to the scripts as ::game (tcl_game.tcmd names the first of them).
  */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "test_tcl.h"
+#include "dgx_ge_expr.h"
 #include "dgx_ge_mask.h"
 #include "dgx_ge_pack.h"
 #include "dgx_ge_pockets.h"
@@ -1082,8 +1084,8 @@ static bool said_is(const game_log_t *l, int i, const dgx_ge_actor_t *who, dgx_g
 }
 
 /*
- * The variables of the game written by scripts: the game told of each that changed before the next thing the script
- * says or as its step stops, once, the params first; a rehearsal writes none and is not heard, whoever speaks around it;
+ * The variables of the game written by scripts: the game told of each that changed before the next step the script
+ * makes or as it stops, once, the params first; a rehearsal writes none and is not heard, whoever speaks around it;
  * a script of no actor writes them and tells nobody.
  */
 static void game_vars(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
@@ -1313,6 +1315,222 @@ static void shot_of_tcl(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *
     dgx_ge_shots_destroy(&s);
 }
 
+/* the scripts of the class PATHS by their numbers */
+enum { PATH_GOES, PATH_DIVIDED, PATH_MOVED, PATH_FAR, PATH_SPEAKS, PATH_WILD, PATH_SCRIPTS };
+
+static dgx_tcl_proc_t formula_of(const dgx_ge_anim_t *kind, const dgx_tcl_unit_t *unit, const char *procs, const char *name)
+{
+    const int number = method_number(procs, "PATHS", name);
+    CHECK(number >= 0);
+    return dgx_tcl_proc_at(kind->tcl, unit, (uint32_t)number);
+}
+
+/* the actor moved on by 50 ms at a time, from 150 to 500 */
+static void advance_on(void *arg)
+{
+    advance_to(arg, 150, 500, 50, NULL, NULL);
+}
+
+/* its path has ended where it was, 3 points on, at rest, and its script goes on */
+static bool ended_there(const dgx_ge_actor_t *a)
+{
+    return !a->path && a->x == 3 * 256 && a->y == 0 && a->vx == 0 && a->vy == 0 && !a->holding && a->image == 3 && a->due_ms == 1200 && a->params[0] == 20 &&
+           game_values[0] == 7;
+}
+
+/*
+ * A formula that gives no number, whichever of the two and for whatever reason: the path ends, the actor stays where it
+ * was, at rest, and its script goes on; the reason is told once. A game that asks where the actor is changes nothing.
+ */
+static void path_breaks(const dgx_ge_anim_t *kind, const dgx_tcl_unit_t *unit, const char *procs)
+{
+    /* the formula and what is told of it, by the interpreter or in the log of the engine */
+    static const char *const broken[][2] = {
+        {"divides", "divide by zero"}, {"moves", ": dx: not in a method the engine calls"}, {"shows", ": frame: not in a method the engine calls"},
+        {"leads", ": goto: not in a method the engine calls"}, {"begins", ": path: not in a method the engine calls"},
+        {"steers", ": steer wander: not in a method the engine calls"}, {"says", ": signal: not in a method the engine calls"},
+        {"starts", ": timer start: not in a method the engine calls"}, {"plays", ": music play: not in a method the engine calls"},
+        {"sets", "can't set \"n\""}, {"scores", "can't set \"::game(score)\""},
+        {"asks", ": game: not in the formula of a path"}, {"casts", ": rnd: not in the formula of a path"},
+        {"holds", ": key held: not in the formula of a path"}, {"freshens", ": key fresh: not in the formula of a path"},
+        {"presses", ": key pressed: not in the formula of a path"}, {"leans", ": key axis: not in the formula of a path"},
+        {"hears", ": music playing: not in the formula of a path"}, {"counts", ": timer ms: not in the formula of a path"},
+        {"owns", ": pocket count: not in the formula of a path"},
+        {"of_x", "reads x:"}, {"of_y", "reads y:"}, {"of_vx", "reads vx:"}, {"of_vy", "reads vy:"}, {"of_now", "reads now:"},
+        {"of_image", "reads image:"}, {"of_amount", "reads amount:"}, {"of_rotation", "reads rotation:"}, {"hides_x", "reads x:"},
+        {"turns", "ran out of its 1024 steps"}, {"texts", "no finite number"}, {"nothing", "no finite number"}, {"endless", "no finite number"},
+        {"hidden", "refused"},
+    };
+    dgx_ge_actor_t a;
+    int32_t        x, y, vx, vy;
+
+    for (int i = 0; i < (int)(sizeof broken / sizeof broken[0]); i++)
+        for (int axis = 0; axis < 2; axis++) {
+            errors = 0;
+            dgx_ge_actor_start(&a, kind, PATH_GOES, 0, 0, 0);
+            advance_to(&a, 0, 100, 50, NULL, NULL);
+            CHECK(a.path && a.x == 3 * 256);
+            a.path_by[axis]   = formula_of(kind, unit, procs, broken[i][0]);
+            const int  told   = log_lines_with(advance_on, &a, broken[i][1]);
+            const bool logged = strstr(broken[i][1], "reads ") || strstr(broken[i][1], "finite");
+            const bool right  = told == 1 && errors == (logged ? 0 : 1) && ended_there(&a);
+            if (!right) fprintf(stderr, "%s of axis %d: told %d times, %d errors, path %d, at %d %d\n", broken[i][0], axis, told, errors, a.path, (int)a.x, (int)a.y);
+            CHECK(right);
+        }
+
+    /* as the scripts name them */
+    for (int i = PATH_DIVIDED; i <= PATH_MOVED; i++) {
+        errors = 0;
+        dgx_ge_actor_start(&a, kind, i, 0, 0, 0);
+        advance_to(&a, 0, 500, 50, NULL, NULL);
+        CHECK(errors == 1 && !strncmp(last_error, i == PATH_DIVIDED ? "divide by zero" : "dx: not in", 10) && ended_there(&a));
+    }
+
+    /* one that breaks on the way: where it came to last; asked for, it is there, and the path ends as the actor is moved */
+    errors = 0;
+    dgx_ge_actor_start(&a, kind, PATH_GOES, 0, 0, 0);
+    advance_to(&a, 0, 100, 50, NULL, NULL);
+    a.path_by[0] = formula_of(kind, unit, procs, "late");
+    advance_to(&a, 150, 250, 50, NULL, NULL);
+    CHECK(errors == 0 && a.path && a.x == 18 * 256 && a.y == 3 * 256 && a.vx != 0);
+    dgx_ge_actor_state_at(&a, 300, &x, &y, &vx, &vy);
+    CHECK(errors == 1 && a.path && a.vx != 0 && x == a.x && y == a.y && vx == 0 && vy == 0);
+    advance_to(&a, 300, 500, 50, NULL, NULL);
+    CHECK(errors == 2 && !a.path && a.x == 18 * 256 && a.y == 3 * 256 && a.vx == 0 && a.vy == 0);
+
+    /* what a formula tries and catches is not done, and the path goes on */
+    uint32_t dice = 1;
+    dgx_ge_dice   = &dice;
+    errors        = 0;
+    dgx_ge_actor_start(&a, kind, PATH_GOES, 0, 0, 0);
+    advance_to(&a, 0, 100, 50, NULL, NULL);
+    a.path_by[0] = formula_of(kind, unit, procs, "keeps");
+    advance_on(&a);
+    CHECK(errors == 0 && a.path && a.x == (3 + 40) * 256 && a.y == 8 * 256 && a.params[0] == 20 && game_values[0] == 7 && dice == 1);
+    dgx_ge_dice = NULL;
+}
+
+/* numbers past any place are kept within what the moves bear, however often a path begins again from there */
+static void path_far(const dgx_ge_anim_t *kind)
+{
+    dgx_ge_actor_t a;
+
+    errors = 0;
+    dgx_ge_actor_start(&a, kind, PATH_FAR, 0, 0, 0);
+    for (uint32_t t = 0; t <= 1050; t += 50) {
+        dgx_ge_actor_advance(&a, t, NULL, NULL);
+        CHECK(a.path && a.x >= 0 && a.x <= 1 << 30 && a.y <= 0 && a.y >= -(1 << 30) && a.vx >= 0 && a.vx <= 1 << 30);
+    }
+    CHECK(a.x == 1 << 30 && a.y == -(1 << 30) && errors == 0);
+}
+
+/* steered by numbers past any speed, spread and angle: the velocity within the same limits, the angle within its own */
+static void steer_far(const dgx_ge_anim_t *kind)
+{
+    dgx_ge_actor_t a;
+    uint32_t       dice = 1;
+
+    dgx_ge_dice = &dice;
+    errors      = 0;
+    dgx_ge_actor_start(&a, kind, PATH_WILD, 0, 0, 0);
+    dgx_ge_actor_advance(&a, 0, NULL, NULL);
+    CHECK(abs(a.vx) <= 1 << 30 && abs(a.vy) <= 1 << 30 && (a.vx || a.vy) && a.params[0] >= -180 && a.params[0] < 180 && dice != 1);
+    a.vx = a.vy = 5 * 256; /* the place of so fast a move is of no use */
+    dgx_ge_actor_advance(&a, 100, NULL, NULL);
+    CHECK(a.vx == 0 && a.vy == 0 && a.image == 2 && !a.holding && errors == 0);
+    dgx_ge_dice = NULL;
+}
+
+/* where the one on a path is, asked for from inside its own step, and another on a path moved on there */
+typedef struct {
+    dgx_ge_actor_t *other;
+    int32_t         x, y;
+    int             asked;
+} asking_t;
+
+static void ask_state(const dgx_ge_actor_t *a, asking_t *s)
+{
+    int32_t vx, vy;
+    dgx_ge_actor_state_at(a, 50, &s->x, &s->y, &vx, &vy);
+    s->asked++;
+}
+
+static uint8_t sides_asked(const dgx_ge_actor_t *actor, int32_t x, int32_t y, int mask, int reach, void *ctx)
+{
+    (void)x, (void)y, (void)mask, (void)reach;
+    ask_state(actor, ctx);
+    return 0;
+}
+
+static void hear_on_path(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
+{
+    asking_t *s = ctx;
+    (void)value;
+    if (what != DGX_GE_ANIM_SIGNAL) return;
+    ask_state(actor, s);
+    CHECK(s->x == 5 * 256 && s->y == 256);
+    dgx_ge_actor_advance(s->other, at_ms, NULL, NULL);
+}
+
+/*
+ * Formulas worked out inside a step, of the actor that makes it and of another: the step goes on as a step, its moves made
+ * and its params written, and the formula reads the params as they are.
+ */
+static void path_in_step(const dgx_ge_anim_t *kind)
+{
+    asking_t               s       = {0};
+    const dgx_ge_terrain_t terrain = {.sides = sides_asked, .ctx = &s};
+    dgx_ge_actor_t         a, b;
+
+    errors = 0;
+    dgx_ge_actor_start(&b, kind, PATH_SPEAKS, 0, 0, 0);
+    dgx_ge_actor_advance(&b, 0, NULL, NULL);
+    dgx_ge_actor_start(&a, kind, PATH_SPEAKS, 0, 0, 0);
+    a.terrain = &terrain;
+    s.other   = &b;
+    advance_to(&a, 0, 100, 100, hear_on_path, &s);
+    CHECK(errors == 0 && s.asked >= 2 && a.image == 2 && !a.holding && a.path);
+    CHECK(a.params[0] == 22 && a.x == (10 + 5) * 256 && a.y == (2 + 2) * 256);
+    /* the last asked is of the last look, by the params as the step has left them; the place moved on */
+    CHECK(s.x == (5 + 5) * 256 && s.y == (int32_t)lroundf(22 * 0.05f * 256) + 2 * 256);
+    CHECK(b.image == 2 && !b.holding && b.params[0] == 22 && b.x == 15 * 256);
+}
+
+/* one kept in the world on its path: made again of its record it is where the one that went on is */
+static void path_replayed(const dgx_ge_anim_t *kind)
+{
+    dgx_ge_object_t record = {.scene = 3};
+    dgx_ge_actor_t  went, again;
+
+    errors = 0;
+    dgx_ge_actor_start(&went, kind, PATH_GOES, 20, 30, 0);
+    went.flip = went.entered_flip = true;
+    advance_to(&went, 0, 250, 50, NULL, NULL);
+    dgx_ge_object_of(&record, &went);
+    dgx_ge_object_actor(&record, kind, &again);
+    advance_to(&again, 250, 800, 50, NULL, NULL);
+    advance_to(&went, 300, 800, 50, NULL, NULL);
+    CHECK(went.path && again.path && same_to_see(&went, &again) && went.x == (20 - 3 - 70) * 256 && errors == 0);
+}
+
+/* the actors of the class PATHS */
+static void paths(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
+{
+    static const char *const names[PATH_SCRIPTS] = {"goes", "divided", "moved", "far", "speaks", "wild"};
+    static const int32_t     initial[]           = {20};
+    dgx_tcl_proc_t           methods[PATH_SCRIPTS];
+    dgx_ge_anim_t            kind;
+
+    kind_of(&kind, tcl, unit, procs, "PATHS", methods, names, PATH_SCRIPTS, (dgx_ge_kind_parts_t){.initial = initial, .params = 1, .events = 1});
+    game_values[0] = 7;
+    path_breaks(&kind, unit, procs);
+    path_far(&kind);
+    steer_far(&kind);
+    path_in_step(&kind);
+    path_replayed(&kind);
+    errors = 0;
+}
+
 /* a text run as a script of its own, which no actor runs; false when it does not compile */
 static bool run_text(dgx_tcl_t *tcl, dgx_tcl_unit_t *unit, const char *text)
 {
@@ -1323,8 +1541,8 @@ static bool run_text(dgx_tcl_t *tcl, dgx_tcl_unit_t *unit, const char *text)
 
 /*
  * The commands in a script that no actor runs: one that steps an actor, or asks of it, is an error that names the
- * command, and the next script runs; a question that needs no actor is answered. A goto is written only in a method of
- * a kind of actors, so C calls one, for no actor.
+ * command, and the next script runs; a question that needs no actor is answered. A goto and a path are written only in
+ * a method of a kind of actors, so C calls one, for no actor.
  */
 static void no_actor(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
 {
@@ -1341,6 +1559,8 @@ static void no_actor(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *pro
         {"pocket stow 1", "pocket stow"}, {"frame 196613 100 -n 1", "frame"},
         {"music play 1", "music play"}, {"music stop", "music stop"}, {"music volume 50", "music volume"},
         {"timer start 1", "timer start"}, {"timer stop 1", "timer stop"}, {"timer hold 1", "timer hold"}, {"timer go 1", "timer go"},
+        {"steer seek 1 2 3 4", "steer seek"}, {"steer flee 1 2 3 4", "steer flee"}, {"steer arrive 1 2 3 4 5", "steer arrive"},
+        {"steer pursue 1 2 3 4 5 6", "steer pursue"}, {"steer evade 1 2 3 4 5 6", "steer evade"}, {"steer wander 1 2 3 4", "steer wander"},
         {"timer ms 1", "timer ms"}, {"pocket count 1", "pocket count"},
         {"key held 30", "key held"}, {"key fresh 31", "key fresh"}, {"key pressed 30", "key pressed"},
         {"set ::game(lives) [rnd 5]", NULL}, {"set ::game(lives) [game 1]", NULL}, {"set ::game(lives) [music playing]", NULL},
@@ -1368,6 +1588,10 @@ static void no_actor(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *pro
     errors                    = 0;
     CHECK(dgx_tcl_method_call(tcl, dgx_tcl_class_find(tcl, unit, "AWAY", 4), away, NULL, NULL, 0, 100, NULL) == DGX_TCL_CALLED_FAILED);
     CHECK(errors == 1 && !strcmp(last_error, "goto: no actor runs this script"));
+    const dgx_tcl_proc_t led = dgx_tcl_proc_at(tcl, unit, (uint32_t)method_number(procs, "AWAY", "led"));
+    errors                   = 0;
+    CHECK(dgx_tcl_method_call(tcl, dgx_tcl_class_find(tcl, unit, "AWAY", 4), led, NULL, NULL, 0, 100, NULL) == DGX_TCL_CALLED_FAILED);
+    CHECK(errors == 1 && !strcmp(last_error, "path: no actor runs this script"));
     errors = 0;
 }
 
@@ -1450,6 +1674,7 @@ static void link_and_load(const char *path, const char *procs, const char *big, 
     hit_event_of_another(&tcl, &unit, procs, pack);
     shot_of_tcl(&tcl, &unit, procs);
     game_vars(&tcl, &unit, procs);
+    paths(&tcl, &unit, procs);
     no_actor(&tcl, &unit, procs);
     too_many_variables(&tcl, big);
     dgx_tcl_deinit(&tcl);

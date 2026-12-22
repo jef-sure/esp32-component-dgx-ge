@@ -7,6 +7,7 @@
 #pragma once
 
 #include "dgx_ge_anim.h"
+#include "dgx_ge_step.h"
 
 typedef struct dgx_ge_actor dgx_ge_actor_t;
 
@@ -38,6 +39,26 @@ bool dgx_ge_tcl_event(dgx_tcl_call_t *call, const char *name, int32_t word, int3
  * dgx_ge_actor_tcl_tell_changes, before it looks at the actor.
  */
 bool dgx_ge_tcl_in_step(dgx_tcl_call_t *call, const char *name);
+
+/*
+ * What the engine calls a method of a kind for, to take its answer at once, and what that method may do besides
+ * arithmetic: nothing, for the place of a path by t, which depends on t and the params alone; for a condition of sense,
+ * ask and read the fields; for the one that takes what sense has found, write params too. The rules of the keys of a
+ * script are called so as well. None of them makes a step of the script.
+ */
+typedef enum {
+    ASK_NOTHING, /* no such call: a step of a script, or a script of no actor */
+    ASK_FORMULA,
+    ASK_CONDITION,
+    ASK_TAKING,
+    ASK_KEYS,
+} ask_t;
+
+/* What the engine is asking a method of this owner (of a light context, or of a call from C) for now. */
+ask_t dgx_ge_actor_tcl_asked(const void *owner);
+
+/* A formula of a path has read this field of its actor: whatever it answers, it has no number. */
+void dgx_ge_actor_tcl_field_read(const char *name);
 
 /*
  * What the script has changed since the last step it made, told to the game now, before the next is made: the params
@@ -132,4 +153,18 @@ void dgx_ge_actor_tcl_rotate(dgx_ge_actor_t *a, float degrees, bool to);
 
 /* Its velocity, or with `accel` its acceleration, set in points a second along its own axes (x forward); a path ends. */
 void dgx_ge_actor_tcl_move_by(dgx_ge_actor_t *a, float x, float y, bool accel);
+
+/*
+ * On a path from here and now, along its axes as it faces: x and y, methods the class exports, give the place forward and
+ * down in points for t, the seconds from now, as often as the actor is moved. One that gives no finite number ends the
+ * path, the actor at rest where it was last.
+ */
+void dgx_ge_actor_tcl_path(dgx_ge_actor_t *a, dgx_tcl_proc_t x, dgx_tcl_proc_t y);
+
+/*
+ * Its velocity steered one of the ways STEER_*, by the numbers of that way; an acceleration and a path end. Answers the
+ * angle of wander, moved by the dice of the game from the one given (to a whole number): degrees, -180..179; of another
+ * way 0.
+ */
+int dgx_ge_actor_tcl_steer(dgx_ge_actor_t *a, unsigned way, const float v[STEER_EXPRS], float angle);
 #endif

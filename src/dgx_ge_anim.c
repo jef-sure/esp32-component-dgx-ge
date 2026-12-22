@@ -132,11 +132,6 @@ enum { K_END, K_LINE, K_EVENT, K_USE, K_SIGNAL, K_STOP };
 #define USE_FWD  (1u << 30)
 #define USE_BACK (1u << 31)
 
-/* The ways of steer; its exprs: speed, force (the most the velocity changes at one steer), then seek, flee: dx, dy; arrive: the radius of
-   slowing, dx, dy; pursue, evade: dx, dy, its vx, vy; wander: the spread of the angle, degrees */
-enum { STEER_SEEK, STEER_FLEE, STEER_ARRIVE, STEER_PURSUE, STEER_EVADE, STEER_WANDER };
-#define STEER_EXPRS 6
-
 /* The numbers of the step being said (tell cell, press, clear, appear): read by the game in its say, through dgx_ge_anim_said. */
 static int32_t said_args[4];
 
@@ -281,6 +276,10 @@ bool dgx_ge_anim_said_sound(const dgx_ge_sound_t *out, dgx_ge_anim_say_t what, u
 #ifndef DGX_GE_TCL_STEPS
 #define DGX_GE_TCL_STEPS 4096
 #endif
+/* the steps of Tcl of one method the engine calls for its answer (a formula of a path): past them it has none */
+#ifndef DGX_GE_TCL_CALL_STEPS
+#define DGX_GE_TCL_CALL_STEPS 1024
+#endif
 #endif
 
 static inline uint16_t u16_at(const uint8_t *p)
@@ -419,22 +418,136 @@ float dgx_ge_actor_eval(const dgx_ge_actor_t *actor, const uint8_t *expr)
     return eval(actor, expr, 0);
 }
 
-/* Where a path puts the actor at a moment, and how fast it goes there: 1/256 of a point, and of a point a second. */
-static void path_at(const dgx_ge_actor_t *a, uint32_t ms, int32_t *x, int32_t *y, int32_t *vx, int32_t *vy)
+#if DGX_GE_TCL
+/*
+ * What a method of a kind of Tcl is being called for now, whose, and the field of the actor its formula has read (NULL
+ * none): one state, put back after each call and set aside while a step is made, so one may be inside another.
+ */
+typedef struct {
+    ask_t                 what;
+    const dgx_ge_actor_t *of;
+    const char           *field;
+} asked_t;
+static asked_t asked;
+
+ask_t dgx_ge_actor_tcl_asked(const void *owner)
 {
-    const uint8_t *px = a->anim->code + a->path, *py = px + 1 + px[0];
-    const float    t = (float)(int32_t)(ms - a->path_ms) / 1000.0f, h = 0.001f;
-    /* the four of one actor at one moment: what they read made once, the time changed */
-    dgx_ge_expr_ctx_t c  = ctx_of(a, t);
-    const float       fx = dgx_ge_expr_eval(px, &c), fy = dgx_ge_expr_eval(py, &c);
-    c.t                  = t + h;
-    const float gx = dgx_ge_expr_eval(px, &c), gy = dgx_ge_expr_eval(py, &c);
+    return asked.of == owner ? asked.what : ASK_NOTHING;
+}
+
+void dgx_ge_actor_tcl_field_read(const char *name)
+{
+    asked.field = name;
+}
+
+/*
+ * A method of the kind called for its answer, with these words: true and the number it gave. False when it gave no
+ * finite number, an error or the end of its steps, which the interpreter tells, or anything else, which the log tells;
+ * and when a formula of a path read a field of the actor, which the interpreter has no way to refuse.
+ */
+static bool tcl_number(const dgx_ge_actor_t *a, dgx_tcl_proc_t method, const dgx_tcl_number_t *words, uint32_t n, ask_t what, float *v)
+{
+    const asked_t    was = asked;
+    dgx_tcl_number_t got;
+
+    asked = (asked_t){.what = what, .of = a};
+    /* the owner is not const to the interpreter; what is asked of a method decides what it may write */
+    const dgx_tcl_called_t done  = dgx_tcl_method_call(a->anim->tcl, a->anim->cls, method, (void *)(uintptr_t)a, words, n, DGX_GE_TCL_CALL_STEPS, &got);
+    const char *const      field = asked.field;
+    asked                        = was;
+    if (field) {
+        ESP_LOGE("dgx-ge", "path: a formula of script %d of kind %d reads %s: the place depends on t and the params alone", a->script, a->anim->id, field);
+        return false;
+    }
+    if (done == DGX_TCL_CALLED_FAILED || done == DGX_TCL_CALLED_SPENT) return false;
+    *v = got.is_float ? got.f : (float)got.i;
+    if (done == DGX_TCL_CALLED_NUMBER && isfinite(*v)) return true;
+    ESP_LOGE("dgx-ge", "a method the engine calls in script %d of kind %d gave no finite number", a->script, a->anim->id);
+    return false;
+}
+
+#define FIXED_MOST 1073741824 /* 2^30 of 1/256 of a point: as far as a place or a speed of Tcl goes, for the sums of the moves */
+
+static int32_t fixed_within(int64_t v)
+{
+    return v > FIXED_MOST ? FIXED_MOST : v < -FIXED_MOST ? -FIXED_MOST : (int32_t)v;
+}
+
+/* points, of a place or a speed, as 1/256 of a point, not a number as none, and kept far enough from the limits for the sums of the moves */
+static int32_t fixed_of(float v)
+{
+    const float f = v * 256.0f;
+    return f != f ? 0 : f >= (float)FIXED_MOST ? FIXED_MOST : f <= -(float)FIXED_MOST ? -FIXED_MOST : (int32_t)lroundf(f);
+}
+
+/* The two formulas of a path of Tcl at the time t; false when one of them gives no number, the second not asked after the first. */
+static bool tcl_path(const dgx_ge_actor_t *a, float t, float *x, float *y)
+{
+    const dgx_tcl_number_t word = dgx_tcl_number_float(t);
+    return tcl_number(a, a->path_by[0], &word, 1, ASK_FORMULA, x) && tcl_number(a, a->path_by[1], &word, 1, ASK_FORMULA, y);
+}
+#endif
+
+/* Points a formula or a steer gave as 1/256 of a point: of code as they come, of Tcl kept within limits (fixed_of). */
+static int32_t units_of(const dgx_ge_actor_t *a, float v)
+{
+#if DGX_GE_TCL
+    if (a->anim->is_tcl) return fixed_of(v);
+#endif
+    return (int32_t)lroundf(v * 256.0f);
+}
+
+/* So far from where the path began, of Tcl within the same limits. */
+static int32_t place_of(const dgx_ge_actor_t *a, int32_t from, int32_t way)
+{
+#if DGX_GE_TCL
+    if (a->anim->is_tcl) return fixed_within((int64_t)from + way);
+#endif
+    return from + way;
+}
+
+/*
+ * Where a path puts the actor at a moment, and how fast it goes there: 1/256 of a point, and of a point a second. False
+ * when a formula of Tcl gives no number: where the actor is, at rest.
+ */
+static bool path_at(const dgx_ge_actor_t *a, uint32_t ms, int32_t *x, int32_t *y, int32_t *vx, int32_t *vy)
+{
+    const float t = (float)(int32_t)(ms - a->path_ms) / 1000.0f, h = 0.001f;
+    float       fx, fy, gx, gy;
+#if DGX_GE_TCL
+    if (a->anim->is_tcl) {
+        if (!tcl_path(a, t, &fx, &fy) || !tcl_path(a, t + h, &gx, &gy)) {
+            *x = a->x, *y = a->y, *vx = *vy = 0;
+            return false;
+        }
+    } else
+#endif
+    {
+        const uint8_t *px = a->anim->code + a->path, *py = px + 1 + px[0];
+        /* the four of one actor at one moment: what they read made once, the time changed */
+        dgx_ge_expr_ctx_t c = ctx_of(a, t);
+        fx = dgx_ge_expr_eval(px, &c), fy = dgx_ge_expr_eval(py, &c);
+        c.t = t + h;
+        gx = dgx_ge_expr_eval(px, &c), gy = dgx_ge_expr_eval(py, &c);
+    }
     /* of the axes it faced when it began */
-    int32_t dx = (int32_t)lroundf(fx * 256.0f), dy = (int32_t)lroundf(fy * 256.0f);
-    int32_t wx = (int32_t)lroundf((gx - fx) / h * 256.0f), wy = (int32_t)lroundf((gy - fy) / h * 256.0f);
+    int32_t dx = units_of(a, fx), dy = units_of(a, fy);
+    int32_t wx = units_of(a, (gx - fx) / h), wy = units_of(a, (gy - fy) / h);
     dgx_ge_orient_apply(a->path_orient, &dx, &dy);
     dgx_ge_orient_apply(a->path_orient, &wx, &wy);
-    *x = a->path_x + dx, *y = a->path_y + dy, *vx = wx, *vy = wy;
+    *x = place_of(a, a->path_x, dx), *y = place_of(a, a->path_y, dy), *vx = wx, *vy = wy;
+    return true;
+}
+
+/* A path begun at the moment of the step, from where the actor is, along its axes as it faces now; path: which (the field). */
+static void begin_path(dgx_ge_actor_t *a, uint16_t path)
+{
+    a->path        = path;
+    a->path_orient = (uint8_t)dgx_ge_actor_orient(a);
+    a->path_ms     = a->due_ms;
+    a->path_x      = a->x;
+    a->path_y      = a->y;
+    a->ax = a->ay = 0;
 }
 
 /*
@@ -477,7 +590,8 @@ static void axis_on(int32_t *p, int32_t *rp, int32_t *v, int32_t *rv, int32_t ac
 static void move_by(dgx_ge_actor_t *a, uint32_t ms)
 {
     if (a->path) {
-        path_at(a, ms, &a->x, &a->y, &a->vx, &a->vy);
+        /* a formula that gives no number is the end of its path, the actor left where it was, at rest: it is not worked out again */
+        if (!path_at(a, ms, &a->x, &a->y, &a->vx, &a->vy)) a->path = 0;
         a->rest_x = a->rest_y = a->rest_vx = a->rest_vy = 0; /* the formula gives it whole */
         a->moved_ms = ms;
         return;
@@ -777,26 +891,28 @@ static void no_longer(float *x, float *y, float most)
     if (l > most) *x = l > 0 ? *x * most / l : 0, *y = l > 0 ? *y * most / l : 0;
 }
 
+/* The angle of steer wander, moved by a cast of the dice within the spread, both ways: degrees, -180..179. */
+static int wander(int32_t angle, float within)
+{
+    int       deg    = angle % 360;
+    const int spread = within > 0 ? (int)lroundf(within) : 0;
+    if (spread && dgx_ge_dice) {
+        *dgx_ge_dice = *dgx_ge_dice * 214013u + 2531011u;
+        deg += (int)((*dgx_ge_dice >> 16) % (uint32_t)(2 * spread + 1)) - spread;
+    }
+    return ((deg + 180) % 360 + 360) % 360 - 180;
+}
+
 /*
  * Steering (Reynolds): the velocity wanted by the way, the change to it no larger than the force, the velocity no faster than the speed;
- * of the actor's axes, x forward. The velocity holds till the next step: the acceleration 0, a path left.
+ * of the actor's axes, x forward, points a second. The numbers v are those of the way (STEER_*); deg: the angle of wander.
  */
-static void steer(dgx_ge_actor_t *a, unsigned way, unsigned angle, const float *v, dgx_ge_anim_say_fn say, void *ctx)
+static void steered(const dgx_ge_actor_t *a, unsigned way, const float *v, int deg, float *to_x, float *to_y)
 {
-    const unsigned o     = dgx_ge_actor_orient(a);
-    const float    speed = v[0] > 0 ? v[0] : 0, force = v[1] > 0 ? v[1] : 0;
-    float          vx = (float)a->vx / 256.0f, vy = (float)a->vy / 256.0f, wx = 0, wy = 0;
-    dgx_ge_orient_apply_f(dgx_ge_orient_inverse(o), &vx, &vy);
+    const float speed = v[0] > 0 ? v[0] : 0, force = v[1] > 0 ? v[1] : 0;
+    float       vx = (float)a->vx / 256.0f, vy = (float)a->vy / 256.0f, wx = 0, wy = 0;
+    dgx_ge_orient_apply_f(dgx_ge_orient_inverse(dgx_ge_actor_orient(a)), &vx, &vy);
     if (way == STEER_WANDER) {
-        /* the angle moves by a cast of the dice within the spread, both ways */
-        int       deg    = angle < a->anim->params ? a->params[angle] % 360 : 0;
-        const int spread = v[2] > 0 ? (int)lroundf(v[2]) : 0;
-        if (spread && dgx_ge_dice) {
-            *dgx_ge_dice = *dgx_ge_dice * 214013u + 2531011u;
-            deg += (int)((*dgx_ge_dice >> 16) % (uint32_t)(2 * spread + 1)) - spread;
-        }
-        deg = ((deg + 180) % 360 + 360) % 360 - 180;
-        if (angle < a->anim->params) set_param(a, angle, deg, say, ctx);
         const float rad = (float)deg * 0.017453293f; /* pi / 180 */
         wx = cosf(rad) * speed, wy = sinf(rad) * speed;
     } else {
@@ -818,9 +934,15 @@ static void steer(dgx_ge_actor_t *a, unsigned way, unsigned angle, const float *
     no_longer(&sx, &sy, force);
     vx += sx, vy += sy;
     no_longer(&vx, &vy, speed);
-    int32_t nx = (int32_t)lroundf(vx * 256.0f), ny = (int32_t)lroundf(vy * 256.0f);
-    dgx_ge_orient_apply(o, &nx, &ny);
-    a->vx = nx, a->vy = ny;
+    *to_x = vx, *to_y = vy;
+}
+
+/* The velocity steered to, points a second along the axes of orient o, holds till the next step: the acceleration 0, a path left. */
+static void go_steered(dgx_ge_actor_t *a, unsigned o, float vx, float vy)
+{
+    int32_t x = units_of(a, vx), y = units_of(a, vy);
+    dgx_ge_orient_apply(o, &x, &y);
+    a->vx = x, a->vy = y;
     a->ax = a->ay = 0;
     a->path = 0;
 }
@@ -1046,13 +1168,6 @@ void dgx_ge_actor_tcl_rotate(dgx_ge_actor_t *a, float degrees, bool to)
     a->turn = (uint8_t)(((to ? 0u : a->turn) + quarters_of(degrees)) & 3u);
 }
 
-/* a speed in points as 1/256 of a point, not a number as none, and kept far enough from the limits for the sums of the moves */
-static int32_t fixed_of(float v)
-{
-    const float f = v * 256.0f;
-    return f != f ? 0 : f >= 1073741824.0f ? 1073741824 : f <= -1073741824.0f ? -1073741824 : (int32_t)lroundf(f);
-}
-
 void dgx_ge_actor_tcl_move_by(dgx_ge_actor_t *a, float x, float y, bool accel)
 {
     int32_t fx = fixed_of(x), fy = fixed_of(y);
@@ -1061,6 +1176,22 @@ void dgx_ge_actor_tcl_move_by(dgx_ge_actor_t *a, float x, float y, bool accel)
     a->path = 0;
     if (accel) a->ax = fx, a->ay = fy;
     else a->vx = fx, a->vy = fy;
+}
+
+void dgx_ge_actor_tcl_path(dgx_ge_actor_t *a, dgx_tcl_proc_t x, dgx_tcl_proc_t y)
+{
+    begin_path(a, 1);
+    a->path_by[0] = x, a->path_by[1] = y;
+}
+
+int dgx_ge_actor_tcl_steer(dgx_ge_actor_t *a, unsigned way, const float v[STEER_EXPRS], float angle)
+{
+    /* a spread past any circle is one of many circles: kept where the numbers of the dice hold it */
+    const int deg = way == STEER_WANDER ? wander(param_of(angle), v[2] > 1e6f ? 1e6f : v[2]) : 0;
+    float     vx, vy;
+    steered(a, way, v, deg, &vx, &vy);
+    go_steered(a, dgx_ge_actor_orient(a), vx, vy);
+    return deg;
 }
 
 void dgx_ge_actor_tcl_masks(dgx_ge_actor_t *a, uint16_t masks)
@@ -1268,12 +1399,7 @@ static bool make_steps(dgx_ge_actor_t *a, dgx_ge_anim_say_fn say, void *ctx)
             const uint8_t *ex = p + 1, *ey = ex + 1 + ex[0];
             const uint32_t size = 1 + 1 + ex[0] + 1 + ey[0];
             if (p[0] == OP_PATH) {
-                a->path      = (uint16_t)(a->pc + 1); /* its x, right after the op */
-                a->path_orient = (uint8_t)o;
-                a->path_ms   = a->due_ms;
-                a->path_x    = a->x;
-                a->path_y    = a->y;
-                a->ax = a->ay = 0;
+                begin_path(a, (uint16_t)(a->pc + 1)); /* its x, right after the op */
             } else {
                 int32_t x = (int32_t)lroundf(eval(a, ex, 0) * 256.0f), y = (int32_t)lroundf(eval(a, ey, 0) * 256.0f);
                 dgx_ge_orient_apply(o, &x, &y);
@@ -1511,7 +1637,12 @@ static bool make_steps(dgx_ge_actor_t *a, dgx_ge_anim_say_fn say, void *ctx)
                 at += 1 + p[at];
             }
             a->pc += (uint16_t)at;
-            steer(a, p[1], p[2], v, say, ctx);
+            const bool kept = p[1] == STEER_WANDER && p[2] < anim->params; /* the angle in a param */
+            const int  deg  = p[1] == STEER_WANDER ? wander(kept ? a->params[p[2]] : 0, v[2]) : 0;
+            float      vx, vy;
+            steered(a, p[1], v, deg, &vx, &vy);
+            if (kept) set_param(a, p[2], deg, say, ctx);
+            go_steered(a, o, vx, vy);
             break;
         }
         case OP_APPEAR_WITH: {
@@ -1562,7 +1693,14 @@ static bool step(dgx_ge_actor_t *a, dgx_ge_anim_say_fn say, void *ctx, bool rehe
 {
     in_step_t me = {.actor = a, .up = stepping, .rehearsal = rehearsal, .say = say, .ctx = ctx};
     stepping     = &me;
+#if DGX_GE_TCL
+    const asked_t was = asked; /* a step made inside a call for an answer is a step all the same */
+    asked             = (asked_t){0};
+#endif
     const bool shows = make_steps(a, say, ctx);
+#if DGX_GE_TCL
+    asked = was;
+#endif
     stepping     = me.up;
     return shows;
 }

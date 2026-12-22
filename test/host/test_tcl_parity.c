@@ -242,8 +242,8 @@ static uint32_t mixed(uint32_t h, int n, const int32_t *v)
 /* what the steps make of an actor, besides its params and the script it is in, as one number: another after any of them that changes something */
 static uint32_t made_of(const dgx_ge_actor_t *a)
 {
-    uint32_t h = MIX(2166136261u, a->x, a->y, a->vx, a->vy, a->ax, a->ay, a->flip, a->turn, a->masks, a->contact, a->contact_event, a->released.image,
-                     a->released.vx, a->released.vy, a->shot.kind, a->shot.vx, a->shot.vy);
+    uint32_t h = MIX(2166136261u, a->x, a->y, a->vx, a->vy, a->ax, a->ay, a->flip, a->turn, a->path != 0, a->holding, a->masks, a->contact, a->contact_event,
+                     a->released.image, a->released.vx, a->released.vy, a->shot.kind, a->shot.vx, a->shot.vy);
     for (int i = 0; i < DGX_GE_ANIM_CONTACTS; i++)
         h = MIX(h, a->contacts[i].mask, a->contacts[i].from, a->contacts[i].reach, a->contacts[i].on, a->contacts[i].off, a->contacts[i].first);
     for (int i = 0; i < DGX_GE_ANIM_CARRIED; i++) h = MIX(h, a->carried[i], a->carried_at[i], a->items[i] != NULL);
@@ -367,6 +367,7 @@ static const char  *ended;      /* the script the last run came to */
 static const log_t *last_heard; /* what the actor of Tcl told in the last run */
 static int         ended_x, ended_y; /* where the actor of Tcl was then */
 static int         drawn, flown; /* the things looked at in the last run, a moment each: all, and those let go that fly */
+static int         on_paths; /* the moments of the last run at which both went by a formula */
 static int         struck; /* the moments of the last run at which some mask did something to another */
 
 /* how many pairs of masks do not do the same when they meet, or one of them something and the other nothing */
@@ -418,6 +419,18 @@ static int actors_differ(const char *script, uint32_t t, const dgx_ge_actor_t *a
     SAME(released.image), SAME(released.vx), SAME(released.vy);
     SAME(shot.kind), SAME(shot.vx), SAME(shot.vy);
     SAME(amount), SAME(held_at);
+    n += field_differs(script, t, "a path goes", a->path != 0, b->path != 0, print);
+    if (a->path && b->path) {
+        SAME(path_orient), SAME(path_ms), SAME(path_x), SAME(path_y);
+        on_paths++;
+    }
+    /* where it was a little before this moment, and where it will be a little after it */
+    for (int off = -3; off <= 3; off += 6) {
+        int32_t s[4], s_tcl[4];
+        dgx_ge_actor_state_at(a, t + off, &s[0], &s[1], &s[2], &s[3]);
+        dgx_ge_actor_state_at(b, t + off, &s_tcl[0], &s_tcl[1], &s_tcl[2], &s_tcl[3]);
+        for (int i = 0; i < 4; i++) n += field_differs(script, t + off, "a state asked for", s[i], s_tcl[i], print);
+    }
 #undef SAME
     n += field_differs(script, t, "held by another", a->holder != NULL, b->holder != NULL, print);
     for (int i = 0; i < DGX_GE_ANIM_CARRIED; i++) n += field_differs(script, t, "what a hand holds", thing_of(&store, a->items[i]), thing_of(&store_tcl, b->items[i]), print);
@@ -468,7 +481,7 @@ static void same(const char *script, const step_t *tape, int n, uint32_t until_m
     const int      first  = script_number(script);
     int            differ = 0, sent = 0;
 
-    errors = heard.count = heard_tcl.count = struck = drawn = flown = 0;
+    errors = heard.count = heard_tcl.count = struck = drawn = flown = on_paths = 0;
     heard.answered = heard_tcl.answered = answered;
     spoil_numbers();
     stores_begin();
@@ -566,6 +579,42 @@ static void rehearsed(void)
         CHECK(a.image >= 0 && (a.holding || a.due_ms > 400)); /* it has stepped all the way */
     }
     CHECK(errors == 0);
+}
+
+/*
+ * Fifty steps of steer wander on the same dice: the same angles and velocities. The code tells of the angle before it sets
+ * the velocity, the script of Tcl writes the angle steer answers after it, so the states the changes are told in are
+ * not compared.
+ */
+static void wandered(void)
+{
+    static log_t   heard, heard_tcl;
+    dgx_ge_actor_t a, b;
+    int            differ = 0, turned = 0, ahead = 0, back = 0;
+
+    errors = heard.count = heard_tcl.count = heard.answered = heard_tcl.answered = 0;
+    stores_begin();
+    dgx_ge_actor_start(&a, &code, script_number("wanders"), 160, 100, 0);
+    dgx_ge_actor_start(&b, &tcl_kind, script_number("wanders"), 160, 100, 0);
+    for (uint32_t t = 0; t < 500; t += 10) {
+        const int32_t  was  = b.params[0];
+        const uint32_t dice = store_tcl.dice;
+        play_in(&store);
+        dgx_ge_actor_advance(&a, t, write_down, &heard);
+        play_in(&store_tcl);
+        dgx_ge_actor_advance(&b, t, write_down, &heard_tcl);
+        if (actors_differ("wanders", t, &a, &b, differ < 3) + stores_differ("wanders", t, differ < 3)) differ++;
+        CHECK(b.params[0] >= -180 && b.params[0] < 180 && store_tcl.dice != dice);
+        turned += b.params[0] != was, ahead += b.params[0] > 90, back += b.params[0] < -90;
+    }
+    for (int i = 0; i < heard.count; i++) heard.messages[i].state = 0;
+    for (int i = 0; i < heard_tcl.count; i++) heard_tcl.messages[i].state = 0;
+    settle(&heard);
+    settle(&heard_tcl);
+    CHECK(differ == 0 && turned == 50 && ahead > 3 && back > 3);
+    CHECK(heard.count == 50 && logs_differ(&heard, &heard_tcl) == -1);
+    CHECK(errors == 0);
+    visited[a.script] = true;
 }
 
 /* the game sends on what a thing tells its holder, at once */
@@ -721,7 +770,7 @@ static void nothing_to_ask(void)
 {
     const dgx_ge_timers_t *const seen  = dgx_ge_timers_seen;
     const dgx_ge_sound_t *const  sound = dgx_ge_expr_sound;
-    static const char *const     asking[] = {"dice", "edges", "asks", "keys", "waits", "bag"};
+    static const char *const     asking[] = {"dice", "edges", "asks", "keys", "waits", "bag", "wanders"};
 
     dgx_ge_timers_seen = NULL, dgx_ge_expr_sound = NULL, dgx_ge_expr_input = NULL, dgx_ge_expr_ask = NULL;
     errors = 0;
@@ -843,9 +892,10 @@ static void changes_first(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char
                                         "masked",    "carries",    "releases",    "shoots",   "signals",   "sounds",  "tints",   "contact_on",
                                         "contact_off", "watches",  "unwatches",   "hits",     "draws",     "stows",   "keeps",   "tells",
                                         "tells_cell", "presses",   "clears",      "appears",  "vanishes",  "leads",   "branches", "holds",
-                                        "leaves",    "plays",      "hushes",      "loudens",  "starts",    "stops",   "waits",   "goes"};
+                                        "leaves",    "plays",      "hushes",      "loudens",  "starts",    "stops",   "waits",   "goes",
+                                        "paths",     "seeks",      "flees",       "arrives",  "pursues",   "evades",  "wanders"};
     enum { STEPS = sizeof names / sizeof names[0] };
-    static const uint8_t  rules[] = {PARITY_EV_HIT, 0, 0 + 1, DGX_GE_ANIM_RULE_GROUP | DGX_GE_WHEN_NOW}, groups[(STEPS + 7) / 8] = {0xFE, 0xFF, 0xFF, 0xFF, 0xFF};
+    static const uint8_t  rules[] = {PARITY_EV_HIT, 0, 0 + 1, DGX_GE_ANIM_RULE_GROUP | DGX_GE_WHEN_NOW}, groups[(STEPS + 7) / 8] = {0xFE, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
     static dgx_tcl_proc_t methods[STEPS];
     static log_t          log;
     dgx_ge_anim_t         kind;
@@ -1186,6 +1236,18 @@ int main(int argc, char **argv)
     SAME_ON("holds", 200, {150, PARITY_EV_HIT});
     SAME_ON("holds", 200, {150, PARITY_EV_STOP});
     hand_in_step();
+    /* paths by formulas, over rounds of the script, out of one by a fall and into another script on it; the steering */
+    SAME_ON("paths", 2000);
+    CHECK(on_paths > 280 && changes[0] > 5 && changes[1] > 5);
+    SAME_ON("paths", 700, {165, PARITY_EV_HIT});
+    SAME_ON("paths", 700, {65, PARITY_EV_STOP}, {400, PARITY_EV_HIT});
+    CHECK(on_paths > 60);
+    ANSWERED_ON("paths", DGX_GE_ANIM_PARAM);
+    SAME_ON("steers", 1000);
+    CHECK(on_paths > 5);
+    SAME_ON("steers", 500, {125, PARITY_EV_HIT});
+    ANSWERED_ON("steers", DGX_GE_ANIM_PARAM);
+    wandered();
     rehearsed();
     nothing_to_ask();
 
