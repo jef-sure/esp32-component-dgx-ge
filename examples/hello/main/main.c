@@ -1,7 +1,7 @@
 /*
  * hello: the smallest whole game of DGX-GE. One actor on a scene, a robot: it walks while an arrow is held and hops at
  * a tap or a button, with a sound; a label counts the hops, and the count is kept over a restart. What the robot does
- * is data of the sprite editor in game_data/ (its pictures, its script BOT.anim, its sound, the game's screen and
+ * is data of the sprite editor in game_data/ (its pictures, its script BOT.tcl, its sound, the game's screen and
  * colors in hello.json); this file only puts them on the display and tells the robot what happened.
  *
  * The same file builds for every board of jef-sure/boards and for the computer, its board host (CMakeLists.txt): it
@@ -27,6 +27,7 @@
 #include "dgx_ge_mixer.h"
 #include "dgx_ge_pack.h"
 #include "dgx_ge_scene.h"
+#include "dgx_ge_scripts.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "fonts/TerminusTTFMedium12.h"
@@ -39,7 +40,7 @@
 
 static const char *TAG = "hello";
 
-/* the pack, embedded by the build (EMBED_FILES) */
+/* the pack, embedded by the build (dgx_ge_embed_pack in main/CMakeLists.txt) */
 extern const uint8_t hello_pack_start[] asm("_binary_hello_pack_start");
 extern const uint8_t hello_pack_end[] asm("_binary_hello_pack_end");
 #if HELLO_TOUCH_FW /* the 10"'s touch panel's firmware, the game's own (main/CMakeLists.txt) */
@@ -51,22 +52,25 @@ enum { FRAME_W = HELLO_SCREEN_WIDTH, FRAME_H = HELLO_SCREEN_HEIGHT }; /* the gam
                                                                         board shows it as large as it can */
 enum { GROUND_Y = FRAME_H - 24 };        /* the top of the ground: where the robot's feet are */
 enum { LAYER_BACK, LAYER_ACTORS };       /* the ground, then the robot and the label over it */
-enum { SIGNAL_HOPPED = 1 };              /* what BOT.anim says with signal 1 */
+enum { SIGNAL_HOPPED = 1 };              /* what BOT.tcl says with signal $HOPPED */
 enum { STEP_US = 20000 };                /* a step of the loop every 20 ms at most */
 enum { VOLUME = 32 };                    /* the mixer's (1..255) where the board tells no level of its speaker */
 enum { DSI_BAND = 128 * 1024 };          /* the frame sent to a panel of MIPI-DSI, in memory, 128 KB at a time */
+enum { TCL_MEMORY = 32 * 1024 };         /* the most of the heap the scripts may take, as they need it: the robot's take
+                                            6 KB on the computer and less on a chip, the rest is room to write more */
 
-static dgx_ge_pack_t   pack;
-static uint8_t         maps[HELLO_SET_COLOR_COUNT]; /* the colors of the sets: indices of the frame, a byte a color */
-static const uint8_t  *map_of[HELLO_SET_COUNT];     /* where the map of each set begins in maps */
-static dgx_ge_anim_t   anim;
-static dgx_ge_actor_t  bot;
-static dgx_ge_label_t  label;
-static dgx_ge_sounds_t sounds;
-static dgx_ge_mixer_t  mixer;
-static dgx_ge_sound_t  sound; /* the mixer as the game's output; none: nothing plays */
-static uint32_t        hops;
-static bool            stored; /* NVS is there: the count is kept */
+static dgx_ge_pack_t    pack;
+static uint8_t          maps[HELLO_SET_COLOR_COUNT]; /* the colors of the sets: indices of the frame, a byte a color */
+static const uint8_t   *map_of[HELLO_SET_COUNT];     /* where the map of each set begins in maps */
+static dgx_ge_scripts_t scripts;                     /* the scripts of the pack, and the interpreter that runs them */
+static dgx_ge_anim_t    anim;                        /* the robot's kind: its scripts, those of BOT.tcl */
+static dgx_ge_actor_t   bot;
+static dgx_ge_label_t   label;
+static dgx_ge_sounds_t  sounds;
+static dgx_ge_mixer_t   mixer;
+static dgx_ge_sound_t   sound; /* the mixer as the game's output; none: nothing plays */
+static uint32_t         hops;
+static bool             stored; /* NVS is there: the count is kept */
 
 /* The count kept over a restart, in NVS (on the computer: ESP-IDF's, its flash the file build/host/flash.bin). */
 static void hops_load(void)
@@ -153,16 +157,15 @@ void app_main(void)
     hops_show();
 
     /* the robot, standing in the middle */
-    size_t         size;
-    const uint8_t *blob = dgx_ge_pack_blob(&pack, HELLO_BLOB_BOT, &size);
-    if (!blob || !dgx_ge_anim_open(&anim, blob, size)) {
-        ESP_LOGE(TAG, "no animation of the robot");
+    if (!dgx_ge_scripts_open(&scripts, &pack, HELLO_BLOB_SCRIPTS, TCL_MEMORY, NULL) || !dgx_ge_scripts_kind(&scripts, &anim, HELLO_BLOB_BOT)) {
+        ESP_LOGE(TAG, "no scripts of the robot"); /* the reason is in the log, the line before */
         return;
     }
     uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);
     dgx_ge_actor_start(&bot, &anim, HELLO_BOT_SCRIPT_STAND, FRAME_W / 2, GROUND_Y - 1, now);
 
     /* the sound, where the board has it: the mixer at the board's rate, the board's task (on the computer, SDL) pulls it */
+    size_t         size;
     const uint8_t *samples = dgx_ge_pack_blob(&pack, HELLO_BLOB_SOUNDS, &size);
     /* at the level the board tells (in percent of full scale: the one the person chose last, else its speaker's) */
     board_sound_t speaker;

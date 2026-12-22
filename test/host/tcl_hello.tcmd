@@ -1,3 +1,0 @@
-# The pictures of hello's pack (examples/hello/game_data/hello.json) by the numbers its set gives them, for the
-# scripts of tcl_hello.tcl
-enum image {BOT_HOP 0} {BOT_STAND 1} {BOT_WALK_1 2} {BOT_WALK_2 3}

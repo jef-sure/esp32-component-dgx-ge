@@ -1,5 +1,6 @@
 """
-A new game made by tools/dgx_ge_new.py: from hello, which takes the board's buttons by today's dgx_ge_board.h; a copy
+A new game made by tools/dgx_ge_new.py: from hello, which takes the board's buttons by today's dgx_ge_board.h, with the scripts
+of its robot, which the build of the new game looks at; a copy
 of hello on the engine's boards of before 0.5.0 (one of their calls) refused, saying which.
 """
 import os
@@ -24,6 +25,13 @@ with tempfile.TemporaryDirectory() as out:
     check(made.returncode == 0 and os.path.isfile(os.path.join(out, "game", "main", "main.c")), f"from hello: {made.stderr[-400:]}")
     with open(os.path.join(out, "game", "main", "main.c")) as f:
         check('"dgx_ge_board.h"' in f.read(), "hello's main.c takes dgx_ge_board.h")
+    with open(os.path.join(root, "examples", "hello", "game_data", "BOT.tcl"), "rb") as f, open(os.path.join(out, "game", "game_data", "BOT.tcl"), "rb") as g:
+        check(f.read() == g.read(), "the robot's scripts go to the new game")
+    with open(os.path.join(out, "game", "main", "CMakeLists.txt")) as f:
+        inputs = f.read()
+        check("/game_data/*.tcl" in inputs and "/game_data/scripts/*.tcl" in inputs, "a change of the scripts makes the pack of the new game again")
+    with open(os.path.join(out, "game", "sdkconfig.defaults")) as f:
+        check("CONFIG_DGX_GE_TCL=y" in f.read(), "scripts in Tcl are on in the new game")
     # a copy of hello calling a board of before 0.5.0
     old = os.path.join(out, "old")
     shutil.copytree(os.path.join(root, "examples", "hello"), old, ignore=shutil.ignore_patterns("build", "managed_components", "sdkconfig.*[!s]"))

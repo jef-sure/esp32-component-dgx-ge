@@ -16,7 +16,8 @@ computer showing the 10".
 Its data are a game of the sprite editor,
 [dgx-ge-editor](https://github.com/jef-sure/dgx-ge-editor), laid out as the
 editor's [workflow.md](https://github.com/jef-sure/dgx-ge-editor/blob/main/workflow.md)
-says a game is: open `game_data/` in the editor to change them.
+says a game is: open `game_data/` in the editor to change them. What the robot
+does is written in Tcl, `game_data/BOT.tcl`: change it in any editor of text.
 
 ## What is where
 
@@ -26,7 +27,7 @@ says a game is: open `game_data/` in the editor to change them.
 | `game_data/` | the data, the folder the editor keeps: |
 | `game_data/hello.json` | the document: the kinds, the game's screen (320x200) and its colors (the palette UI: the sky, the label's ink), the sound's name |
 | `game_data/BOT/*.png`, `game_data/GROUND/ground.png` | the robot's pictures and the ground, PNGs of a palette |
-| `game_data/BOT.anim` | what the robot does: its pictures, strides, the hop, its sound and its signal, the rules between them, what its buttons do (keys) |
+| `game_data/BOT.tcl` | what the robot does, in Tcl, with comments for who has not met it: its pictures, strides, the hop, its sound and its signal, what its buttons do and what leads from one to another |
 | `game_data/sounds/hop.wav` | the chirp of a hop |
 | `tools/pack.py` | the engine's packer over `game_data/`: `main/assets/hello.pack` and `hello_pack.h` (the build runs it) |
 | `CMakeLists.txt`, `main/CMakeLists.txt`, `main/idf_component.yml`, `sdkconfig.defaults` | the build, for a board and for the computer |
@@ -65,8 +66,7 @@ Another board: `python3 <boards>/tools/board_select.py <board> .`, where
 The board `host_jc8012p4a1c` of jef-sure/boards: the linux target of ESP-IDF, the display
 a window of DGX as large as the 10"'s (1280x800, the game's 320x200 four
 times larger), the mouse a finger on it, the keys its buttons, the
-computer's sound. Needs SDL2 (`libsdl2-dev`) and the system's python3 with
-Pillow for the pack.
+computer's sound. Needs SDL2 (`libsdl2-dev`).
 
 ```sh
 idf.py --preset host_jc8012p4a1c build
@@ -97,7 +97,24 @@ SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy DGX_HOST_SCRIPT=hop.script DGX_HOST_
 ## The pack again
 
 The build makes it whenever something in `game_data/` is newer than it, as it
-configures. By hand: `python3 tools/pack.py ../..` (the engine's folder).
+configures, for a board and for the computer alike. It needs the system's
+python3 with Pillow, and a C compiler of the computer (`cc`): the scripts in
+Tcl are compiled by DGX's compiler, which is built once and kept in
+`~/.cache/dgx-ge`. A command misspelled in `BOT.tcl` stops the build with the
+line; a `$NAME` misspelled is told in the log of the game as the robot comes
+to it:
+
+```
+hello.pack: BOT.tcl:33: invalid command name "fraem"
+E (1701) dgx-ge: BOT.tcl:57: can't read "dwon": no such variable
+```
+
+By hand: `python3 tools/pack.py ../..` (the engine's folder), with `DGX_DIR`
+in the environment naming a checkout of DGX, or
+`managed_components/jef-sure__dgx` after a first build.
+
+The firmware has only the commands of Tcl its scripts call; a command more in
+`BOT.tcl` is there after the next build.
 
 ## A game of your own from it
 

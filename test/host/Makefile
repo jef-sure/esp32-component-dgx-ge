@@ -441,6 +441,9 @@ $(BUILD)/test_talk_view: test_talk_view.c $(ROOT)/src/dgx_ge_input.c $(ROOT)/src
 $(BUILD)/test_synth_default: test_synth_default.c $(ROOT)/include/dgx_ge_synth.h | $(BUILD)
 	$(CC) $(NONE_CPPFLAGS) $(CFLAGS) test_synth_default.c -o $@
 
+# the packer, for the packs with scripts in Tcl
+PACK_TOOLS := $(addprefix $(ROOT)/tools/, dgx_ge_pack.py dgx_ge_anim.py dgx_ge_dialog.py dgx_ge_graph.py dgx_ge_tcl.py)
+
 # --- Tcl of DGX: the interpreter, the compiler of scripts, the commands of an actor -----------------------------------
 # DGX's Tcl built here once into a library of the tests' flags, and its compiler dgx_tclc of the same sources
 TCL_CPPFLAGS := $(DGX_HOST_CPPFLAGS_TCL) -I$(ROOT)/src
@@ -498,27 +501,30 @@ $(BUILD)/tcl_example.tcl: $(ROOT)/src/tcl/dgx_ge_actor.tcmd | $(BUILD)
 
 # the module of the test's scripts, compiled against the descriptions of the actor's commands, the names of hello's
 # pictures and the variables of the game, and the procedures it holds
-$(BUILD)/tcl_hop.dgxt $(BUILD)/tcl_hop.procs &: tcl_hop.tcl tcl_bitten.tcl tcl_hello.tcl tcl_lives.tcl $(BUILD)/tcl_example.tcl tcl_hello.tcmd tcl_game.tcmd $(TCMDS) $(TCLC) | $(BUILD)
-	$(TCLC) $(addprefix -c ,$(TCMDS)) -c tcl_hello.tcmd -c tcl_game.tcmd -g -p $(BUILD)/tcl_hop.procs -o $(BUILD)/tcl_hop.dgxt tcl_hop.tcl tcl_bitten.tcl tcl_hello.tcl tcl_lives.tcl $(BUILD)/tcl_example.tcl
+$(BUILD)/tcl_hop.dgxt $(BUILD)/tcl_hop.procs &: tcl_hop.tcl tcl_bitten.tcl tcl_lives.tcl $(BUILD)/tcl_example.tcl $(BUILD)/hello/hello.tcmd tcl_game.tcmd $(TCMDS) $(TCLC) | $(BUILD)
+	$(TCLC) $(addprefix -c ,$(TCMDS)) -c $(BUILD)/hello/hello.tcmd -c tcl_game.tcmd -g -p $(BUILD)/tcl_hop.procs -o $(BUILD)/tcl_hop.dgxt tcl_hop.tcl tcl_bitten.tcl tcl_lives.tcl $(BUILD)/tcl_example.tcl
 
 $(BUILD)/tcl_big.dgxt: tcl_big.tcl $(BIG_TCMD) $(ROOT)/src/tcl/dgx_ge_music.tcmd $(ROOT)/src/tcl/dgx_ge_timer.tcmd $(TCLC) | $(BUILD)
 	$(TCLC) -c $(BIG_TCMD) -c $(ROOT)/src/tcl/dgx_ge_music.tcmd -c $(ROOT)/src/tcl/dgx_ge_timer.tcmd -o $@ tcl_big.tcl
 
-# the bot of hello assembled from its animation, for the same bot of Tcl to step as it does
-$(BUILD)/hello/hello_bot.h: make_hello_bot.py $(ROOT)/examples/hello/game_data/BOT.anim $(ROOT)/tools/dgx_ge_anim.py | $(BUILD)
+# the robot of hello: the pack of the example, and the same robot in .anim, for the two to step alike; the pictures of the
+# pack by their names
+HELLO_DATA  := $(ROOT)/examples/hello/game_data
+HELLO_FILES := $(addprefix $(BUILD)/hello/, hello.pack hello_pack.h hello_bot.h hello.tcmd)
+$(HELLO_FILES) &: make_hello_bot.py hello_bot.anim $(shell find $(HELLO_DATA) -type f) $(PACK_TOOLS) $(wildcard $(ROOT)/src/tcl/*.tcmd) | $(BUILD)
 	mkdir -p $(BUILD)/hello
-	$(PYTHON) -I make_hello_bot.py $(ROOT)/examples/hello/game_data/BOT.anim $@
+	CC=$(CC) DGX_DIR=$(abspath $(DGX)) XDG_CACHE_HOME=$(abspath $(BUILD))/cache $(PYTHON) -I make_hello_bot.py $(HELLO_DATA)/hello.json hello_bot.anim $(BUILD)/hello
 
 # the lives of cells assembled, for the same lives of Tcl to be played beside them
 $(BUILD)/lives/lives.h: make_lives.py tcl_spike.anim tcl_gate.anim $(ROOT)/tools/dgx_ge_anim.py | $(BUILD)
 	mkdir -p $(BUILD)/lives
 	$(PYTHON) -I make_lives.py tcl_spike.anim tcl_gate.anim $@
 
-$(BUILD)/test_tcl_actor: test_tcl_actor.c test_tcl.h $(ROOT)/src/dgx_ge_shots.c $(BUILD)/test_pack.h $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(ROOT)/src/dgx_ge_input.c $(TCL_GEN) tcl_game.h $(GAME_GEN) $(BUILD)/hello/hello_bot.h $(BUILD)/lives/lives.h $(ROOT)/src/dgx_ge_script.h $(HEADERS) | $(BUILD)
-	$(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) -I$(BUILD)/hello -I$(BUILD)/lives -I. $(CFLAGS) test_tcl_actor.c $(ROOT)/src/dgx_ge_shots.c $(BUILD)/tcl_game_desc.c $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(ROOT)/src/dgx_ge_input.c -lm -o $@
+$(BUILD)/test_tcl_actor: test_tcl_actor.c test_tcl.h $(ROOT)/src/dgx_ge_scripts.c $(ROOT)/src/dgx_ge_shots.c $(BUILD)/test_pack.h $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(ROOT)/src/dgx_ge_input.c $(TCL_GEN) tcl_game.h $(GAME_GEN) $(HELLO_FILES) $(BUILD)/lives/lives.h $(ROOT)/src/dgx_ge_script.h $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) -I$(BUILD)/hello -I$(BUILD)/lives -I. $(CFLAGS) test_tcl_actor.c $(ROOT)/src/dgx_ge_scripts.c $(ROOT)/src/dgx_ge_shots.c $(BUILD)/tcl_game_desc.c $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(ROOT)/src/dgx_ge_input.c -lm -o $@
 
-run-test_tcl_actor: $(BUILD)/test_tcl_actor $(BUILD)/tcl_hop.dgxt $(BUILD)/tcl_hop.procs $(BUILD)/tcl_big.dgxt $(BUILD)/test.pack
-	./$(BUILD)/test_tcl_actor $(BUILD)/tcl_hop.dgxt $(BUILD)/tcl_hop.procs $(BUILD)/tcl_big.dgxt $(BUILD)/test.pack
+run-test_tcl_actor: $(BUILD)/test_tcl_actor $(BUILD)/tcl_hop.dgxt $(BUILD)/tcl_hop.procs $(BUILD)/tcl_big.dgxt $(BUILD)/test.pack $(BUILD)/hello/hello.pack
+	./$(BUILD)/test_tcl_actor $(BUILD)/tcl_hop.dgxt $(BUILD)/tcl_hop.procs $(BUILD)/tcl_big.dgxt $(BUILD)/test.pack $(BUILD)/hello/hello.pack
 
 # the same scripts on both machines of actors: an animation, assembled with the names its class of Tcl is compiled with
 $(BUILD)/parity/parity_anim.h $(BUILD)/parity/parity.tcmd &: make_parity.py parity.anim $(ROOT)/tools/dgx_ge_anim.py | $(BUILD)
@@ -537,8 +543,7 @@ run-test_tcl_parity: $(BUILD)/test_tcl_parity $(BUILD)/tcl_parity.dgxt $(BUILD)/
 # the scripts of a pack opened by one call: the packs of the kinds of kinds/, in a directory of their own, compiled as
 # run-kinds compiles its own; a command of the game beside those of the engine
 SCRIPTS_PACKS := $(BUILD)/scripts/scripts.pack $(BUILD)/scripts/scripts_pack.h $(BUILD)/scripts/own_pack.h $(BUILD)/scripts/fails_pack.h
-SCRIPTS_TOOLS := $(addprefix $(ROOT)/tools/, dgx_ge_pack.py dgx_ge_anim.py dgx_ge_dialog.py dgx_ge_graph.py dgx_ge_tcl.py)
-$(SCRIPTS_PACKS) &: make_scripts_pack.py lamp.tcmd $(shell find kinds -type f) $(SCRIPTS_TOOLS) $(wildcard $(ROOT)/src/tcl/*.tcmd) | $(BUILD)
+$(SCRIPTS_PACKS) &: make_scripts_pack.py lamp.tcmd $(shell find kinds -type f) $(PACK_TOOLS) $(wildcard $(ROOT)/src/tcl/*.tcmd) | $(BUILD)
 	CC=$(CC) DGX_DIR=$(abspath $(DGX)) XDG_CACHE_HOME=$(abspath $(BUILD))/cache $(PYTHON) -I make_scripts_pack.py $(BUILD)/scripts
 
 $(BUILD)/lamp_tcl.h $(BUILD)/lamp_tcl.c &: lamp.tcmd $(TCLC) | $(BUILD)

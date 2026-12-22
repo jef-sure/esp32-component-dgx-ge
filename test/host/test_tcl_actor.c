@@ -21,6 +21,7 @@
 #include "dgx_ge_pockets.h"
 #include "dgx_ge_save.h"
 #include "dgx_ge_script.h"
+#include "dgx_ge_scripts.h"
 #include "dgx_ge_shots.h"
 #include "dgx_ge_world.h"
 #include "dgx_ge_actor_tcl.h"
@@ -29,6 +30,7 @@
 #include "dgx_ge_game.h"
 #include "tcl_game_desc.h"
 #include "hello_bot.h"
+#include "hello_pack.h"
 #include "lives.h"
 #include "test_pack.h"
 
@@ -425,11 +427,35 @@ static void taken_by_rules(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const cha
     dgx_ge_pockets_destroy(&p);
 }
 
+/* what an actor tells the game, in order */
+typedef struct {
+    struct {
+        dgx_ge_anim_say_t what;
+        uint8_t           value;
+        uint32_t          at;
+    } said[256];
+    int count;
+} told_t;
+
+static void tell(dgx_ge_actor_t *a, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
+{
+    told_t *told = ctx;
+    (void)a;
+    if (told->count < (int)(sizeof told->said / sizeof told->said[0])) {
+        told->said[told->count].what  = what;
+        told->said[told->count].value = value;
+        told->said[told->count].at    = at_ms;
+    }
+    told->count++;
+}
+
 /*
- * The bot of hello twice, of its animation and of its class, played by the same buttons, each by the rules of its own: at
- * every 5 ms both show the same picture at the same place, the same way round, by way of both sides of the screen.
+ * The robot of the example hello beside its twin. The robot lives by the example's own scripts in Tcl (its pack is made of
+ * examples/hello/game_data), the twin by the same scripts written in .anim (hello_bot.anim); the same buttons play both.
+ * Every 5 ms both show the same picture at the same place, the same way round, by way of both sides of the screen, and
+ * both tell the game the same: a sound and a signal a hop.
  */
-static void hello_trace_equal(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
+static void hello_trace_equal(const char *path)
 {
     enum { L = DGX_GE_KEY_LEFT, R = DGX_GE_KEY_RIGHT, A = DGX_GE_KEY_A, B = DGX_GE_KEY_B };
     /*
@@ -445,26 +471,31 @@ static void hello_trace_equal(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const 
         {13000, R | B, false}, {13050, R, false}, {13500, L, false}, {15000, L | A, false}, {15100, L, false}, {33000, L | B, false}, {33100, L, false},
         {34000, R, false}, {35050, 0, false}, {35400, R, false}, {35550, 0, false},
     };
-    static dgx_ge_anim_t  anim, kind;
-    static uint16_t       keys[HELLO_BOT_SCRIPTS];
-    dgx_ge_actor_t        old, tcl_bot;
-    dgx_ge_input_t        in = {0}, in_tcl = {0};
-    int                   differ = 0, frames = 0, last = -1, leftmost = 160, rightmost = 160, waited = 0, entered[HELLO_BOT_SCRIPTS] = {0};
-    size_t                next   = 0;
+    static dgx_ge_anim_t    anim, kind;
+    static dgx_ge_pack_t    pack;
+    static dgx_ge_scripts_t scripts;
+    static dgx_tcl_t        tcl;
+    static told_t           told, told_tcl;
+    dgx_tcl_memory_t        memory = DGX_TCL_MEMORY_HEAP(0);
+    dgx_ge_actor_t          old, tcl_bot;
+    dgx_ge_input_t          in = {0}, in_tcl = {0};
+    int                     differ = 0, frames = 0, last = -1, leftmost = 160, rightmost = 160, waited = 0, entered[HELLO_BOT_SCRIPTS] = {0};
+    size_t                  next = 0, size = 0;
+    uint8_t                *data = read_file(path, &size);
 
     CHECK(dgx_ge_anim_open(&anim, hello_bot, sizeof hello_bot));
     CHECK(anim.version == 13);
-    for (int i = 0; i < HELLO_BOT_SCRIPTS; i++) {
-        const char *const rules = !strcmp(hello_bot_scripts[i], "stand") ? "keys_stand" : !strcmp(hello_bot_scripts[i], "walk") ? "keys_walk" : NULL;
-        if (rules) keys[i] = (uint16_t)(method_number(procs, "BOT", rules) + 1);
-    }
-    kind_of(&kind, tcl, unit, procs, "BOT", (const char *const *)hello_bot_scripts, HELLO_BOT_SCRIPTS,
-            (test_kind_t){.rules       = anim.matrix,
-                          .rule_count  = anim.rules,
-                          .groups      = anim.groups,
-                          .group_count = anim.group_count,
-                          .events      = anim.events,
-                          .keys        = keys});
+    CHECK(data && dgx_ge_pack_open(&pack, data, size));
+    CHECK(dgx_tcl_init(&tcl, &(dgx_tcl_config_t){.memory = &memory, .error = on_error}) == DGX_TCL_OK);
+    CHECK(dgx_ge_scripts_load(&scripts, &tcl, &pack, HELLO_BLOB_SCRIPTS, NULL));
+    CHECK(dgx_ge_scripts_kind(&scripts, &kind, HELLO_BLOB_BOT) && kind.is_tcl);
+    /* the scripts of both by the same numbers, those the game names */
+    static const char *const names[] = {
+        [HELLO_BOT_SCRIPT_STAND] = "stand", [HELLO_BOT_SCRIPT_TURN] = "turn", [HELLO_BOT_SCRIPT_WALK] = "walk",
+        [HELLO_BOT_SCRIPT_HOP] = "hop",     [HELLO_BOT_SCRIPT_LEAP] = "leap",
+    };
+    CHECK(kind.scripts == HELLO_BOT_SCRIPTS && sizeof names / sizeof names[0] == HELLO_BOT_SCRIPTS);
+    for (int i = 0; i < HELLO_BOT_SCRIPTS; i++) CHECK(!strcmp(names[i], hello_bot_scripts[i]));
     errors = 0;
     dgx_ge_actor_start(&old, &anim, 0, 160, 100, 0);
     dgx_ge_actor_start(&tcl_bot, &kind, 0, 160, 100, 0);
@@ -473,11 +504,11 @@ static void hello_trace_equal(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const 
         dgx_ge_input_pointer(&in, 9, 9, tape[next].touched);
         dgx_ge_input_update(&in, tape[next].held);
         in_tcl       = in;
-        const bool a = dgx_ge_actor_control(&old, &in, t, NULL, NULL);
-        const bool b = dgx_ge_actor_control(&tcl_bot, &in_tcl, t, NULL, NULL);
+        const bool a = dgx_ge_actor_control(&old, &in, t, tell, &told);
+        const bool b = dgx_ge_actor_control(&tcl_bot, &in_tcl, t, tell, &told_tcl);
         CHECK(a == b);
-        dgx_ge_actor_advance(&old, t, NULL, NULL);
-        dgx_ge_actor_advance(&tcl_bot, t, NULL, NULL);
+        dgx_ge_actor_advance(&old, t, tell, &told);
+        dgx_ge_actor_advance(&tcl_bot, t, tell, &told_tcl);
         if (old.image != tcl_bot.image || dgx_ge_actor_x(&old) != dgx_ge_actor_x(&tcl_bot) || dgx_ge_actor_y(&old) != dgx_ge_actor_y(&tcl_bot) ||
             old.flip != tcl_bot.flip || old.script != tcl_bot.script || old.due_ms != tcl_bot.due_ms || old.holding != tcl_bot.holding) {
             if (differ++ < 5)
@@ -498,7 +529,13 @@ static void hello_trace_equal(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const 
     /* a stop waits for the end of its stride: the last 150 ms of one, the last 50 of another */
     CHECK(waited == (150 + 50) / 5 && !strcmp(hello_bot_scripts[tcl_bot.script], "stand"));
     CHECK(leftmost > 9 && leftmost <= 22 && rightmost < 311 && rightmost >= 298);
+    CHECK(told.count > 10 && told.count < (int)(sizeof told.said / sizeof told.said[0]) && told_tcl.count == told.count);
+    for (int i = 0; i < told.count; i++)
+        CHECK(told.said[i].what == told_tcl.said[i].what && told.said[i].value == told_tcl.said[i].value && told.said[i].at == told_tcl.said[i].at);
     CHECK(errors == 0);
+    dgx_ge_scripts_close(&scripts);
+    dgx_tcl_deinit(&tcl);
+    free(data);
 }
 
 typedef struct {
@@ -3024,7 +3061,6 @@ static void link_and_load(const char *path, const char *procs, const char *big, 
     lives_kinds(&tcl, &unit, procs);
     cell_lives();
     cell_lives_saved();
-    hello_trace_equal(&tcl, &unit, procs);
     hits_of_step(&tcl, &unit, procs);
     hit_event_of_another(&tcl, &unit, procs, pack);
     shot_of_tcl(&tcl, &unit, procs);
@@ -3041,11 +3077,12 @@ static void link_and_load(const char *path, const char *procs, const char *big, 
 
 int main(int argc, char **argv)
 {
-    if (argc < 5) {
-        fprintf(stderr, "usage: %s tcl_hop.dgxt tcl_hop.procs tcl_big.dgxt test.pack\n", argv[0]);
+    if (argc < 6) {
+        fprintf(stderr, "usage: %s tcl_hop.dgxt tcl_hop.procs tcl_big.dgxt test.pack hello.pack\n", argv[0]);
         return EXIT_FAILURE;
     }
     link_and_load(argv[1], argv[2], argv[3], argv[4]);
+    hello_trace_equal(argv[5]);
     CHECK_DONE();
     return 0;
 }

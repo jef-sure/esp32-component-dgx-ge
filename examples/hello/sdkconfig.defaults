@@ -1,4 +1,5 @@
 # The game's own part of the sdkconfig, after the board's (CMakeLists.txt gives the list): the loop steps by vTaskDelay
-# in milliseconds, so a tick a millisecond.
+# in milliseconds, so a tick a millisecond; what its robot does is written in Tcl (game_data/BOT.tcl).
 CONFIG_FREERTOS_HZ=1000
 CONFIG_COMPILER_OPTIMIZATION_PERF=y
+CONFIG_DGX_GE_TCL=y
