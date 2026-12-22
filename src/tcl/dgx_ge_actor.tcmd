@@ -11,8 +11,8 @@ include dgx_ge_actor_tcl.h
 owner dgx_ge_actor_t params 4 set
 
 # what the scripts read of the actor, read only, but not in the formula of a path: where it is (points of the scene), its
-# velocity (points a second, x forward), the moment of the step (seconds of the game's clock), the picture it shows (-1
-# none), how many it is (a stack lying), its turn (degrees: 0, 90, 180, 270)
+# velocity (points a second, x forward), the moment of the step (seconds of the game's clock; in the rules of keys that of
+# the tick), the picture it shows (-1 none), how many it is (a stack lying), its turn (degrees: 0, 90, 180, 270)
 field x y vx vy now image amount rotation
 
 # names of the pack, which the packer gives in the module's CONSTANTS file: pictures, masks, points of pictures,
@@ -42,8 +42,9 @@ enum button {left 0} {right 1} {up 2} {down 3} {action 4} {a 4} {start 5} {selec
 # pocket count and its, are questions: they make no step and tell nothing.
 #
 # A method the engine calls for its answer (the formulas of a path, those of sense and of the rules of keys) is no script:
-# a step in it is an error. Such a method is exported, as one whose name begins with a small letter is, and runs to its
-# end in one go; it takes one level of the interpreter's light_depth, beside those of the steps it is called inside.
+# a step in it is an error, but for what the rules of keys do (send, key use, signal). Such a method is exported, as one
+# whose name begins with a small letter is, and runs to its end in one go; it takes one level of the interpreter's
+# light_depth, beside those of the steps it is called inside.
 
 # a picture for so many ms, moved from the actor forward and down: the step ends, the light context pauses. A series of
 # pictures, which lie one after another in the pack, is one number too: its first | (how many << 16); -n: which of it,
@@ -112,9 +113,12 @@ command vanish
 # is looked at, into is not called, and sense ends with an error.
 # into may write params and variables of the game, told to the game before the next step; a step in it is an error. When it
 # fails, what it has written stays, and sense ends with an error.
-# its, in these two: of the one looked at or found, a param by the name its kind gives it, else vx vy (floats, along the
-# axes of the one looking), image, script, flip, rotation; of a cell tile, mod, cell (its number of the game). Elsewhere,
-# with nobody found, and for a name it has not, an error
+# Both take a level of light_depth beside that of the script. When the levels are used up the interpreter refuses the call,
+# and that ends the script with an error, though the method is right.
+# its, in these two: of the one looked at or found, a param by the name its kind gives it, or vx vy (floats, along the axes
+# of the one looking), image, script, flip, rotation; of a cell tile, mod, cell (its number of the game). A param that has
+# one of those names is read by it when the sense names a kind; of one of any kind (-1) the name is what every actor has.
+# Elsewhere, with nobody found, and for a name it has not, an error
 command sense find {what kind} {radius float} {into method} {-seen}
 command sense where {what kind} {radius float} {cond method} {into method} {-seen}
 command its {name any}
@@ -149,7 +153,14 @@ command key held {b button}
 command key fresh {b button}
 command key pressed {b button}
 command key axis {a enum lx ly rx ry lt rt}
-# of the keys rules: buttons used by a move (arrows: the four), an event at once
+# of the rules of keys, a method the engine runs once a tick, before the actor is moved on, for the script it is in; anywhere
+# else an error. key use: buttons used by a move, those of them held now: not fresh until let go (arrows: the four; fwd and
+# back as the actor faces now; tap is none); send: an event to the actor itself at the moment of the tick. When it leads
+# into a script at once, the steps of that one are made before send ends, and the rules go on, reading the actor as it is
+# then; their steps take a level of light_depth more. signal in the rules is told at the moment of the tick too, and an
+# event the game answers it with is taken at once. The rules read the params and the fields, ask (key, game, rnd, timer ms,
+# ...) and call other methods by my; any other step, a param or a variable of the game written is an error, which ends the
+# rules of this tick, not the script; what they have sent stays sent. return: no more of them; what they answer is nothing
 command key use {keys args button}
 command send {e event}
 

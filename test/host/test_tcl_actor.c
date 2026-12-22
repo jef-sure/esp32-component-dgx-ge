@@ -12,6 +12,7 @@
 
 #include "test_tcl.h"
 #include "dgx_ge_expr.h"
+#include "dgx_ge_input.h"
 #include "dgx_ge_mask.h"
 #include "dgx_ge_pack.h"
 #include "dgx_ge_pockets.h"
@@ -425,41 +426,54 @@ static void taken_by_rules(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const cha
 }
 
 /*
- * The bot of hello twice, of its animation and of its class, on one tape of events: at every 5 ms both show the same
- * picture at the same place, the same way round.
+ * The bot of hello twice, of its animation and of its class, played by the same buttons, each by the rules of its own: at
+ * every 5 ms both show the same picture at the same place, the same way round, by way of both sides of the screen.
  */
 static void hello_trace_equal(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
 {
+    enum { L = DGX_GE_KEY_LEFT, R = DGX_GE_KEY_RIGHT, A = DGX_GE_KEY_A, B = DGX_GE_KEY_B };
+    /* from this moment on, the buttons held and a finger on the display: hops, strides, hops on the way, turns, and on to each side */
     static const struct {
-        uint32_t ms;
-        int      event;
+        uint32_t ms, held;
+        bool     touched;
     } tape[] = {
-        {200, HELLO_BOT_HOP},  {900, HELLO_BOT_WALK},  {1350, HELLO_BOT_HOP},  {1360, HELLO_BOT_STOP}, {2000, HELLO_BOT_WALK},
-        {2450, HELLO_BOT_STOP}, {2900, HELLO_BOT_TURN}, {3100, HELLO_BOT_WALK}, {3550, HELLO_BOT_TURN}, {3700, HELLO_BOT_STOP},
-        {4100, HELLO_BOT_HOP},  {4300, HELLO_BOT_HOP},  {4400, HELLO_BOT_TURN}, {4700, HELLO_BOT_WALK}, {4800, HELLO_BOT_HOP},
+        {0, 0, false},     {200, A, false},     {260, 0, false},    {900, R, false},   {1350, R | A, false}, {1400, R, false}, {2000, 0, true},
+        {2600, L, false},  {3100, L, true},     {3150, L, false},   {3700, L | R, false}, {4100, B, false}, {4300, B | A, false}, {4800, R, false},
+        {13000, R | B, false}, {13050, R, false}, {13500, L, false}, {15000, L | A, false}, {15100, L, false}, {33000, L | B, false}, {33100, L, false},
+        {34000, R, false}, {35000, 0, false},
     };
     static dgx_tcl_proc_t methods[HELLO_BOT_SCRIPTS];
     static dgx_ge_anim_t  anim, kind;
+    static dgx_tcl_proc_t keys[HELLO_BOT_SCRIPTS];
     dgx_ge_actor_t        old, tcl_bot;
-    int                   differ = 0, frames = 0, flips = 0, last = -1;
+    dgx_ge_input_t        in = {0}, in_tcl = {0};
+    int                   differ = 0, frames = 0, last = -1, leftmost = 160, rightmost = 160, entered[HELLO_BOT_SCRIPTS] = {0};
     size_t                next   = 0;
 
     CHECK(dgx_ge_anim_open(&anim, hello_bot, sizeof hello_bot));
     CHECK(anim.version == 13);
+    for (int i = 0; i < HELLO_BOT_SCRIPTS; i++) {
+        const char *const rules = !strcmp(hello_bot_scripts[i], "stand") ? "keys_stand" : !strcmp(hello_bot_scripts[i], "walk") ? "keys_walk" : NULL;
+        if (rules) keys[i] = dgx_tcl_proc_at(tcl, unit, (uint32_t)method_number(procs, "BOT", rules));
+    }
     kind_of(&kind, tcl, unit, procs, "BOT", methods, (const char *const *)hello_bot_scripts, HELLO_BOT_SCRIPTS,
             (dgx_ge_kind_parts_t){.rules       = anim.matrix,
                                   .rule_count  = anim.rules,
                                   .groups      = anim.groups,
                                   .group_count = anim.group_count,
-                                  .events      = anim.events});
+                                  .events      = anim.events,
+                                  .keys        = keys});
+    errors = 0;
     dgx_ge_actor_start(&old, &anim, 0, 160, 100, 0);
     dgx_ge_actor_start(&tcl_bot, &kind, 0, 160, 100, 0);
-    for (uint32_t t = 0; t <= 5000; t += 5) {
-        for (; next < sizeof tape / sizeof tape[0] && tape[next].ms == t; next++) {
-            const bool a = dgx_ge_actor_event(&old, tape[next].event, t, NULL, NULL);
-            const bool b = dgx_ge_actor_event(&tcl_bot, tape[next].event, t, NULL, NULL);
-            CHECK(a == b);
-        }
+    for (uint32_t t = 0; t <= 36000; t += 5) {
+        while (next + 1 < sizeof tape / sizeof tape[0] && tape[next + 1].ms <= t) next++;
+        dgx_ge_input_pointer(&in, 9, 9, tape[next].touched);
+        dgx_ge_input_update(&in, tape[next].held);
+        in_tcl       = in;
+        const bool a = dgx_ge_actor_control(&old, &in, t, NULL, NULL);
+        const bool b = dgx_ge_actor_control(&tcl_bot, &in_tcl, t, NULL, NULL);
+        CHECK(a == b);
         dgx_ge_actor_advance(&old, t, NULL, NULL);
         dgx_ge_actor_advance(&tcl_bot, t, NULL, NULL);
         if (old.image != tcl_bot.image || dgx_ge_actor_x(&old) != dgx_ge_actor_x(&tcl_bot) || dgx_ge_actor_y(&old) != dgx_ge_actor_y(&tcl_bot) ||
@@ -470,12 +484,15 @@ static void hello_trace_equal(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const 
                         old.script, tcl_bot.script, old.due_ms, tcl_bot.due_ms);
         }
         if ((int)old.due_ms != last) last = (int)old.due_ms, frames++;
-        if (old.flip) flips++;
+        if (dgx_ge_actor_x(&old) < leftmost) leftmost = dgx_ge_actor_x(&old);
+        if (dgx_ge_actor_x(&old) > rightmost) rightmost = dgx_ge_actor_x(&old);
+        entered[old.script]++;
     }
     CHECK(differ == 0);
-    /* the tape takes it through every script: hops, strides, turns */
-    CHECK(frames > 60);
-    CHECK(flips > 0);
+    /* all it can do: strides, hops standing and on the way (it turns and stands at once), stopped by both sides of the screen */
+    CHECK(frames > 300);
+    for (int i = 0; i < HELLO_BOT_SCRIPTS; i++) CHECK(entered[i] > 0 || !strcmp(hello_bot_scripts[i], "turn"));
+    CHECK(leftmost > 9 && leftmost <= 22 && rightmost < 311 && rightmost >= 298);
     CHECK(errors == 0);
 }
 
@@ -1360,6 +1377,7 @@ static void path_breaks(const dgx_ge_anim_t *kind, const dgx_tcl_unit_t *unit, c
         {"owns", ": pocket count: not in the formula of a path"},
         {"of_x", "reads x:"}, {"of_y", "reads y:"}, {"of_vx", "reads vx:"}, {"of_vy", "reads vy:"}, {"of_now", "reads now:"},
         {"of_image", "reads image:"}, {"of_amount", "reads amount:"}, {"of_rotation", "reads rotation:"}, {"hides_x", "reads x:"}, {"adds_x", "reads x:"},
+        {"sends", ": send: only in the rules of keys"}, {"uses", ": key use: only in the rules of keys"},
         {"seeks", ": sense find: not in a method the engine calls"}, {"finds", ": its: not in the formula of a path"},
         {"turns", "ran out of its 1024 steps"}, {"texts", "no finite number"}, {"nothing", "no finite number"}, {"endless", "no finite number"},
         {"hidden", "refused"},
@@ -1535,8 +1553,8 @@ static void paths(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
 }
 
 /* the scripts of the class SENSES by their numbers; from SENSE_BY on, one for each condition that breaks */
-enum { SENSE_FINDS, SENSE_FINDS_ANY, SENSE_FINDS_CELL, SENSE_NUMBERS, SENSE_FACES, SENSE_NOBODY, SENSE_TELLS, SENSE_SLIPS, SENSE_GOES_ON,
-       SENSE_AFTER, SENSE_LURKS, SENSE_ASKS, SENSE_FLIES, SENSE_BY, SENSE_SCRIPTS = SENSE_BY + 14 };
+enum { SENSE_FINDS, SENSE_FINDS_ANY, SENSE_FINDS_CELL, SENSE_NUMBERS, SENSE_NUMBERS_OF, SENSE_CHOOSES, SENSE_FACES, SENSE_NOBODY, SENSE_TELLS, SENSE_SLIPS, SENSE_GOES_ON,
+       SENSE_AFTER, SENSE_LURKS, SENSE_ASKS, SENSE_FLIES, SENSE_TAKES_SENDS, SENSE_TAKES_USES, SENSE_BY, SENSE_SCRIPTS = SENSE_BY + 16 };
 /* the params of the class */
 enum { SENSE_HP, SENSE_D, SENSE_DX, SENSE_DY, SENSE_N, SENSE_PARAMS };
 
@@ -1641,14 +1659,22 @@ static void sensed_numbers(const dgx_ge_anim_t *kind, eyes_t *e, const dgx_ge_te
     look_by(&a, kind, SENSE_FACES, terrain);
     CHECK(sensed_are(&a, 20, -150, -250, 8, -6));
 
-    /* a param of the one found goes before what every actor has of that name */
+    /*
+     * a param named as what every actor has: of one looked for by its kind the param is read; of one of any kind what every
+     * actor has, for its kind is not known
+     */
     static const char *const names[] = {"script", "vx"};
     dgx_ge_anim_t            named   = *kind;
-    named.param_names = names, named.params = 2;
+    named.param_names = names, named.params = 2, named.id = 7;
     them[1].anim      = &named;
     them[1].params[0] = 44, them[1].params[1] = 6;
     look_by(&a, kind, SENSE_NUMBERS, terrain);
+    CHECK(sensed_are(&a, 20, 3, 1, -1, 270));
+    look_by(&a, kind, SENSE_NUMBERS_OF, terrain);
     CHECK(sensed_are(&a, 20, 44, 1, -1, 270));
+    e->senses = 0;
+    look_by(&a, kind, SENSE_CHOOSES, terrain);
+    CHECK(sensed_are(&a, -1, 3, 1, -1, 270)); /* in the script 3 by any, not by its kind, where its param is 44 */
 
     /* a cell */
     *e = (eyes_t){.them = {{.dx = 3, .dy = -4, .tile = 5, .mod = 200, .cell = 100000001}}, .count = 1};
@@ -1684,7 +1710,8 @@ static void condition_only_counts(const dgx_ge_anim_t *kind, eyes_t *e, const dg
     static const struct {
         const char *text;
         bool        logged;
-    } broken[] = {{": dx: not in a method the engine calls", false}, {": frame: not in a method the engine calls", false},
+    } broken[] = {{": send: only in the rules of keys", false}, {": key use: only in the rules of keys", false},
+                  {": dx: not in a method the engine calls", false}, {": frame: not in a method the engine calls", false},
                   {": sense find: not in a method the engine calls", false}, {"writes a param", false}, {"writes a variable of the game", false},
                   {"divide by zero", false}, {"no finite number", true}, {"no finite number", true}, {"ran out of its 1024 steps", false},
                   {": its: the one found has no wings", false}, {": its: the one found has no tile", false}, {"refused", false},
@@ -1736,6 +1763,14 @@ static void taking_writes(const dgx_ge_anim_t *kind, eyes_t *e, const dgx_ge_ter
     CHECK(errors == 2 && !strncmp(last_error, "sense find: ", 12) && a.holding && a.image == 1 && a.x == 0);
     CHECK(sensed_are(&a, 20, 6, 22, 23, 24) && game_values[0] == 9);
     CHECK(l.count == 2 && said_is(&l, 0, &a, DGX_GE_ANIM_PARAM, SENSE_D) && said_is(&l, 1, &a, DGX_GE_ANIM_VAR, 0));
+
+    /* nor may it do what the rules of keys do */
+    for (int i = SENSE_TAKES_SENDS; i <= SENSE_TAKES_USES; i++) {
+        looking_t late = {&a, kind, i, terrain};
+        errors         = 0;
+        CHECK(log_lines_with(look_now, &late, i == SENSE_TAKES_SENDS ? ": send: only in the rules of keys" : ": key use: only in the rules of keys") == 1);
+        CHECK(errors == 2 && a.holding && a.image == -1 && sensed_are(&a, 20, 6, 22, 23, 24));
+    }
 
     errors = 0;
     dgx_ge_actor_start(&a, kind, SENSE_TELLS, 0, 0, 0);
@@ -1790,8 +1825,8 @@ static void sense_in_sense(const dgx_ge_anim_t *kind, eyes_t *e, const dgx_ge_te
 /* the actors of the class SENSES */
 static void senses(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
 {
-    static const char *const names[SENSE_SCRIPTS] = {"finds", "finds_any", "finds_cell", "numbers", "faces", "nobody", "tells", "slips", "goes_on",
-                                                     "after", "lurks", "asks", "flies", "by_moves", "by_shows", "by_seeks", "by_writes", "by_scores",
+    static const char *const names[SENSE_SCRIPTS] = {"finds", "finds_any", "finds_cell", "numbers", "numbers_of", "chooses", "faces", "nobody", "tells", "slips", "goes_on",
+                                                     "after", "lurks", "asks", "flies", "takes_sends", "takes_uses", "by_sends", "by_uses", "by_moves", "by_shows", "by_seeks", "by_writes", "by_scores",
                                                      "by_divides", "by_texts", "by_nothing", "by_turns", "by_wings", "by_tile", "by_hidden", "by_words", "by_first"};
     static const char *const param_names[SENSE_PARAMS] = {"hp", "d", "dx", "dy", "n"};
     static const int32_t     initial[SENSE_PARAMS]     = {20, 21, 22, 23, 24};
@@ -1808,6 +1843,221 @@ static void senses(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs
     condition_only_counts(&kind, &eyes, &terrain);
     taking_writes(&kind, &eyes, &terrain);
     sense_in_sense(&kind, &eyes, &terrain);
+    errors = 0;
+}
+
+/* the scripts of the class KEYS by their numbers, and its params */
+enum { KEYS_WAITS, KEYS_STEPS, KEYS_TURNED, KEYS_SCRIPTS };
+enum { KEYS_N, KEYS_M, KEYS_PARAMS };
+
+/* the one played, by which rules and buttons; what it said and when, and what the game does when it hears the signal 4 */
+typedef struct {
+    dgx_ge_actor_t *a;
+    dgx_ge_input_t *in;
+    dgx_tcl_proc_t *rules; /* of the script waits */
+    bool            took;
+    int             count, said[8];
+    uint32_t        at[8];
+    dgx_ge_actor_t *other;    /* another whose rules it looks at then, by the buttons of the other */
+    dgx_ge_input_t *other_in;
+} played_t;
+
+static void hear_played(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
+{
+    played_t *p = ctx;
+    if (what != DGX_GE_ANIM_SIGNAL) return;
+    CHECK(p->count < 8);
+    if (p->count < 8) p->said[p->count] = value + (actor == p->a ? 0 : 100), p->at[p->count++] = at_ms;
+    if (value != 4 || actor != p->a || !p->other) return;
+    CHECK(dgx_ge_actor_control(p->other, p->other_in, at_ms, hear_played, ctx));
+}
+
+/* the signals heard are these, all at one moment (100 more than their number: of the other) */
+static bool played_said(const played_t *p, uint32_t at_ms, int n, const int *said)
+{
+    bool same = p->count == n;
+    for (int i = 0; same && i < n; i++) same = p->said[i] == said[i] && p->at[i] == at_ms;
+    return same;
+}
+#define SAID(p, at_ms, ...) played_said(p, at_ms, (int)(sizeof((int[]){__VA_ARGS__}) / sizeof(int)), (int[]){__VA_ARGS__})
+
+/* a tick at 50 of the rules of this name, the actor waiting since 0 with the button a just pressed and right held */
+static void play_now(void *arg)
+{
+    played_t *p = arg;
+    p->count    = 0;
+    dgx_ge_actor_start(p->a, p->a->anim, KEYS_WAITS, 0, 0, 0);
+    dgx_ge_actor_advance(p->a, 0, hear_played, p);
+    *p->in = (dgx_ge_input_t){0};
+    dgx_ge_input_update(p->in, DGX_GE_KEY_RIGHT);
+    dgx_ge_input_update(p->in, DGX_GE_KEY_RIGHT | DGX_GE_KEY_A);
+    p->took = dgx_ge_actor_control(p->a, p->in, 50, hear_played, p);
+}
+
+static void play_by(played_t *p, const dgx_tcl_unit_t *unit, const char *procs, const char *name)
+{
+    const int number = method_number(procs, "KEYS", name);
+    CHECK(number >= 0);
+    *p->rules = dgx_tcl_proc_at(p->a->anim->tcl, unit, (uint32_t)number);
+    play_now(p);
+}
+
+/* it has not moved, nor has the rules' error stopped it: in the script it was in, on its picture */
+static bool still_waits(const dgx_ge_actor_t *a)
+{
+    return a->script == KEYS_WAITS && a->image == 1 && a->x == 0 && a->vx == 0 && !a->flip && !a->masks && !a->path && !a->holding && a->due_ms == 100 &&
+           a->params[KEYS_N] == 0 && !a->now[0] && !a->pending;
+}
+
+/*
+ * What the rules of keys do: the event sent makes the steps of the new script at the moment of the tick, all a step may do,
+ * inside the method, which goes on after them as a method of rules and reads the actor as it is then.
+ */
+static void keys_done(played_t *p, const dgx_tcl_unit_t *unit, const char *procs)
+{
+    dgx_ge_actor_t *const a = p->a;
+
+    errors = 0, game_values[0] = 7;
+    play_by(p, unit, procs, "keys_sends");
+    CHECK(p->took && errors == 0 && a->script == KEYS_STEPS && a->image == 2 && a->x == 5 * 256 && a->due_ms == 150 && a->entered_ms == 50);
+    CHECK(a->params[KEYS_N] == 1 && a->params[KEYS_M] == -1 && game_values[0] == 8 && SAID(p, 50, 4, 7));
+    /* and its script goes on from there */
+    dgx_ge_actor_advance(a, 150, hear_played, p);
+    CHECK(a->holding && errors == 0);
+    /* a second event means what it means in the script the first led to; forward by the way it faces then */
+    play_by(p, unit, procs, "keys_both");
+    CHECK(p->took && a->script == KEYS_TURNED && a->flip && a->image == 3 && a->params[KEYS_N] == 1 && p->in->used == 0 && SAID(p, 50, 4, 8));
+    /* from methods it calls */
+    play_by(p, unit, procs, "keys_through");
+    CHECK(p->took && a->script == KEYS_STEPS && SAID(p, 50, 4, 9));
+    /* an event of no rule is not taken; a button is used all the same, one not held is not */
+    play_by(p, unit, procs, "keys_unmeant");
+    CHECK(!p->took && still_waits(a) && p->in->used == DGX_GE_KEY_A);
+    play_by(p, unit, procs, "keys_uses");
+    CHECK(!p->took && still_waits(a) && p->in->used == (DGX_GE_KEY_RIGHT | DGX_GE_KEY_A));
+    play_by(p, unit, procs, "keys_back");
+    CHECK(!p->took && p->in->used == 0);
+    /* whatever it answers is nothing to the engine */
+    play_by(p, unit, procs, "keys_nothing");
+    CHECK(!p->took && still_waits(a));
+    play_by(p, unit, procs, "keys_answers");
+    CHECK(!p->took && still_waits(a));
+    /* what it tries and catches is not done */
+    play_by(p, unit, procs, "keys_tries");
+    CHECK(p->took && a->script == KEYS_STEPS && a->x == 5 * 256 && a->params[KEYS_N] == 1 && p->in->used == 0);
+    CHECK(errors == 0);
+}
+
+/*
+ * What they may not do is an error that ends them for this tick, and the actor goes on as it was; what was sent and said
+ * before stays, and it counts as taken.
+ */
+static void keys_refused(played_t *p, const dgx_tcl_unit_t *unit, const char *procs)
+{
+    /* the rules and what is told of them, by the interpreter or in the log of the engine */
+    static const char *const wrong[][2] = {
+        {"keys_leads", ": goto: not in"}, {"keys_shows", ": frame: not in"}, {"keys_moves", ": dx: not in"}, {"keys_flips", ": flip: not in"},
+        {"keys_goes", ": velocity: not in"}, {"keys_steers", ": steer wander: not in"}, {"keys_branches", ": branch: not in"},
+        {"keys_holds", ": hold: not in"}, {"keys_exits", ": go: not in"}, {"keys_sounds", ": sound: not in"}, {"keys_tells", ": tell holder: not in"},
+        {"keys_starts", ": timer start: not in"}, {"keys_plays", ": music play: not in"}, {"keys_draws", ": pocket draw: not in"},
+        {"keys_masks", ": masks: not in"}, {"keys_vanishes", ": vanish: not in"}, {"keys_paths", ": path: not in"}, {"keys_finds", ": sense find: not in"},
+        {"keys_reads", ": its: n is read only in"}, {"keys_writes", "script 0 of kind 65535 writes a param"},
+        {"keys_scores", "writes a variable of the game"}, {"keys_no_event", ": send: no event 3"}, {"keys_none", ": send: no event -1"},
+        {"keys_taps", ": key use: 29"}, {"keys_past", ": key use: 33"}, {"keys_below", ": key use: -1"}, {"keys_empty", ": key use: no button"},
+        {"keys_far", ": signal: 256"}, {"keys_divides", "divide by zero"}, {"keys_endless", "ran out of its"}, {"Keys_hidden", "refused"},
+    };
+    dgx_ge_actor_t *const a = p->a;
+
+    game_values[0] = 7;
+    for (int i = 0; i < (int)(sizeof wrong / sizeof wrong[0]); i++) {
+        const int number = method_number(procs, "KEYS", wrong[i][0]);
+        CHECK(number >= 0);
+        *p->rules        = dgx_tcl_proc_at(a->anim->tcl, unit, (uint32_t)number);
+        errors           = 0;
+        const int  told  = log_lines_with(play_now, p, wrong[i][1]);
+        const bool right = told == 1 && errors == 1 && !p->took && still_waits(a) && p->count == 0 && p->in->used == 0 && game_values[0] == 7 && !dgx_ge_expr_input;
+        if (!right) fprintf(stderr, "%s: told %d times, %d errors: %s\n", wrong[i][0], told, errors, last_error);
+        CHECK(right);
+    }
+    errors = 0;
+    play_by(p, unit, procs, "keys_slips");
+    CHECK(p->took && errors == 1 && !strncmp(last_error, "dx: not in", 10) && a->script == KEYS_STEPS && a->x == 5 * 256 && a->due_ms == 150);
+    CHECK(SAID(p, 50, 4, 1));
+}
+
+/* no rules for the script, for the kind, no input: nothing is done */
+static void keys_bounds(played_t *p, const dgx_tcl_unit_t *unit, const char *procs)
+{
+    dgx_ge_actor_t *const a      = p->a;
+    dgx_ge_anim_t         silent = *a->anim;
+
+    errors = 0;
+    play_by(p, unit, procs, "keys_sends");
+    p->count = 0;
+    CHECK(!dgx_ge_actor_control(a, p->in, 60, hear_played, p) && a->script == KEYS_STEPS && p->count == 0);
+    dgx_ge_actor_start(a, a->anim, KEYS_WAITS, 0, 0, 0);
+    dgx_ge_actor_advance(a, 0, hear_played, p);
+    CHECK(!dgx_ge_actor_control(a, NULL, 50, hear_played, p) && still_waits(a));
+    silent.key_methods = NULL;
+    const dgx_ge_anim_t *const kind = a->anim;
+    dgx_ge_actor_start(a, &silent, KEYS_WAITS, 0, 0, 0);
+    dgx_ge_actor_advance(a, 0, hear_played, p);
+    CHECK(!dgx_ge_actor_control(a, p->in, 50, hear_played, p) && still_waits(a) && p->count == 0);
+    dgx_ge_actor_start(a, kind, KEYS_WAITS, 0, 0, 0);
+    /* nobody to hear the signals */
+    play_by(p, unit, procs, "keys_signals");
+    CHECK(SAID(p, 50, 1, 2) && !dgx_ge_actor_control(a, p->in, 60, NULL, NULL) && still_waits(a));
+    CHECK(errors == 0);
+}
+
+/*
+ * The game looks at the rules of another in what the first says in a step its own rules have led to: the buttons, the moment
+ * and the one that hears are of each, and those of the first again when it goes on. Four levels one inside another.
+ */
+static void keys_in_keys(played_t *p, const dgx_tcl_unit_t *unit, const char *procs)
+{
+    const dgx_ge_input_t player = {0};
+    dgx_ge_actor_t       other;
+    dgx_ge_input_t       in = {0};
+
+    dgx_ge_actor_start(&other, p->a->anim, KEYS_WAITS, 0, 0, 0);
+    dgx_ge_actor_advance(&other, 0, NULL, NULL);
+    other.flip = true, other.params[KEYS_M] = 1; /* no method called in its step, which would be a level too many */
+    dgx_ge_input_update(&in, DGX_GE_KEY_LEFT);
+    p->other = &other, p->other_in = &in;
+    dgx_ge_expr_input = &player;
+    errors            = 0;
+    play_by(p, unit, procs, "keys_both");
+    CHECK(errors == 0 && p->took && p->a->script == KEYS_TURNED && p->a->flip && other.script == KEYS_TURNED && !other.flip);
+    CHECK(SAID(p, 50, 4, 104, 108, 8));
+    CHECK(p->in->used == 0 && in.used == 0 && dgx_ge_expr_input == &player);
+    dgx_ge_expr_input = NULL;
+    p->other          = NULL;
+}
+
+/* the actors of the class KEYS, played by their rules of keys */
+static void keys_rules(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
+{
+    static const char *const names[KEYS_SCRIPTS] = {"waits", "steps", "turned"};
+    /* the events of the pack, by the numbers of the file poke, stop, hit; hit leads out of both, stop means nothing */
+    static const uint8_t event_of[] = {EV_POKE, EV_STOP, EV_HIT};
+    static const uint8_t rules[]    = {EV_HIT, KEYS_WAITS, KEYS_TURNED + 1, DGX_GE_WHEN_NOW, EV_HIT, KEYS_STEPS, KEYS_TURNED + 1, DGX_GE_WHEN_NOW,
+                                       EV_POKE, KEYS_WAITS, KEYS_STEPS + 1, DGX_GE_WHEN_NOW};
+    static const int32_t initial[KEYS_PARAMS] = {0, 0};
+    dgx_tcl_proc_t       methods[KEYS_SCRIPTS], keys[KEYS_SCRIPTS] = {{0}};
+    dgx_ge_anim_t        kind;
+    dgx_ge_actor_t       a;
+    dgx_ge_input_t       in;
+    played_t             p = {.a = &a, .in = &in, .rules = &keys[KEYS_WAITS]};
+
+    kind_of(&kind, tcl, unit, procs, "KEYS", methods, names, KEYS_SCRIPTS,
+            (dgx_ge_kind_parts_t){.initial = initial, .params = KEYS_PARAMS, .rules = rules, .rule_count = 3, .events = EV_COUNT, .event_of = event_of,
+                                  .event_names = 3, .keys = keys});
+    dgx_ge_actor_start(&a, &kind, KEYS_WAITS, 0, 0, 0);
+    keys_done(&p, unit, procs);
+    keys_refused(&p, unit, procs);
+    keys_bounds(&p, unit, procs);
+    keys_in_keys(&p, unit, procs);
     errors = 0;
 }
 
@@ -1841,6 +2091,7 @@ static void no_actor(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *pro
         {"timer start 1", "timer start"}, {"timer stop 1", "timer stop"}, {"timer hold 1", "timer hold"}, {"timer go 1", "timer go"},
         {"steer seek 1 2 3 4", "steer seek"}, {"steer flee 1 2 3 4", "steer flee"}, {"steer arrive 1 2 3 4 5", "steer arrive"},
         {"steer pursue 1 2 3 4 5 6", "steer pursue"}, {"steer evade 1 2 3 4 5 6", "steer evade"}, {"steer wander 1 2 3 4", "steer wander"},
+        {"send 0", "send"}, {"key use 4", "key use"},
         {"timer ms 1", "timer ms"}, {"pocket count 1", "pocket count"}, {"its hp", "its"},
         {"key held 30", "key held"}, {"key fresh 31", "key fresh"}, {"key pressed 30", "key pressed"},
         {"set ::game(lives) [rnd 5]", NULL}, {"set ::game(lives) [game 1]", NULL}, {"set ::game(lives) [music playing]", NULL},
@@ -1898,7 +2149,7 @@ static void link_and_load(const char *path, const char *procs, const char *big, 
 {
     static dgx_tcl_t        tcl;
     static dgx_tcl_unit_t   unit;
-    static dgx_tcl_memory_t memory = DGX_TCL_MEMORY_HEAP(64 * 1024);
+    static dgx_tcl_memory_t memory = DGX_TCL_MEMORY_HEAP(96 * 1024);
     const dgx_tcl_config_t  config = {.memory = &memory, .error = on_error};
     size_t                  size;
     uint8_t                *module = read_file(path, &size);
@@ -1957,6 +2208,7 @@ static void link_and_load(const char *path, const char *procs, const char *big, 
     game_vars(&tcl, &unit, procs);
     paths(&tcl, &unit, procs);
     senses(&tcl, &unit, procs);
+    keys_rules(&tcl, &unit, procs);
     no_actor(&tcl, &unit, procs);
     too_many_variables(&tcl, big);
     dgx_tcl_deinit(&tcl);

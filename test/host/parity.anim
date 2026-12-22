@@ -8,6 +8,42 @@ game strength depth far low
 param steps 2
 param hurts 0
 
+# the rules of the buttons of some scripts, what a hero does by them once a tick before it is moved on; the methods
+# keys_<script> of tcl_parity.tcl. The pictures it can duck from, and what most of the rules begin with
+table walks 2 3    # WALK_1, WALK_2
+keys alive
+    stop if hurts > 8
+
+# used until let go: one press, one leap; forward by the way it faces when it is used, turned round by then; a line without
+# stop, after which the next looks at the script an event has led to
+keys ready
+    include alive
+    signal 7 if pressed(select)
+    event go, use up fwd, stop if fresh(fwd) and fresh(up)
+    event hit, use fwd a, stop if key(back)
+    use arrows if pressed(b)
+    event stop, signal 8, stop if fresh(down) and in(walks, image)
+    event stop if key(start)
+    signal 9 if image == 5
+
+# events one after another, the second where the first has led
+keys leaps
+    event stop if key(down)
+    event go if key(down)
+    signal 10 if pressed(tap)
+
+keys ducks
+    event go if not key(down)
+
+# an event for the next branch point; the moment of the tick, of a timer too; an event that means nothing there
+keys paces
+    include alive
+    event stop if not key(fwd)
+    event go if key(up)
+    signal 11 if timer(clock) % 3 == 1
+    signal 12 if now > 0.303 and now < 0.318
+    event hit if steps == 3 or key(back)
+
 # it has things like itself in its pockets
 pockets 3
 stack 3
@@ -544,6 +580,40 @@ script senses
     flip
     goto senses
 
+# what the buttons lead to (keys): a leap that asks for them in its first step and tells of it, a turn, a duck, strides
+script ready
+    frame WALK_1 40ms
+    frame WALK_2 40ms
+    frame STAND 20ms
+    goto ready
+
+script leaps
+    set steps key(a) + fresh(up) * 2
+    signal 5
+    dx 4
+    frame TURN 60ms
+    dy -3
+    frame BLADE_1 25ms
+    goto paces
+
+script turns
+    flip
+    add hurts 1
+    frame TURN 35ms
+    goto ready
+
+script ducks
+    frame FALLEN 30ms
+    hold
+
+script paces
+    frame WALK_1 30ms
+    dx 2
+    frame WALK_2 30ms
+    dx 2
+    branch
+    goto paces
+
 group up: stand, walk, turned, tints, tells, cells, appears, gifts, kept, timers, musics, leaves, dice, edges, asks, keys, waits, bag, hands, draws, shoots, hurries, arms, scores, strikes, rests, paths, steers, senses
 
 on stop: walk -> stand branch
@@ -561,3 +631,10 @@ on go: ashore -> drops now
 on stop: drops -> rests now
 # the path goes on in another script
 on stop: paths -> stand now
+on go: ready -> leaps now
+on go: ducks -> ready now
+on hit: ready -> turns now
+on hit: paces -> turns now
+on stop: ready -> ducks now
+on stop: leaps -> ducks now
+on stop: paces -> ready branch

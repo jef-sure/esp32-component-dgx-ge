@@ -3,9 +3,9 @@
  * PARITY of tcl_parity.tcl, whose methods are the same scripts, on the same tapes of events. Every 5 ms the two actors
  * must be the same in all a game sees of them, and what they have told the game must be the same, with the params the
  * actors they make appear are given. Each machine has dice, variables of the game and pockets of its own, the same too,
- * and what is drawn out of the pockets lives beside its actor as long as the run; the buttons, the timers, the music
- * and the answers of the game are one for both. Then what the logs do not show: messages said one inside another, words
- * that are wrong, rehearsals.
+ * and what is drawn out of the pockets lives beside its actor as long as the run; the buttons the scripts ask for, the
+ * timers, the music and the answers of the game are one for both. Some scripts have rules of keys, the same on both, and
+ * are played by them. Then what the logs do not show: messages said one inside another, words that are wrong, rehearsals.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,6 +16,7 @@
 #include "dgx_ge_music_cmds.h"
 #include "dgx_ge_timer_cmds.h"
 #include "dgx_ge_game.h"
+#include "dgx_ge_input.h"
 #include "dgx_ge_mask.h"
 #include "dgx_ge_pack.h"
 #include "dgx_ge_pockets.h"
@@ -525,19 +526,57 @@ static void things_advance(store_t *s, uint32_t t, log_t *log)
 }
 
 /*
+ * The buttons of a player for the rules of keys, one after another, PRESS_MS each: those held, and whether a finger is on the
+ * display. Each machine has an input of its own, since the rules mark in it the buttons they have used.
+ */
+enum { PRESS_MS = 35 };
+typedef struct {
+    uint32_t held;
+    bool     touched;
+} press_t;
+static const press_t *pressed; /* what is pressed in the next runs, NULL: nobody plays, and the rules are not looked at */
+static int            pressed_count;
+static int            uses, takes; /* the ticks of the last run at which some button was used, and at which an event of the rules was taken */
+
+static void press_at(dgx_ge_input_t *in, uint32_t t)
+{
+    const press_t *p = &pressed[t / PRESS_MS % (uint32_t)pressed_count];
+    dgx_ge_input_pointer(in, 1, 1, p->touched);
+    dgx_ge_input_update(in, p->held);
+}
+
+/* the rules of keys of both looked at, before they are moved on to the tick */
+static void control(const char *script, uint32_t t, dgx_ge_actor_t *a, dgx_ge_actor_t *b, dgx_ge_input_t in[2], log_t *heard, log_t *heard_tcl)
+{
+    press_at(&in[0], t);
+    press_at(&in[1], t);
+    play_in(&store);
+    const bool took = dgx_ge_actor_control(a, &in[0], t, write_down, heard);
+    play_in(&store_tcl);
+    const bool took_tcl = dgx_ge_actor_control(b, &in[1], t, write_down, heard_tcl);
+    if (took != took_tcl || in[0].used != in[1].used)
+        fprintf(stderr, "%s at %u: took %d, used %x of DGAN, %d, %x of Tcl\n", script, t, took, in[0].used, took_tcl, in[1].used);
+    CHECK(took == took_tcl && in[0].used == in[1].used && dgx_ge_expr_input == &input);
+    uses += in[0].used != 0, takes += took;
+}
+
+/*
  * Two actors, one of each machine, from the start of the script on: both sent the events of the tape at their moments
  * and moved on by 5 ms at a time to until_ms, the same at each of those moments, with the dice and the variables of
  * their games, and by what they have told the game, which answers the messages of a kind (answered: what + 1, 0 none)
  * with a hit at once. Both have pockets from pockets_ms on, and the ground from ground_ms on; each is two things in one
- * (a stack), and what it draws out of its pockets goes on after it.
+ * (a stack), and what it draws out of its pockets goes on after it. While somebody presses buttons (pressed), the rules of
+ * keys are looked at before each move.
  */
 static void same(const char *script, const step_t *tape, int n, uint32_t until_ms, int answered)
 {
     static log_t   heard, heard_tcl;
     dgx_ge_actor_t a, b;
+    dgx_ge_input_t in[2]  = {0};
     const int      first  = script_number(script);
     int            differ = 0, sent = 0;
 
+    uses = takes = 0;
     errors = heard.count = heard_tcl.count = struck = drawn = flown = on_paths = 0;
     heard.answered = heard_tcl.answered = answered;
     spoil_numbers();
@@ -558,6 +597,7 @@ static void same(const char *script, const step_t *tape, int n, uint32_t until_m
             play_in(&store_tcl);
             CHECK(dgx_ge_actor_event(&b, tape[sent].event, t, write_down, &heard_tcl) == taken);
         }
+        if (pressed) control(script, t, &a, &b, in, &heard, &heard_tcl);
         play_in(&store);
         dgx_ge_actor_advance(&a, t, write_down, &heard);
         things_advance(&store, t, &heard);
@@ -583,7 +623,7 @@ static void same(const char *script, const step_t *tape, int n, uint32_t until_m
     }
     CHECK(at < 0);
     CHECK(errors == 0);
-    if (answered) CHECK(!strcmp(ended, "fallen")); /* the answer led there */
+    if (answered && !pressed) CHECK(!strcmp(ended, "fallen")); /* the answer led there */
 }
 #define SAME_ON(script, until_ms, ...)                                      \
     do {                                                                    \
@@ -689,6 +729,93 @@ static void sensed_right(void)
         if (a.params[0] != found[i][0] || a.params[1] != found[i][1]) fprintf(stderr, "sense %d: %d %d\n", i, (int)a.params[0], (int)a.params[1]);
         CHECK(a.params[0] == found[i][0] && a.params[1] == found[i][1]);
     }
+}
+
+/* how many signals of a number the last run heard */
+static int signals_of(int number)
+{
+    int n = 0;
+    for (int i = 0; i < last_heard->count; i++) n += last_heard->messages[i].what == DGX_GE_ANIM_SIGNAL && last_heard->messages[i].value == number;
+    return n;
+}
+
+/*
+ * A hero by the buttons, on the rules of keys of both machines: the same events, buttons used and signals, and the lines that
+ * go on after an event read the actor where it has led. Then the game answers the signals with an event of its own.
+ */
+static void played(void)
+{
+    enum { L = DGX_GE_KEY_LEFT, R = DGX_GE_KEY_RIGHT, U = DGX_GE_KEY_UP, D = DGX_GE_KEY_DOWN, A = DGX_GE_KEY_A, B = DGX_GE_KEY_B,
+           SELECT = DGX_GE_KEY_SELECT, START = DGX_GE_KEY_START };
+    static const press_t many[]  = {{R | U, false}, {R | U, false}, {R | U | A, false}, {R, true}, {R, false}, {0, false}, {D, false}, {D, false}, {0, false},
+                                    {SELECT, false}, {SELECT | R | U | A, false}, {R, false}, {R | D, true}, {0, false}, {L, false}, {L, false}, {0, false},
+                                    {R | L | B, false}, {START, false}, {0, true}, {L | U, false}, {L, false}, {L, false}, {B | D, false}, {D, false}, {0, false}},
+                         one[]   = {{R | U, false}}, turns[] = {{L, false}, {R, false}}, none[] = {{0, false}};
+
+    pressed = many, pressed_count = sizeof many / sizeof many[0];
+    SAME_ON("ready", 6000);
+    CHECK(uses > 200 && takes > 40);
+    for (int n = 5; n <= 10; n++) {
+        if (n == 6) continue;
+        if (!signals_of(n)) fprintf(stderr, "no signal %d\n", n);
+        CHECK(signals_of(n) > 0);
+    }
+    same("ready", NULL, 0, 6000, DGX_GE_ANIM_SIGNAL + 1);
+    CHECK(uses > 100 && takes > 15 && signals_of(7) > 0);
+
+    /* one press held on, one leap, though it comes back to where another could begin */
+    pressed = one, pressed_count = 1;
+    SAME_ON("ready", 100);
+    CHECK(signals_of(5) == 1 && takes == 1);
+    SAME_ON("paces", 500);
+    CHECK(signals_of(11) > 5 && signals_of(12) == 3); /* at 305, 310 and 315 */
+    /* turned round at each press till it has had enough, and the rules end where they begin */
+    pressed = turns, pressed_count = 2;
+    SAME_ON("ready", 3000);
+    CHECK(changes[1] == 9);
+    pressed = none, pressed_count = 1;
+    SAME_ON("paces", 300);
+    CHECK(!strcmp(ended, "ready") && uses == 0);
+    SAME_ON("stand", 300); /* of no rules */
+    CHECK(takes == 0);
+    pressed = NULL;
+}
+
+/* the game looks at the buttons of an actor in the middle of its step, when it hears the signal 5 of it */
+static void control_in_say(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
+{
+    dgx_ge_input_t in = {0};
+    write_down(actor, what, value, at_ms, ctx);
+    if (what != DGX_GE_ANIM_SIGNAL || value != 5) return;
+    dgx_ge_input_pointer(&in, 1, 1, true);
+    dgx_ge_input_update(&in, DGX_GE_KEY_DOWN);
+    CHECK(dgx_ge_actor_control(actor, &in, at_ms, control_in_say, ctx));
+}
+
+/*
+ * The rules of keys looked at from what the actor's own step says: their events wait as those the game sends there, in turn,
+ * the first taken before the next step of the script, the second where the script that led to would end its step.
+ */
+static void control_in_step(void)
+{
+    static log_t   heard, heard_tcl;
+    dgx_ge_actor_t a, b;
+
+    errors = heard.count = heard_tcl.count = 0;
+    stores_begin();
+    world_at(0);
+    play_in(&store);
+    dgx_ge_actor_start(&a, &code, script_number("leaps"), 160, 100, 0);
+    dgx_ge_actor_advance(&a, 0, control_in_say, &heard);
+    play_in(&store_tcl);
+    dgx_ge_actor_start(&b, &tcl_kind, script_number("leaps"), 160, 100, 0);
+    dgx_ge_actor_advance(&b, 0, control_in_say, &heard_tcl);
+    CHECK(actors_differ("leaps", 0, &a, &b, true) + stores_differ("leaps", 0, true) == 0);
+    settle(&heard);
+    settle(&heard_tcl);
+    CHECK(logs_differ(&heard, &heard_tcl) == -1 && errors == 0);
+    /* by way of ducks, whose picture was not shown, to ready; nothing of the leap past its signal is made */
+    CHECK(!strcmp(parity_scripts[b.script], "ready") && b.image == 2 && dgx_ge_actor_x(&b) == 160 && b.due_ms == 40 && !b.now[0]);
 }
 
 /* the game sends on what a thing tells its holder, at once */
@@ -920,7 +1047,7 @@ static void out_of_range(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char 
                                         "release_turned", "release_far", "shoot_point", "shoot_kind", "shoot_below",
                                         "shoot_speed", "draw_point", "draw_kind", "draw_below", "stow_point",
                                         "picture_n", "hidden_n", "series_first", "series_last",
-                                        "find_past", "find_below", "where_past", "its_outside"};
+                                        "find_past", "find_below", "where_past", "its_outside", "sends_itself", "uses"};
     static const char *const commands[] = {"tint:",   "tint:",   "tell holder:", "tell holder:", "cell tell:",   "cell tell:",
                                            "appear:", "appear:", "appear:",      "appear:",      "appear:",      "appear -with:",
                                            "appear -with:", "go:", "timer start:", "timer go:",  "music play:",  "music play:",
@@ -935,7 +1062,7 @@ static void out_of_range(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char 
                                            "release:", "release:", "shoot:", "shoot:", "shoot:",
                                            "shoot:", "pocket draw:", "pocket draw:", "pocket draw:", "pocket stow:",
                                            "frame:", "frame:", "frame:", "frame:",
-                                           "sense find:", "sense find:", "sense where:", "its:"};
+                                           "sense find:", "sense find:", "sense where:", "its:", "send:", "key use:"};
     enum { WORDS = sizeof names / sizeof names[0] };
     _Static_assert(WORDS == sizeof commands / sizeof commands[0], "a command for every script");
     static dgx_tcl_proc_t methods[WORDS];
@@ -1207,6 +1334,16 @@ int main(int argc, char **argv)
 
     CHECK(dgx_ge_anim_open(&code, parity_blob, sizeof parity_blob));
     const uint16_t event_names = events_of_file(argv[2], event_of);
+    /* the rules of keys: of each script the method of its name with keys_ before it, when there is one */
+    static dgx_tcl_proc_t keys[PARITY_SCRIPTS];
+    int                   with_keys = 0;
+    for (int i = 0; i < PARITY_SCRIPTS; i++) {
+        char name[64];
+        snprintf(name, sizeof name, "keys_%s", parity_scripts[i]);
+        const int number = method_number(argv[2], "PARITY", name);
+        if (number >= 0) keys[i] = dgx_tcl_proc_at(&tcl, &unit, (uint32_t)number), with_keys++;
+    }
+    CHECK(with_keys == 4);
     kind_of(&tcl_kind, &tcl, &unit, argv[2], "PARITY", methods, parity_scripts, PARITY_SCRIPTS,
             (dgx_ge_kind_parts_t){.initial     = parity_initial,
                                   .param_names = parity_params,
@@ -1218,6 +1355,7 @@ int main(int argc, char **argv)
                                   .events      = PARITY_EVENTS,
                                   .event_of    = event_of,
                                   .event_names = event_names,
+                                  .keys        = keys,
                                   .takes       = code.takes,
                                   .pockets     = PARITY_POCKETS,
                                   .stack       = PARITY_STACK});
@@ -1346,6 +1484,8 @@ int main(int argc, char **argv)
     SAME_ON("senses", 240);
     CHECK(sensed == 0);
     ground_ms = 0;
+    played();
+    control_in_step();
     rehearsed();
     nothing_to_ask();
 

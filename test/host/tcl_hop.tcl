@@ -250,6 +250,8 @@ oo::class create PATHS {
     method texts {t} {return far}
     method nothing {t} {}
     method endless {t} {expr {1 / 0.0}}
+    method sends {t} {send hit}
+    method uses {t} {key use a}
     method hidden {t} {return 1}
     unexport hidden
 }
@@ -262,6 +264,10 @@ oo::class create SENSES {
     method finds_any {} {sense find -1 -5 copies; sense find -1 1e9 copies; frame 1 100}
     method finds_cell {} {sense find -2 100 copies_cell; frame 1 100}
     method numbers {} {sense find -1 100 copies_numbers; frame 1 100}
+    method numbers_of {} {sense find 7 100 copies_numbers; frame 1 100}
+    method chooses {} {sense where -1 100 third copies_numbers; sense where 7 100 third copies_found; frame 1 100}
+    method third {} {expr {[its script] == 3}}
+    method copies_found {found x y} {set hp $found}
     method faces {} {rotate 90; sense find -1 100 copies_speed; frame 1 100}
     method nobody {} {sense find 5 100 copies; sense find 5 100 asks_hp; frame 1 100}
     method tells {} {sense find -1 100 writes_all; signal 3; frame 1 100}
@@ -284,6 +290,11 @@ oo::class create SENSES {
     method hides {} {catch {dx 1}; catch {set hp 0}; catch {incr ::game(score)}; return 1}
     method asks_game {} {expr {[its hp] + [game 1] + [its hp] + [rnd 0] + $rotation == 8}}
 
+    method takes_sends {} {sense find -1 100 sends_too; set n 9; frame 1 100}
+    method takes_uses {} {sense find -1 100 uses_too; set n 9; frame 1 100}
+    method sends_too {found x y} {set d 6; send hit; set hp 0}
+    method uses_too {found x y} {set d 6; key use a; set hp 0}
+
     method by_moves {} {sense where -1 100 moves copies; set n 9; frame 1 100}
     method by_shows {} {sense where -1 100 shows copies; set n 9; frame 1 100}
     method by_seeks {} {sense where -1 100 seeks copies; set n 9; frame 1 100}
@@ -298,6 +309,10 @@ oo::class create SENSES {
     method by_hidden {} {sense where -1 100 hidden copies; set n 9; frame 1 100}
     method by_words {} {sense where -1 100 copies copies; set n 9; frame 1 100}
     method by_first {} {sense where -1 100 first copies; set n 9; frame 1 100}
+    method by_sends {} {sense where -1 100 sends copies; set n 9; frame 1 100}
+    method by_uses {} {sense where -1 100 uses copies; set n 9; frame 1 100}
+    method sends {} {send hit; return 1}
+    method uses {} {key use a; return 1}
     method moves {} {dx 1}
     method shows {} {frame 1 100}
     method seeks {} {sense find -1 100 copies}
@@ -312,4 +327,75 @@ oo::class create SENSES {
     method hidden {} {return 1}
     unexport hidden
     method first {} {expr {[its hp] / ([its hp] - 5)}}
+}
+
+# a kind with rules of keys, one method for each tick the test plays: waits is led by poke to steps, whose first step makes
+# many of the things a step may, and by hit to turned; the rules look, send and use, some do what they may not
+oo::class create KEYS {
+    variable n m now x image
+    method waits {} {frame 1 100; hold}
+    method steps {} {
+        incr n
+        incr ::game(score)
+        dx 5
+        signal 4
+        if {$m == 0} {sense find -1 100 takes}
+        frame 2 100
+        hold
+    }
+    method turned {} {flip; frame 3 100; hold}
+    method takes {d dx dy} {set m $d}
+
+    method keys_sends {} {send poke; if {$image == 2 && $n == 1 && $x == 5} {signal 7}}
+    method keys_both {} {send poke; send hit; key use fwd; signal 8}
+    method keys_through {} {if {[my presses]} {my pokes}}
+    method presses {} {key pressed a}
+    method pokes {} {send poke; signal 9}
+    method keys_unmeant {} {send stop; key use a}
+    method keys_nothing {} {}
+    method keys_answers {} {return far}
+    method keys_uses {} {key use arrows a}
+    method keys_back {} {key use back}
+    method keys_tries {} {
+        catch {dx 1}
+        catch {set n 5}
+        catch {incr ::game(score)}
+        catch {goto turned}
+        catch {key use a tap}
+        if {[key held a]} {send poke}
+    }
+    method keys_slips {} {send poke; signal 1; dx 1; send hit; signal 2}
+    method keys_signals {} {signal 1; signal 2}
+
+    method keys_leads {} {goto turned}
+    method keys_shows {} {frame 9 100}
+    method keys_moves {} {dx 1}
+    method keys_flips {} {flip}
+    method keys_goes {} {velocity 1 2}
+    method keys_steers {} {steer wander 1 2 3 4}
+    method keys_branches {} {branch}
+    method keys_holds {} {hold}
+    method keys_exits {} {go 1}
+    method keys_sounds {} {sound 1}
+    method keys_tells {} {tell holder hit}
+    method keys_starts {} {timer start 1}
+    method keys_plays {} {music play 1}
+    method keys_draws {} {pocket draw 1 2}
+    method keys_masks {} {masks 1}
+    method keys_vanishes {} {vanish}
+    method keys_paths {} {path keys_nothing keys_nothing}
+    method keys_finds {} {sense find -1 100 takes}
+    method keys_reads {} {its n}
+    method keys_writes {} {set n 5}
+    method keys_scores {} {set ::game(score) 5}
+    method keys_no_event {} {send 3}
+    method keys_none {} {send -1}
+    method keys_taps {} {key use a tap}
+    method keys_past {} {key use a 33}
+    method keys_below {} {key use -1}
+    method keys_empty {} {key use}
+    method keys_far {} {signal 256}
+    method keys_divides {} {expr {1 / 0}}
+    method keys_endless {} {while 1 {}}
+    method Keys_hidden {} {send poke}
 }

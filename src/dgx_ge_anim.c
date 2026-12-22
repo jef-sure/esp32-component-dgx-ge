@@ -276,7 +276,7 @@ bool dgx_ge_anim_said_sound(const dgx_ge_sound_t *out, dgx_ge_anim_say_t what, u
 #ifndef DGX_GE_TCL_STEPS
 #define DGX_GE_TCL_STEPS 4096
 #endif
-/* the steps of Tcl of one method the engine calls for its answer (a formula of a path): past them it has none */
+/* the steps of Tcl of one method the engine calls (a formula of a path, the rules of keys of a tick): past them it ends as by an error */
 #ifndef DGX_GE_TCL_CALL_STEPS
 #define DGX_GE_TCL_CALL_STEPS 1024
 #endif
@@ -455,7 +455,8 @@ void dgx_ge_actor_tcl_write_refused(const char *what)
  */
 static bool tcl_called(const dgx_ge_actor_t *a, dgx_tcl_proc_t method, const dgx_tcl_number_t *words, uint32_t n, ask_t what, bool *number, dgx_tcl_number_t *got)
 {
-    const asked_t was = asked;
+    const asked_t was    = asked;
+    const int     script = a->script; /* rules of keys may lead it into another */
 
     asked = (asked_t){.what = what, .of = a};
     /* the owner is not const to the interpreter; what is asked of a method decides what it may write */
@@ -464,11 +465,11 @@ static bool tcl_called(const dgx_ge_actor_t *a, dgx_tcl_proc_t method, const dgx
     asked                       = was;
     *number                     = done == DGX_TCL_CALLED_NUMBER;
     if (met.field) {
-        ESP_LOGE("dgx-ge", "path: a formula of script %d of kind %d reads %s: the place depends on t and the params alone", a->script, a->anim->id, met.field);
+        ESP_LOGE("dgx-ge", "path: a formula of script %d of kind %d reads %s: the place depends on t and the params alone", script, a->anim->id, met.field);
         return false;
     }
     if (done != DGX_TCL_CALLED_FAILED && done != DGX_TCL_CALLED_SPENT) return true;
-    if (met.wrote) ESP_LOGE("dgx-ge", "a method the engine calls in script %d of kind %d writes %s: it may only work out its answer", a->script, a->anim->id, met.wrote);
+    if (met.wrote) ESP_LOGE("dgx-ge", "a method the engine calls in script %d of kind %d writes %s: only a step may, and the method that takes what a sense has found", script, a->anim->id, met.wrote);
     return false;
 }
 
@@ -877,9 +878,13 @@ static bool tcl_called_with(const dgx_ge_actor_t *a, const dgx_ge_its_t *its, dg
     return done;
 }
 
-/* What where of a query is, for one looking of a kind of Tcl: the method of the condition; set when it broke in this sense. */
+/*
+ * What where of a query is, for one looking of a kind of Tcl: the method of the condition; whether the sense is of any kind;
+ * set when the condition broke in this sense.
+ */
 typedef struct {
     dgx_tcl_proc_t method;
+    bool           of_any;
     bool          *broke;
 } condition_t;
 
@@ -898,10 +903,12 @@ bool dgx_ge_actor_tcl_its(dgx_tcl_str_t name, dgx_tcl_number_t *v)
 
     if (!w->is_cell && !w->actor) return false; /* something the game found that is neither */
     const int param = !w->is_cell && w->actor->anim ? param_named(w->actor->anim, name) : -1;
-    if (param >= 0) return *v = dgx_tcl_number_int(w->params[param]), true;
+    /* a name that is both: of a kind the sense names its param is meant, of any kind what every actor has */
+    if (param >= 0 && !w->of_any) return *v = dgx_tcl_number_int(w->params[param]), true;
     for (unsigned i = 0; i < sizeof all / sizeof all[0]; ++i)
         if (all[i].of_cell == w->is_cell && strlen(all[i].name) == name.len && !memcmp(all[i].name, name.text, name.len)) return *v = all[i].v, true;
-    return false;
+    if (param < 0) return false;
+    return *v = dgx_tcl_number_int(w->params[param]), true;
 }
 #endif
 
@@ -909,7 +916,7 @@ bool dgx_ge_actor_tcl_its(dgx_tcl_str_t name, dgx_tcl_number_t *v)
 static bool sees(const dgx_ge_actor_t *looking, const uint8_t *where, const dgx_ge_sensed_t *f, bool cells)
 {
     if (!where) return true;
-    const dgx_ge_its_t  w   = its_of(looking, f, cells);
+    dgx_ge_its_t        w   = its_of(looking, f, cells);
     const dgx_ge_its_t *was = dgx_ge_expr_its;
     bool                yes;
 #if DGX_GE_TCL
@@ -917,6 +924,7 @@ static bool sees(const dgx_ge_actor_t *looking, const uint8_t *where, const dgx_
         const condition_t *c = (const void *)where;
         float              v = 0;
         if (*c->broke) return false; /* told once: nobody more is asked of */
+        w.of_any        = c->of_any;
         dgx_ge_expr_its = &w;
         *c->broke       = !tcl_number(looking, c->method, NULL, 0, ASK_CONDITION, &v);
         yes             = !*c->broke && v != 0;
@@ -1299,16 +1307,17 @@ int dgx_ge_actor_tcl_steer(dgx_ge_actor_t *a, unsigned way, const float v[STEER_
 
 const char *dgx_ge_actor_tcl_sense(dgx_ge_actor_t *a, int32_t what, float radius, const dgx_tcl_proc_t *cond, dgx_tcl_proc_t into, bool seen)
 {
-    const bool           cells = what == SENSE_CELL;
+    const bool           cells = what == SENSE_CELL, any = what == SENSE_ANY;
     bool                 broke = false;
-    const condition_t    where = {.method = cond ? *cond : (dgx_tcl_proc_t){0}, .broke = &broke};
-    const dgx_ge_sense_t q     = query_of(a, what < 0 ? 0xFFFF : (uint16_t)what, cells, radius, cond ? (const void *)&where : NULL, seen);
+    const condition_t    where = {.method = cond ? *cond : (dgx_tcl_proc_t){0}, .of_any = any, .broke = &broke};
+    const dgx_ge_sense_t q     = query_of(a, any || cells ? 0xFFFF : (uint16_t)what, cells, radius, cond ? (const void *)&where : NULL, seen);
     dgx_ge_sensed_t      f;
     int32_t              got[3];
     const bool           found = sense(a, &q, &f, got);
     if (broke) return "condition";
-    const dgx_ge_its_t     w       = its_of(a, &f, cells);
+    dgx_ge_its_t           w       = its_of(a, &f, cells);
     const dgx_tcl_number_t words[] = {dgx_tcl_number_int(got[0]), dgx_tcl_number_int(got[1]), dgx_tcl_number_int(got[2])};
+    w.of_any                       = any;
     return tcl_called_with(a, found ? &w : NULL, into, words, 3, ASK_TAKING) ? NULL : "method that takes what is found";
 }
 
@@ -2134,9 +2143,80 @@ bool dgx_ge_take_rule(const dgx_ge_anim_t *kind, int event, dgx_ge_take_t *take)
     return false;
 }
 
+/*
+ * These buttons used (bits 30 and 31 the arrow forward and back), as dgx_ge_input_use: of those held. Forward and back by the
+ * way it faces now: after an event, the way the script it went into turned it.
+ */
+static void use_keys(const dgx_ge_actor_t *actor, dgx_ge_input_t *input, uint32_t keys)
+{
+    const uint32_t named = (keys & ~(USE_FWD | USE_BACK)) | ((keys & USE_FWD) ? dgx_ge_expr_arrow(actor, false) : 0) |
+                           ((keys & USE_BACK) ? dgx_ge_expr_arrow(actor, true) : 0);
+    input->used |= named & input->held;
+}
+
+#if DGX_GE_TCL
+/*
+ * The rules of keys of a kind of Tcl being run: whose buttons, the moment of the tick, who hears its signals, whether an
+ * event it sent was taken. One is run inside another when a step an event leads to makes the game look at the buttons of
+ * another actor; while a method is asked for its rules (ASK_KEYS), it is the one of this.
+ */
+typedef struct {
+    dgx_ge_input_t    *input;
+    uint32_t           now_ms;
+    dgx_ge_anim_say_fn say;
+    void              *ctx;
+    bool               sent;
+} control_t;
+static control_t *controlling;
+
+uint32_t dgx_ge_actor_tcl_moment(const dgx_ge_actor_t *a)
+{
+    return dgx_ge_actor_tcl_asked(a) == ASK_KEYS ? controlling->now_ms : a->due_ms;
+}
+
+void dgx_ge_actor_tcl_send(dgx_ge_actor_t *a, int event)
+{
+    control_t *c = controlling;
+    c->sent |= dgx_ge_actor_event(a, event, c->now_ms, c->say, c->ctx);
+}
+
+void dgx_ge_actor_tcl_use(dgx_ge_actor_t *a, uint32_t keys)
+{
+    use_keys(a, controlling->input, keys);
+}
+
+void dgx_ge_actor_tcl_signal(dgx_ge_actor_t *a, uint8_t number)
+{
+    const control_t *c = controlling;
+    if (c->say) c->say(a, DGX_GE_ANIM_SIGNAL, number, c->now_ms, c->ctx);
+}
+
+/* The method of the rules of the script it is in, run to its end; an error in it (told by the interpreter) ends them, what they have done stays. */
+static bool tcl_control(dgx_ge_actor_t *a, dgx_ge_input_t *input, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx)
+{
+    const dgx_ge_anim_t *anim = a->anim;
+    if (!anim->key_methods || !anim->key_methods[a->script].id) return false;
+    control_t                   me     = {.input = input, .now_ms = now_ms, .say = say, .ctx = ctx};
+    control_t *const            up     = controlling;
+    const dgx_ge_input_t *const before = dgx_ge_expr_input;
+    dgx_tcl_number_t            got;
+    bool                        number;
+
+    controlling       = &me;
+    dgx_ge_expr_input = input;
+    tcl_called(a, anim->key_methods[a->script], NULL, 0, ASK_KEYS, &number, &got);
+    dgx_ge_expr_input = before;
+    controlling       = up;
+    return me.sent;
+}
+#endif
+
 bool dgx_ge_actor_control(dgx_ge_actor_t *actor, dgx_ge_input_t *input, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx)
 {
     const dgx_ge_anim_t *anim = actor->anim;
+#if DGX_GE_TCL
+    if (anim && anim->is_tcl) return input && actor->script < anim->scripts && tcl_control(actor, input, now_ms, say, ctx);
+#endif
     if (!anim || !anim->keys || !input || actor->script >= anim->scripts) return false;
     const uint32_t block = u16_at(anim->keys + 2 * actor->script);
     if (!block) return false;
@@ -2160,11 +2240,7 @@ bool dgx_ge_actor_control(dgx_ge_actor_t *actor, dgx_ge_input_t *input, uint32_t
                 sent |= dgx_ge_actor_event(actor, q[1], now_ms, say, ctx);
                 q += 2;
             } else if (q[0] == K_USE && q + 5 <= next) {
-                /* forward and back by the way it faces now: after an event, the way the script it went into turned it */
-                const uint32_t keys = u32_at(q + 1), named = (keys & ~(USE_FWD | USE_BACK)) |
-                                                           ((keys & USE_FWD) ? dgx_ge_expr_arrow(actor, false) : 0) |
-                                                           ((keys & USE_BACK) ? dgx_ge_expr_arrow(actor, true) : 0);
-                input->used |= named & input->held; /* as dgx_ge_input_use: of those held */
+                use_keys(actor, input, u32_at(q + 1));
                 q += 5;
             } else if (q[0] == K_SIGNAL && q + 2 <= next) {
                 if (say) say(actor, DGX_GE_ANIM_SIGNAL, q[1], now_ms, ctx);

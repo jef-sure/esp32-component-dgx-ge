@@ -5,7 +5,7 @@
  * game (signals, sounds, music, tints, timers, cells, its holder, others that appear), its masks, contacts and hits, its
  * hands and pockets, what it senses, the transitions, and what it asks (the game, its dice, keys, timers, music, how many
  * of a kind it has) do what the steps and the expressions of the code do, with the params, the variables of the game, the
- * fields, the turns and the velocities; the other commands, those of the rules of keys, do nothing yet and answer OK.
+ * fields, the turns and the velocities; send, key use and signal do in the rules of keys what the lines of those do.
  * Copyright (c) 2026 Anton Petrusevich
  *     Author: Anton Petrusevich
  */
@@ -77,6 +77,21 @@ static bool may_ask(dgx_tcl_call_t *call, const char *name)
     return false;
 }
 
+/* in the rules of keys of an actor? */
+static bool in_keys(const dgx_tcl_call_t *call)
+{
+    return call->owner && dgx_ge_actor_tcl_asked(call->owner) == ASK_KEYS;
+}
+
+/* may the command `name`, which the rules of keys alone do, be done here; false, the error of Tcl set, anywhere else */
+static bool of_keys(dgx_tcl_call_t *call, const char *name)
+{
+    if (!of_actor(call, name)) return false;
+    if (in_keys(call)) return true;
+    dgx_tcl_errorf(call, "%s: only in the rules of keys", name);
+    return false;
+}
+
 /*
  * The beginning of every command that makes a step of the actor (all but the questions), before it looks at its words or
  * at the actor: true, go on; false, the command returns *end. A script that may make no step here is an error. What the
@@ -130,8 +145,9 @@ static bool a_kind(dgx_tcl_call_t *call, const char *name, int32_t k)
 
 /*
  * What the scripts read of the actor: the place in points of the scene, the velocity along its own axes, the time of the
- * step. The interpreter takes no refusal here, so in the formula of a path a field is no number, any arithmetic with which
- * is an error of Tcl, and one that is read ends the path even when the script catches that error or does not use it.
+ * step, in the rules of keys that of the tick. The interpreter takes no refusal here, so in the formula of a path a field
+ * is no number, any arithmetic with which is an error of Tcl, and one that is read ends the path even when the script
+ * catches that error or does not use it.
  */
 dgx_tcl_number_t dgx_ge_tcl_field_get(void *owner, uint32_t field)
 {
@@ -149,7 +165,7 @@ dgx_tcl_number_t dgx_ge_tcl_field_get(void *owner, uint32_t field)
     case DGX_GE_TCL_FIELD_VY:
         dgx_ge_orient_apply_f(dgx_ge_orient_inverse(dgx_ge_actor_orient(a)), &vx, &vy);
         return dgx_tcl_number_float(field == DGX_GE_TCL_FIELD_VX ? vx : vy);
-    case DGX_GE_TCL_FIELD_NOW: return dgx_tcl_number_float((float)((double)a->due_ms / 1000.0));
+    case DGX_GE_TCL_FIELD_NOW: return dgx_tcl_number_float((float)((double)dgx_ge_actor_tcl_moment(a) / 1000.0));
     case DGX_GE_TCL_FIELD_IMAGE: return dgx_tcl_number_int(a->image);
     case DGX_GE_TCL_FIELD_AMOUNT: return dgx_tcl_number_int(a->amount);
     case DGX_GE_TCL_FIELD_ROTATION: return dgx_tcl_number_int(dgx_ge_actor_rotation(a));
@@ -387,7 +403,10 @@ dgx_tcl_status_t dgx_ge_tcl_shoot(dgx_tcl_call_t *call, int32_t p, int32_t k, fl
 
 dgx_tcl_status_t dgx_ge_tcl_signal(dgx_tcl_call_t *call, int32_t n)
 {
-    return say(call, "signal", DGX_GE_ANIM_SIGNAL, n);
+    if (!in_keys(call)) return say(call, "signal", DGX_GE_ANIM_SIGNAL, n);
+    if (!within(call, "signal", n, 0, 255)) return DGX_TCL_ERROR;
+    dgx_ge_actor_tcl_signal(call->owner, (uint8_t)n);
+    return DGX_TCL_OK;
 }
 
 dgx_tcl_status_t dgx_ge_tcl_sound(dgx_tcl_call_t *call, int32_t n)
@@ -741,15 +760,29 @@ dgx_tcl_status_t dgx_ge_tcl_axis(dgx_tcl_call_t *call, dgx_ge_tcl_a_t a)
     return dgx_tcl_return_float(call, dgx_ge_expr_axis(a));
 }
 
+_Static_assert(DGX_GE_TCL_BUTTON_FWD == (int)KEY_FWD && DGX_GE_TCL_BUTTON_BACK == (int)KEY_BACK && DGX_GE_TCL_BUTTON_TAP == (int)KEY_TAP,
+               "fwd and back are bits of the buttons used, tap is none of them");
 dgx_tcl_status_t dgx_ge_tcl_use(dgx_tcl_call_t *call, dgx_tcl_ints_t keys)
 {
-    (void)call;
+    uint32_t bits = 0;
+    if (!of_keys(call, "key use")) return DGX_TCL_ERROR;
+    if (!keys.count) return dgx_tcl_errorf(call, "key use: no button");
+    for (uint32_t i = 0; i < keys.count; ++i) {
+        const int32_t b = keys.items[i];
+        if (b == DGX_GE_TCL_BUTTON_TAP) return dgx_tcl_errorf(call, "key use: %d, the pointer: no button", (int)b);
+        if (!within(call, "key use", b, 0, DGX_GE_TCL_BUTTON_ARROWS)) return DGX_TCL_ERROR;
+        bits |= b == DGX_GE_TCL_BUTTON_ARROWS ? DGX_GE_KEY_LEFT | DGX_GE_KEY_RIGHT | DGX_GE_KEY_UP | DGX_GE_KEY_DOWN : 1u << b;
+    }
+    dgx_ge_actor_tcl_use(call->owner, bits);
     return DGX_TCL_OK;
 }
 
+/* the steps of the script the event leads to are made here, inside the method, which goes on after them */
 dgx_tcl_status_t dgx_ge_tcl_send(dgx_tcl_call_t *call, int32_t e)
 {
-    (void)call;
+    int32_t event;
+    if (!of_keys(call, "send") || !told_event(call, "send", e, &event)) return DGX_TCL_ERROR;
+    dgx_ge_actor_tcl_send(call->owner, event);
     return DGX_TCL_OK;
 }
 
@@ -815,11 +848,11 @@ dgx_tcl_status_t dgx_ge_tcl_timer_go(dgx_tcl_call_t *call, int32_t t)
     return timer(call, "timer go", DGX_GE_ANIM_TIMER_GO, t);
 }
 
-/* at the moment of the step, as a timer of an expression is read */
+/* at the moment of the step or of the tick, as a timer of an expression is read */
 dgx_tcl_status_t dgx_ge_tcl_timer_ms(dgx_tcl_call_t *call, int32_t t)
 {
     if (!of_actor(call, "timer ms") || !may_ask(call, "timer ms") || !within(call, "timer ms", t, 0, 254)) return DGX_TCL_ERROR;
-    return dgx_tcl_return_int(call, dgx_ge_expr_timer((unsigned)t, ((const dgx_ge_actor_t *)call->owner)->due_ms));
+    return dgx_tcl_return_int(call, dgx_ge_expr_timer((unsigned)t, dgx_ge_actor_tcl_moment(call->owner)));
 }
 
 /* before a script writes a variable of the game: a rehearsal leaves it as it is, one that may not is refused; ctx, the values */

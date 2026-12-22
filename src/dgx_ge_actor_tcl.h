@@ -43,8 +43,9 @@ bool dgx_ge_tcl_in_step(dgx_tcl_call_t *call, const char *name);
 /*
  * What the engine calls a method of a kind for, to take its answer at once, and what that method may do besides
  * arithmetic: nothing, for the place of a path by t, which depends on t and the params alone; for a condition of sense,
- * ask and read the fields; for the one that takes what sense has found, write params and variables of the game too. The
- * rules of the keys of a script are called so as well. None of them makes a step of the script.
+ * ask and read the fields; for the one that takes what sense has found, write params and variables of the game too; for
+ * the rules of the keys of a script, what a condition may, and besides send the actor events, use buttons and tell the
+ * game signals. None of them makes a step of the script.
  */
 typedef enum {
     ASK_NOTHING, /* no such call: a step of a script, or a script of no actor */
@@ -56,6 +57,18 @@ typedef enum {
 
 /* What the engine is asking a method of this owner (of a light context, or of a call from C) for now. */
 ask_t dgx_ge_actor_tcl_asked(const void *owner);
+
+/* The moment the script asks at: that of its step, or in the rules of keys that of the tick. */
+uint32_t dgx_ge_actor_tcl_moment(const dgx_ge_actor_t *a);
+
+/*
+ * What the rules of keys do, and nobody else (of an owner that is asked for ASK_KEYS), at the moment of the tick: an event of
+ * the pack sent to the actor, whose steps are made at once, before the rules go on; buttons used (DGX_GE_KEY_* bits, bit 30
+ * the arrow forward, 31 back, as it faces now), of those held; a signal, which the game may answer with events of its own.
+ */
+void dgx_ge_actor_tcl_send(dgx_ge_actor_t *a, int event);
+void dgx_ge_actor_tcl_use(dgx_ge_actor_t *a, uint32_t keys);
+void dgx_ge_actor_tcl_signal(dgx_ge_actor_t *a, uint8_t number);
 
 /* A formula of a path has read this field of its actor: whatever it answers, it has no number. */
 void dgx_ge_actor_tcl_field_read(const char *name);
@@ -100,9 +113,10 @@ enum { SENSE_ANY = -1, SENSE_CELL = -2 };
 const char *dgx_ge_actor_tcl_sense(dgx_ge_actor_t *a, int32_t what, float radius, const dgx_tcl_proc_t *cond, dgx_tcl_proc_t into, bool seen);
 
 /*
- * Of the one a sense has found (dgx_ge_expr_its, not NULL), by name: a param as its kind names it, or else what every actor
- * has: its velocity along the axes of the one looking, picture, script, flip, rotation; of a cell its tile, mod and
- * number. False: it has none such.
+ * Of the one a sense has found (dgx_ge_expr_its, not NULL), by name: a param as its kind names it, or what every actor has:
+ * its velocity along the axes of the one looking, picture, script, flip, rotation; of a cell its tile, mod and number. A
+ * name that is both is the param when the sense looks for a kind, and what every actor has when it looks for any. False:
+ * it has none such.
  */
 bool dgx_ge_actor_tcl_its(dgx_tcl_str_t name, dgx_tcl_number_t *v);
 

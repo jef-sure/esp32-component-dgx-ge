@@ -185,7 +185,7 @@ typedef struct {
      */
     const uint8_t        *event_of;
     uint16_t              event_names; /* how many the file names, in event_of */
-    const dgx_tcl_proc_t *keys;        /* the method of the keys rules of each script, id 0 none: NULL no rules of keys */
+    const dgx_tcl_proc_t *keys;        /* the method of the keys rules of each script, one the class exports, id 0 none: NULL no rules of keys */
     const uint8_t        *takes;       /* the take rules, as in a blob: count u8, then 6 bytes each; NULL none */
     uint8_t               pockets;     /* places for things of a character, 0 none */
     uint8_t               stack;       /* how many of a thing of this kind go into one place, 0 as 1 */
@@ -404,8 +404,9 @@ typedef struct dgx_ge_sense {
     bool           cells;  /* cells of a grid (not empty), not bodies */
     int            x, y;   /* where the one looking is, points of the scene */
     int            radius; /* points */
-    const uint8_t *where;  /* an expression of the one looking that the one found must make not 0 (its.), of a kind of Tcl what
-                              stands for its method; for dgx_ge_actor_sees alone, good during the sense; NULL none */
+    const uint8_t *where;  /* what the one found must make true: opaque, an expression of the one looking or, of a kind of Tcl,
+                              what stands for its method. Only for dgx_ge_actor_sees with the actor this query came from,
+                              good during the sense; NULL none */
     bool           seen;   /* only one the look reaches within radius, as the terrain's sight says (sense ... seen) */
 } dgx_ge_sense_t;
 
@@ -425,7 +426,8 @@ typedef struct dgx_ge_sensed {
  */
 /*
  * Does where of the one looking hold of one found (its. reads it: a cell when cells)? NULL where: yes. For the answers to a
- * sense. One of a kind of Tcl calls its method; when that breaks, no other is asked in this sense, and the answer is no.
+ * sense: where is opaque, that of the query being answered, and looking the actor the query came from, no other. One of a
+ * kind of Tcl calls its method; when that breaks, no other is asked in this sense, and the answer is no.
  */
 bool dgx_ge_actor_sees(const dgx_ge_actor_t *looking, const uint8_t *where, const dgx_ge_sensed_t *found, bool cells);
 
@@ -664,6 +666,14 @@ bool dgx_ge_take_rule(const dgx_ge_anim_t *kind, int event, dgx_ge_take_t *take)
  * its expressions read this input; no rules there, nothing is done. Each actor that has buttons has an input of its
  * own: a hero the player's buttons, another what its mind presses, each given by dgx_ge_input_update once a tick. True
  * when an event of its lines was taken.
+ *
+ * Called from what the actor's own step says, its events wait as those the game sends there (dgx_ge_actor_event).
+ *
+ * Of a kind of Tcl the rules are a method of its class (dgx_ge_kind_parts_t.keys), run to its end by this call: send, key
+ * use and signal are the event, the use and the signal, return the stop. It reads the params and the fields and asks the
+ * questions; a step, a param or a variable of the game written is an error. An error ends the rules of this tick, told by
+ * the error function of the interpreter: the actor and its script go on, what was done before it stays, and the answer is the same:
+ * true when an event sent before the error was taken. A rehearsal (dgx_ge_actor_rehearse) looks at no rules of keys.
  */
 bool dgx_ge_actor_control(dgx_ge_actor_t *actor, dgx_ge_input_t *input, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx);
 

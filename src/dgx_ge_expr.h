@@ -79,6 +79,7 @@ typedef struct {
 #if DGX_GE_TCL
     const dgx_ge_actor_t *actor; /* the actor it is, whose kind names its params: NULL none */
     bool                  is_cell;
+    bool                  of_any; /* looked for as one of any kind */
 #endif
 } dgx_ge_its_t;
 extern const dgx_ge_its_t *dgx_ge_expr_its;

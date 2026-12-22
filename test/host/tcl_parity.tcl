@@ -5,7 +5,7 @@ enum event go stop hit
 enum game strength depth far low
 
 oo::class create PARITY {
-    variable steps hurts x y amount
+    variable steps hurts x y amount image now
 
     method stand {} {frame STAND 120; frame STAND 80 -at {1 -2}}
 
@@ -479,6 +479,48 @@ oo::class create PARITY {
     method copies_cell {d dx dy} {set steps $dy; if {$d >= 0} {set hurts [its cell]}}
     method copies_tile {d dx dy} {set steps $d; if {$d >= 0} {set hurts [expr {[its tile] * 10 + [its mod]}]}}
     method copies_hurts {d dx dy} {set steps $d; set hurts $dy; if {$d >= 0} {set hurts [its hurts]}}
+
+    method ready {} {frame WALK_1 40; frame WALK_2 40; frame STAND 20}
+    method leaps {} {
+        set steps [expr {[key held a] + [key fresh up] * 2}]
+        signal 5
+        dx 4
+        frame TURN 60
+        dy -3
+        frame BLADE_1 25
+        goto paces
+    }
+    method turns {} {flip; incr hurts; frame TURN 35; goto ready}
+    method ducks {} {frame FALLEN 30; hold}
+    method paces {} {frame WALK_1 30; dx 2; frame WALK_2 30; dx 2; branch}
+
+    # the rules of the buttons, each of the script it is named by; what most of them begin with is a method of its own
+    method alive {} {expr {$hurts <= 8}}
+    method walks {} {expr {$image == 2 || $image == 3}}
+    method keys_ready {} {
+        if {![my alive]} return
+        if {[key pressed select]} {signal 7}
+        if {[key fresh fwd] && [key fresh up]} {send go; key use up fwd; return}
+        if {[key held back]} {send hit; key use fwd a; return}
+        if {[key pressed b]} {key use arrows}
+        if {[key fresh down] && [my walks]} {send stop; signal 8; return}
+        if {[key held start]} {send stop}
+        if {$image == 5} {signal 9}
+    }
+    method keys_leaps {} {
+        if {[key held down]} {send stop}
+        if {[key held down]} {send go}
+        if {[key pressed tap]} {signal 10}
+    }
+    method keys_ducks {} {if {![key held down]} {send go}}
+    method keys_paces {} {
+        if {![my alive]} return
+        if {![key held fwd]} {send stop}
+        if {[key held up]} {send go}
+        if {[timer ms clock] % 3 == 1} {signal 11}
+        if {$now > 0.303 && $now < 0.318} {signal 12}
+        if {$steps == 3 || [key held back]} {send hit}
+    }
 }
 
 # messages for the tests that listen to one of them closely: an event of the file, others appearing with params, one
@@ -629,6 +671,8 @@ oo::class create WRONG {
     method find_below {} {sense find -3 100 found; frame STAND 100}
     method where_past {} {sense where 70000 100 fits found; frame STAND 100}
     method its_outside {} {its image; frame STAND 100}
+    method sends_itself {} {send hit; frame STAND 100}
+    method uses {} {key use a; frame STAND 100}
     method found {d dx dy} {frame FALLEN 100}
     method fits {} {return 1}
 }
