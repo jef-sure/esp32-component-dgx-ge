@@ -1,0 +1,159 @@
+/*
+ * The kinds of the documents (docs/animation-en.md and others), as test_kinds.py takes them out and packs them: every
+ * script of every kind is played for ten seconds, alone and with each event of the pack sent to it again and again, a player
+ * pressing buttons all the while, with a floor and a wall to touch, another actor and a cell to sense and things in its
+ * pockets. No script ends with an error, and none ends with no frame.
+ * examples.txt, beside the packs, has a line of each run: the pack, its blobs SCRIPTS and VARIABLES (-1 none), the kind, its
+ * blob, the script, its number, how many events.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "test_tcl.h"
+#include "dgx_ge_game.h"
+#include "dgx_ge_input.h"
+#include "dgx_ge_mask.h"
+#include "dgx_ge_pack.h"
+#include "dgx_ge_pockets.h"
+#include "dgx_ge_scripts.h"
+#include "dgx_ge_timers.h"
+
+enum { EVERY_MS = 10, UNTIL_MS = 10000, PRESS_MS = 70, PLACES = 4 };
+
+static dgx_ge_kinds_t kinds;
+static dgx_ge_actor_t other;     /* the one that is sensed, of the kind looked for */
+static bool           somebody;  /* whether anybody is there to be sensed */
+static bool           solid;     /* whether there is anything to touch */
+static int            frames, given;
+
+static uint8_t sides(const dgx_ge_actor_t *actor, int32_t x, int32_t y, int mask, int reach, void *ctx)
+{
+    (void)actor, (void)x, (void)y, (void)mask, (void)reach, (void)ctx;
+    return solid ? DGX_GE_TOUCH_BELOW | DGX_GE_TOUCH_RIGHT : 0;
+}
+
+static bool touches(const dgx_ge_actor_t *actor, int32_t x, int32_t y, dgx_ge_contact_t *contact, void *ctx)
+{
+    (void)actor, (void)ctx;
+    contact->x = x, contact->y = y;
+    return solid;
+}
+
+static bool sense(const dgx_ge_actor_t *actor, const dgx_ge_sense_t *query, dgx_ge_sensed_t *found, void *ctx)
+{
+    (void)ctx;
+    *found = (dgx_ge_sensed_t){.dx = 20, .dy = -10, .col = 3, .row = 4, .tile = 5, .mod = 2, .cell = 77};
+    if (!somebody || query->radius < 22) return false;
+    if (!query->cells) {
+        const dgx_ge_anim_t *kind = query->kind == 0xFFFF ? actor->anim : dgx_ge_kind(&kinds, query->kind);
+        if (!kind) return false;
+        dgx_ge_actor_start(&other, kind, 0, 0, 0, 0);
+        found->actor = &other;
+    }
+    return dgx_ge_actor_sees(actor, query->where, found, query->cells);
+}
+
+static const dgx_ge_terrain_t ground = {.touches = touches, .sides = sides, .sense = sense};
+
+/* one that appears is made as the game would make it: its params by their names */
+static void hear(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
+{
+    (void)actor, (void)value, (void)ctx;
+    if (what != DGX_GE_ANIM_APPEAR) return;
+    const dgx_ge_anim_t *kind = dgx_ge_kind(&kinds, dgx_ge_anim_said(2));
+    dgx_ge_actor_t       child;
+    CHECK(kind != NULL);
+    if (!kind) return;
+    dgx_ge_actor_start(&child, kind, 0, 0, 0, at_ms);
+    given += dgx_ge_anim_said_params(&child);
+}
+
+static void play(const dgx_ge_anim_t *kind, int script, int event)
+{
+    dgx_ge_actor_t    a;
+    dgx_ge_input_t    input   = {0};
+    dgx_ge_timers_t   timers;
+    dgx_ge_pockets_t *pockets = dgx_ge_pockets_create(&kinds, PLACES, DGX_GE_ANIM_CARRIED);
+
+    CHECK(pockets && dgx_ge_timers_init(&timers, 8, NULL, NULL));
+    if (!pockets) return;
+    dgx_ge_timers_seen = &timers, dgx_ge_expr_input = &input;
+    dgx_ge_actor_start(&a, kind, script, 160, 100, 0);
+    for (int i = 0; i < PLACES; i++) pockets->places[i] = (dgx_ge_pocket_t){.kind = (uint16_t)(kind->id + i), .count = 3};
+    a.pockets = pockets, a.terrain = &ground;
+    for (uint32_t t = 0; t <= UNTIL_MS; t += EVERY_MS) {
+        const uint32_t press = t / PRESS_MS, mix = press * 2654435761u;
+        const int      image = a.image;
+        solid = t / 900 % 2, somebody = t / 700 % 2;
+        dgx_ge_input_pointer(&input, 1, 1, press % 7 == 3);
+        dgx_ge_input_update(&input, press % 2 ? 1u << (mix >> 28) | 1u << (mix >> 24 & 15) : 0);
+        for (int i = 0; i < DGX_GE_AXES; i++) input.axes[i] = (int16_t)(mix >> i);
+        if (event >= 0 && t % 330 == 130) dgx_ge_actor_event(&a, event, t, hear, NULL);
+        dgx_ge_actor_control(&a, &input, t, hear, NULL);
+        dgx_ge_actor_advance(&a, t, hear, NULL);
+        frames += a.image != image;
+    }
+    dgx_ge_timers_free(&timers);
+    dgx_ge_pockets_destroy(&pockets);
+}
+
+typedef struct {
+    int blob, script, events;
+} run_t;
+
+static void play_all(void *arg)
+{
+    const run_t         *r    = arg;
+    const dgx_ge_anim_t *kind = dgx_ge_kind(&kinds, r->blob);
+    CHECK(kind != NULL);
+    for (int event = -1; kind && event < r->events; event++) play(kind, r->script, event);
+}
+
+int main(int argc, char **argv)
+{
+    char path[512], pack_name[64], kind[64], script[64];
+    int  scripts_blob, vars_blob, runs = 0;
+    run_t r;
+
+    if (argc < 2) return fprintf(stderr, "usage: %s <directory of the packs and examples.txt>\n", argv[0]), EXIT_FAILURE;
+    snprintf(path, sizeof path, "%s/examples.txt", argv[1]);
+    FILE *list = fopen(path, "r");
+    CHECK(list != NULL);
+    while (list && fscanf(list, "%63s %d %d %63s %d %63s %d %d", pack_name, &scripts_blob, &vars_blob, kind, &r.blob, script, &r.script, &r.events) == 8) {
+        static dgx_tcl_t        tcl;
+        static dgx_tcl_memory_t memory;
+        memory = (dgx_tcl_memory_t)DGX_TCL_MEMORY_HEAP(256 * 1024);
+        const dgx_tcl_config_t config = {.memory = &memory, .error = on_error};
+        dgx_ge_pack_t          pack;
+        dgx_ge_vars_t          vars = {0};
+        dgx_ge_scripts_t       scripts;
+        size_t                 size;
+
+        snprintf(path, sizeof path, "%s/%s.pack", argv[1], pack_name);
+        uint8_t *data = read_file(path, &size);
+        CHECK(data && dgx_ge_pack_open(&pack, data, size));
+        if (!data) break;
+        const uint8_t *blob = vars_blob >= 0 ? dgx_ge_pack_blob(&pack, vars_blob, &size) : NULL;
+        CHECK(!blob || dgx_ge_vars_open(&vars, blob, size));
+        dgx_ge_game_vars = blob ? &vars : NULL;
+        CHECK(dgx_tcl_init(&tcl, &config) == DGX_TCL_OK);
+        CHECK(dgx_ge_scripts_load(&scripts, &tcl, &pack, scripts_blob, blob ? &vars : NULL));
+        CHECK(dgx_ge_kinds_init(&kinds, &pack, 64));
+        kinds.scripts = &scripts;
+        errors = 0;
+        const int still = log_lines_with(play_all, &r, "ended with no frame");
+        if (errors || still) fprintf(stderr, "%s, the script %s of the pack %s: %d errors, %d ends with no frame\n", kind, script, pack_name, errors, still);
+        CHECK(errors == 0 && still == 0);
+        runs++;
+        dgx_ge_kinds_free(&kinds);
+        dgx_ge_scripts_close(&scripts);
+        dgx_tcl_deinit(&tcl);
+        if (blob) dgx_ge_vars_free(&vars);
+        free(data);
+    }
+    if (list) fclose(list);
+    CHECK(runs > 0 && frames > 0 && given > 0);
+    printf("%d scripts of the documents played, %d changes of picture\n", runs, frames);
+    CHECK_DONE();
+}

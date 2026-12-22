@@ -1,6 +1,17 @@
-# DGX-GE animation: how a script works
+# The older language of scripts, .anim
 
-[Русская версия](animation-ru.md)
+[Русская версия](anim-ru.md)
+
+> **For games that have scripts in `.anim`.** The scripts of actors are written in
+> Tcl now: [animation-en.md](animation-en.md). The language described here works in
+> all versions 0.8.x as before, but gets only fixes, and 0.9.0 will not have it.
+> New things come to the scripts in Tcl alone. A game goes over kind by kind, both
+> languages side by side in one pack, and a program does most of the work:
+> `python3 tools/dgx_ge_anim_tcl.py HERO.anim -o HERO.tcl`
+> ([what it does](animation-en.md#18-going-over-from-anim)).
+>
+> Two things are in this language still: the rules of the maps of a scene graph
+> (`<map>.anim`), and its [expressions](#expressions) in tiles and in dialogs.
 
 Almost all movement in the engine is built on this: a character walks,
 jumps, strikes and dies, a torch burns, a corpse decays. This document

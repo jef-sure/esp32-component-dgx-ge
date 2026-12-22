@@ -1,5 +1,69 @@
 # Changes
 
+## Unreleased
+
+The scripts of actors are written in Tcl. Games with scripts in `.anim` go on
+working as they are; that language gets only fixes from now on and leaves in
+0.9.0. Scripts in Tcl need a DGX newer than 0.12.23 (one with
+`dgx_tcl_commands`), and the build says so with an older one; a game with `.anim`
+alone builds with the DGX it had. The other components as in 0.7.7.
+
+- **New: scripts of actors in Tcl.** A kind is a class in `<KIND>.tcl` beside its
+  pictures, a script a method of it, with everything the scripts in `.anim` can do
+  and Tcl's own loops, conditions, shared methods and base classes
+  (`superclass`, in `scripts/`). The packer compiles them with DGX's compiler and
+  checks the names of commands, pictures, kinds, events and variables; the board
+  runs them from flash. An error on the board ends that script alone and names
+  its file and line in the log. `docs/animation-en.md`, written anew, teaches it
+  to someone who does not know Tcl; `examples/hello` lives by it (`BOT.tcl`).
+- **New: `dgx_ge_scripts.h`**: `dgx_ge_scripts_open()` opens the scripts of a pack
+  in one call, `dgx_ge_kinds_t.scripts` gives them to `dgx_ge_kind()`, which opens
+  kinds of both languages, `dgx_ge_scripts_kind()` one kind for a game without
+  that store; `dgx_ge_scripts_load()` for a game with commands of its own in C.
+- **New: the packer takes kinds in Tcl**: `Pack.add_kinds()`, `Pack.add_both()`
+  for kinds of both languages that name one another, `<SET>.tcl` and
+  `scripts/*.tcl` beside a document (`add_sprites`), `write(...,
+  lines_path=...)` for the tables of lines in a file of their own and not in the
+  pack. It needs a C compiler on the computer (`cc`), once, for DGX's compiler.
+- **New: `tools/dgx_ge_anim_tcl.py`** translates a script in `.anim` into Tcl and
+  marks by `# TODO:` what a person has to look at. A game may go over kind by
+  kind.
+- **New: `CONFIG_DGX_GE_TCL`** (off unless asked for) puts the scripts in Tcl into
+  the build, **`CONFIG_DGX_GE_ANIM`** (on, until 0.9.0) those in `.anim`; a header
+  of a pack that needs one turned off stops the build. `hello.bin` for the CYD:
+  462,272 bytes with `.anim` alone, 618,400 with Tcl alone, 635,568 with both. The
+  firmware has only the commands the scripts of its pack call.
+- **New: `dgx_ge_embed_pack(<file>)`** for `main/CMakeLists.txt`, in place of
+  `EMBED_FILES`: the pack at an address divisible by 16, where scripts in Tcl can
+  run, by the same symbols. `EMBED_FILES` still serves a pack with none.
+  `dgx_ge_params_of_pack()` also hands on what the scripts in Tcl need.
+- **New: a pack knows the names it was made with**: `dgx_ge_pack_fits(&pack,
+  <P>_PACK_NAMES)` tells whether a pack flashed apart from the program (a partition
+  of its own, `docs/workflow-en.md`, section 6) is of the same build.
+  `dgx_ge_pack_id()`, by which saves know their pack, stays what it was for the
+  same data packed again.
+- **Changed (format):** the header of a pack is 56 bytes, with the fingerprint of
+  its names; a kind in Tcl is DGAN 14; the variables of a pack with kinds in Tcl
+  have their names (`VARIABLES`, version 2). Packs made before read and play as
+  before, no repack.
+- **Changed:** `docs/anim-en.md` and `docs/anim-ru.md` are the documents of `.anim`
+  that were `docs/animation-*.md`.
+- **Fixed: a show stopped, or begun anew, by what its own actor says** gave back
+  the memory of that actor in the middle of its step. It does so as the play
+  ends (`dgx_ge_show_stop`, `dgx_ge_show_start` from the `say` of
+  `dgx_ge_show_play`).
+- **Fixed: `appear` without `with`, said while another `appear … with` was being
+  answered**, passed on the params of that other one, and the one outside lost
+  its own after it.
+- **Fixed: a thing drawn from the pockets took the place of one still in its own
+  step**, when the holder, told something by the thing in the hand, put it away
+  or let it go and drew another at once: the thing drawn was lost. That hand
+  counts as full until the step is over.
+- **Tests:** `test_tcl_actor.c`, `test_tcl_parity.c` (the same scripts on both
+  machines, step by step), `test_scripts.c`, `test_kinds.py`, `test_build.py`; the
+  examples of the documents are built by the packer and played
+  (`test_examples.c`); `answered` in `test_show.c`.
+
 ## 0.7.7 - 2026-12-10
 
 The rules of an animation kept as written (DGAN 13: a pack made before

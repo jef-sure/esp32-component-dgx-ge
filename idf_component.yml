@@ -81,8 +81,10 @@ files:
     # the documents that go out (the README points at them); the rest of docs/ is internal
     - "docs/overview-ru.md"
     - "docs/animation-ru.md"
+    - "docs/anim-ru.md"
     - "docs/overview-en.md"
     - "docs/animation-en.md"
+    - "docs/anim-en.md"
     - "docs/host-ru.md"
     - "docs/host-en.md"
     - "docs/workflow-ru.md"

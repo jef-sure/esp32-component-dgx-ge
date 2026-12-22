@@ -2,7 +2,7 @@
 Kinds whose scripts are Tcl in the packer (tools/dgx_ge_tcl.py, Pack.add_kinds): their blobs (DGAN 14) byte by byte, the
 numbers of the pack in their scripts, those of what is added after them too, series of pictures, the header, what is
 refused and where it says the mistake is. It writes build/kinds/kinds.pack, a pack of a document with a kind of each
-language, from kinds/.
+language, from kinds/, and build/kinds/examples/, the packs of the examples of the documents, which test_examples.c plays.
 """
 import os
 import re
@@ -606,6 +606,85 @@ def documents():
     check(message.startswith("scripts/THING.tcl:16:"), f"the file by its name beside the document: {message}")
 
 
+DOCS = os.path.join(here, "..", "..", "docs")
+# what the examples of the documents name of a pack
+PICTURES = """LAMP_ON LAMP_OFF BIRD_WING_1 BIRD_WING_2 BIRD_WING_3 BIRD_SITS CRAB_WALK_1 CRAB_WALK_2 CRAB_WALK_3 CRAB_WALK_4 FLAKE
+HEN_WALK_1 HEN_WALK_2 HEN_PECK DOG_RUN_1 DOG_RUN_2 DOG_SIT SHEEP_POSE_1 SHEEP_POSE_2 SHEEP_POSE_3 SHEEP_POSE_4 RUNNER_STAND RUNNER_RUN_1 RUNNER_RUN_2
+RUNNER_RUN_3 RUNNER_LEAP HERO_STAND HERO_STEP HERO_RUN_1 HERO_RUN_2 HERO_RUN_3 HERO_RUN_4 HERO_LEAP HOVER STONE_FLIES STONE_LIES
+WALKER_WALK_1 WALKER_WALK_2 WALKER_FALLS WALKER_LANDS KNIGHT_STAND KNIGHT_STRIKE_1 KNIGHT_STRIKE_2 KNIGHT_STRIKE_3 KNIGHT_STAGGERS FLASK
+FLASK_SHARDS THROWER_STAND THROWER_THROW_1 THROWER_THROW_2 THROWER_THROW_3 DAGGERS_1 DAGGERS_2 DAGGERS_3 SWORD_1 SWORD_2 SWORD_3
+WOLF_STANDS WOLF_RUNS_1 WOLF_RUNS_2 LANTERN BOMB BOMB_BURNS_1 BOMB_BURNS_2 BOMB_BURSTS_1 BOMB_BURSTS_2 SPARK COIN_1 COIN_2 COIN_3
+COIN_4 COIN_GOES PAC_LEFT_1 PAC_LEFT_2 PAC_FULL PAC_DIE_1 PAC_DIE_2 PAC_DIE_3""".split()
+
+
+def examples_in(text):
+    """
+    The examples of a document that a comment above them marks, [(line, kind or None, text)]: <!-- file KIND.tcl -->, a
+    whole file (scripts/ in its name: one that kinds share); <!-- steps -->, a piece of a script, put into one here.
+    """
+    found = []
+    for m in re.finditer(r"^<!-- (file (\S+)\.tcl|steps) -->\n```tcl\n(.*?)^```$", text, flags=re.M | re.S):
+        line = text[:m.start()].count("\n") + 1
+        found.append((line, m.group(2), m.group(3)))
+    return found
+
+
+def example_pack(files_of, name):
+    """A pack of the files of some examples, {name: text}, and its lines for test_examples.c."""
+    p = new_pack(PICTURES)
+    for mask, called in enumerate(("BODY", "FEET", "BLADE", "SHIELD", "TIP")):
+        p.name_mask(mask, called)
+    p.add_point(PICTURES.index("THROWER_THROW_1"), "HAND", 0, 0)
+    p.add_constants(WIDTH=320, STEP=3, STRIDE=1)
+    p.add_variable("score", 0)
+    p.add_timer("fuse", once="3s", event="burst")
+    p.add_music("theme", TUNE)
+    kinds, bases = [], []
+    for file, text in files_of.items():
+        path = os.path.join(out, "examples", name + "_files", file + ".tcl")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        bases.append(path) if file.startswith("scripts/") else kinds.append((file, path))
+    p.add_kinds(kinds, bases)
+    blobs = list(written(p, os.path.join("examples", name)))
+    lines = []
+    for kind, scripts, _, _ in p.anims:
+        # the methods the engine asks (of a sense, of a path) are named as scripts are, and no actor is ever in them
+        asked = re.findall(r"sense where \S+ \S+ (\w+)|method (\w+) {\w", files_of[kind])
+        asked = [name for pair in asked for name in pair]
+        lines += [f"{name} {blobs.index('SCRIPTS')} {blobs.index('VARIABLES')} {kind} {blobs.index(kind)} {script} {i} {len(p.events)}"
+                  for i, script in enumerate(scripts) if script not in asked]
+    return lines
+
+
+def examples():
+    """The examples of the documents compile as they stand there, a reader's copy as well; test_examples.c plays them."""
+    os.makedirs(os.path.join(out, "examples"))
+    runs, count = [], 0
+    for document in ("animation-en", "workflow-en", "overview-en"):
+        with open(os.path.join(DOCS, document + ".md"), encoding="utf-8") as f:
+            text = f.read()
+        marks = len(re.findall(r"^<!-- (?:file|steps)\b", text, flags=re.M))
+        found = examples_in(text)
+        equal(len(found), marks, f"{document}: each mark has an example under it")
+        whole = {name: "\n" * line + body for line, name, body in found if name}
+        equal(len(whole), sum(1 for _, name, _ in found if name), f"{document}: a file is shown once")
+        for i, (_, _, body) in enumerate(e for e in found if e[1] is None):
+            whole[f"STEPS_{i + 1}"] = f"oo::class create STEPS_{i + 1} {{\n    variable hp n\n    method stand {{}} {{\n{body}        frame LAMP_ON 1\n    }}\n}}\n"
+        count += len(whole)
+        if not whole:
+            check(False, f"{document}: no example is marked")
+            continue
+        try:
+            runs += example_pack(whole, document.replace("-", "_"))
+        except ValueError as e:
+            check(False, f"{document}.md, an example: {e}")
+    check(count > 20, f"examples of the documents: {count}")
+    with open(os.path.join(out, "examples", "examples.txt"), "w", encoding="utf-8") as f:
+        f.write("\n".join(runs) + "\n")
+
+
 def same_bytes():
     """Two runs in two folders, one pack: no path of the machine in it, no order of chance."""
     code = ("import os, sys; sys.path.insert(0, sys.argv[1]); from dgx_ge_pack import Pack; p = Pack('KINDS');"
@@ -818,7 +897,7 @@ def compiler():
     del os.environ["DGX_TCLC"]
 
 
-for test in (procs, methods, events, declared, later, series, refusals, together, names_of_params, own_name, names_many, documents, same_bytes, beside, header, machines, names, lines, commands, compiler):
+for test in (procs, methods, events, declared, later, series, refusals, together, names_of_params, own_name, names_many, documents, examples, same_bytes, beside, header, machines, names, lines, commands, compiler):
     test()
 
 print("test_kinds.py: ok" if not failed else "test_kinds.py:\n  " + "\n  ".join(failed))

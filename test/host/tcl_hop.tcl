@@ -157,6 +157,13 @@ oo::class create HELPER {
     method other {} {frame 2 100}
 }
 
+# a script whose last word is a method shared by scripts, which says the signal; the move after it is for nobody answering
+oo::class create HELPER_LAST {
+    method outer {} {frame 1 100; tailcall my Shout}
+    method Shout {} {signal 1; dx 5}
+    method other {} {frame 2 100}
+}
+
 # pauses refused, made in a method the script calls, and the errors caught: a hold, a frame between the hits of one step,
 # and a frame in a script that shows no other
 oo::class create REFUSED {

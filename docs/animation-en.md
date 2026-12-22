@@ -1,0 +1,1408 @@
+# Scripts of actors in Tcl
+
+[Русская версия](animation-ru.md)
+
+An actor is anything on the scene that lives by itself: the hero, a guard, a
+falling stone, a door. What it does is written in a script, a small text beside
+its pictures: show this picture for so long, move, show the next one, on this
+event do that. The packer compiles the scripts into the game's pack, and the
+board runs them from its flash.
+
+The language of the scripts is Tcl. You do not have to know it: section 2 gives
+the little that a script needs, and every other word is a command of the engine,
+explained here. When you want more of the language, DGX has a course of it,
+[Tcl basics](https://github.com/jef-sure/esp32-component-dgx/blob/main/docs/tcl-basics-en.md).
+
+This document tells how to write scripts. How a script gets into the pack, what
+the build needs (a DGX newer than 0.12.23 among it) and what the C of a game does
+with it is in [workflow-en.md](workflow-en.md); the whole engine is in
+[overview-en.md](overview-en.md). The smallest whole game with a script is
+[examples/hello](../examples/hello/README.md): its robot is one file,
+`game_data/BOT.tcl`.
+
+Scripts were written in another language before, in files `.anim`. Games that
+have them go on working; that language is in [anim-en.md](anim-en.md), and
+section 18 tells how to go over.
+
+## Contents
+
+1. [The first kind](#1-the-first-kind)
+2. [The Tcl a script needs](#2-the-tcl-a-script-needs)
+3. [Frames and time](#3-frames-and-time)
+4. [Moving](#4-moving)
+5. [Numbers an actor keeps](#5-numbers-an-actor-keeps)
+6. [Choosing, repeating, sharing](#6-choosing-repeating-sharing)
+7. [Events](#7-events)
+8. [Buttons](#8-buttons)
+9. [Touching and hitting](#9-touching-and-hitting)
+10. [Hands and pockets](#10-hands-and-pockets)
+11. [Looking around](#11-looking-around)
+12. [A place by a formula](#12-a-place-by-a-formula)
+13. [What the game hears](#13-what-the-game-hears)
+14. [The variables of the game and its answers](#14-the-variables-of-the-game-and-its-answers)
+15. [Lives of cells](#15-lives-of-cells)
+16. [When something is wrong](#16-when-something-is-wrong)
+17. [Names to stay clear of](#17-names-to-stay-clear-of)
+18. [Going over from .anim](#18-going-over-from-anim)
+19. [Where to look further](#19-where-to-look-further)
+
+---
+
+## 1. The first kind
+
+A lamp that blinks. This is the whole file `LAMP.tcl`:
+
+<!-- file LAMP.tcl -->
+```tcl
+oo::class create LAMP {
+    method blink {} {
+        frame LAMP_ON 900
+        frame LAMP_OFF 100
+    }
+}
+```
+
+The lamp shows its picture `LAMP_ON` for 900 milliseconds, then `LAMP_OFF` for
+100, and then again from the start, for as long as the lamp is there.
+
+- `oo::class create LAMP {…}` describes a **kind** of actors. Every lamp of the
+  game is an actor of this kind. The file is named after the kind, and
+  `oo::class` stands at the very start of its line.
+- `method blink {} {…}` is a **script** of the kind. The name is yours. A script
+  begins with a small letter and takes no words, so the first braces are empty.
+- `frame LAMP_ON 900` shows a picture for so many milliseconds. The pictures are
+  those of the pack, by the names they have there.
+- The end of the method is the end of the script, and a script that has ended
+  begins again.
+
+An actor is in one script at a time. The game starts it in one of them, and
+events lead it to others (section 7).
+
+## 2. The Tcl a script needs
+
+A script is a list of commands. A command is a line of words with spaces between
+them: first its name, then what it is to work on.
+
+| You write | It means |
+| --- | --- |
+| `dx 4` | the command `dx`, given the number 4 |
+| `dx 4; dy 2` | two commands on one line |
+| `# why` | a comment, to the end of the line. After a command on the same line write `;# why` |
+| `set hp 3` | the variable `hp` is 3 from now on |
+| `incr hp`, `incr hp -1` | 1 more, 1 less |
+| `$hp` | the value of `hp` |
+| `[rnd 3]` | the answer of the command in the brackets, put in this place |
+| `[expr {$hp * 2 + 1}]` | the result of an expression |
+| `{ … }` | all of it one word: the body of a method, of a loop, a list |
+| `if {$hp < 1} { … } else { … }` | one or the other |
+| `for {set i 0} {$i < 3} {incr i} { … }` | the last braces three times, with `i` 0, 1 and 2: how to begin, as long as what, what after each time |
+| `while {$hp > 0} { … }` | again and again, as long as it is so. `while {1}`: for ever |
+| `foreach i {0 2 1} { … }` | once for each word of the list |
+| `return`, `return 5` | leave the method here; with an answer |
+| `const STEP 4` | at the top of a file: a number with a name, `$STEP` |
+
+Four things that catch everybody at first:
+
+- **Spaces matter.** `if {$a} {…}` has a space between the braces; `if {$a}{…}`
+  is an error.
+- **A line ends a command.** `} else {` stands on one line. Put `else` on a line
+  of its own and it is read as a command of that name, which there is not.
+- **The name is written without `$`, the value with it.** `set hp 3`, but
+  `if {$hp > 0}`. `incr hp`, not `incr $hp`.
+- **Whole numbers divide to a whole number**, rounded down: `[expr {5 / 2}]` is 2
+  and `[expr {-5 / 2}]` is -3. With a point in one of them it is a fraction:
+  `[expr {5 / 2.0}]` is 2.5. A command that wants a whole number refuses 2.5, and
+  `2.0` as well, so round it: `dx [expr {round($n / 2.0)}]`.
+
+In an expression you have `+ - * / %`, the comparisons `== != < > <= >=`, and
+`&&` (and), `||` (or), `!` (not), and functions: `min(a, b)`, `max(a, b)`,
+`abs(a)`, `round(a)`, `int(a)`, `double(a)`, `sin(a)`, `cos(a)`, `sqrt(a)`. True
+is 1, false is 0.
+
+## 3. Frames and time
+
+A bird flaps its wings and rests:
+
+<!-- file BIRD.tcl -->
+```tcl
+oo::class create BIRD {
+    method sits {} {
+        for {set i 0} {$i < 3} {incr i} {
+            frame BIRD_WING 70 -n $i
+        }
+        sound 2
+        frame BIRD_SITS [expr {500 + [rnd 1000]}]
+    }
+}
+```
+
+**Time passes only in a frame.** Everything between two frames, here `sound`, is
+done at one moment, the moment the frame before it ends. We call what lies
+between two frames a step. So the bird's first second goes like this:
+
+| moment, ms | what happens |
+| --- | --- |
+| 0 | `BIRD_WING_1` appears |
+| 70 | `BIRD_WING_2` |
+| 140 | `BIRD_WING_3` |
+| 210 | the sound, and `BIRD_SITS` at the same moment, for 500 to 1500 ms |
+
+These times do not depend on how fast the board draws. A slow board shows fewer
+pictures, but each step of the script is made at its own moment, and none is
+left out: the engine catches up with all of them.
+
+The words of `frame`:
+
+- `frame BIRD_SITS 500`: a picture and its time, from 1 to 65535 ms.
+- `frame none 500`: nothing is seen for half a second.
+- `frame BIRD_SITS 500 -at {2 -1}`: the picture drawn 2 points forward and 1 up.
+  The actor itself does not move.
+- `frame BIRD_WING 70 -n $i`: one picture of a **series**. Pictures named
+  `BIRD_WING_1`, `BIRD_WING_2`, `BIRD_WING_3` that lie one after another in the
+  pack are the series `BIRD_WING`, and `-n` says which: 0 is the first. A number
+  past the end gives the last one.
+
+A picture's name in the pack is the name of its set and of its file:
+`BIRD/wing_1.png` is `BIRD_WING_1`. A name is a number to the script, so a
+picture can be worked out: `frame [expr {$BIRD_WING_1 + $i}] 70`. In an
+expression the name takes `$`, as every value does.
+
+To go through pictures out of order, go through their numbers in the series:
+
+<!-- steps -->
+```tcl
+foreach i {0 1 2 1} {frame BIRD_WING 70 -n $i}
+```
+
+A list of the names themselves, `foreach p {BIRD_WING_1 BIRD_SITS} {frame $p 70}`,
+does not work: inside a list a name is only letters, and the script stops with
+an error.
+
+**`hold`** stops the script on the picture it shows. The actor stays so until an
+event leads it out:
+
+<!-- steps -->
+```tcl
+frame LAMP_OFF 100
+hold
+```
+
+A script that comes to its end and has shown no frame would go round for ever at
+one moment. The engine does not let it: the actor stands as after `hold`, and
+the log says once `script 2 of kind 5 ended with no frame: it holds`. The same
+happens to a loop that never comes to a frame. So every way through a script
+passes a `frame` or ends with `hold`.
+
+## 4. Moving
+
+A crab walks to one side, turns, and walks back:
+
+<!-- file CRAB.tcl -->
+```tcl
+oo::class create CRAB {
+    method walk {} {
+        for {set strides 0} {$strides < 3} {incr strides} {
+            for {set i 0} {$i < 4} {incr i} {
+                frame CRAB_WALK 90 -n $i
+                dx 2
+            }
+        }
+        flip
+    }
+}
+```
+
+`dx 2` moves the actor 2 points **forward**, `dy 2` two points down; below 0 is
+back and up. One command moves 127 points at most (128 back). Forward is the way
+the actor faces. The pictures are drawn facing right; after `flip` they are
+mirrored, and forward is to the left. So the same lines take the crab there and
+back.
+
+The place of an actor is the origin of its picture, for a figure the point
+between its feet. `frame … -at` moves only the picture, `dx` and `dy` move the
+actor.
+
+**Turning.** `rotate 90` turns the actor a quarter clockwise, `rotate -to 0`
+into the given turn. Forward and down turn with it: a tank seen from above,
+turned by 90, drives down the screen with the same `dx 2`.
+
+**Speed.** `dx` moves by a jump at each step. For smooth movement give a speed,
+and the engine moves the actor at every picture of the display. A snowflake:
+
+<!-- file FLAKE.tcl -->
+```tcl
+oo::class create FLAKE {
+    method falls {} {
+        velocity -30 30
+        while {1} {
+            accel 60 0
+            frame FLAKE 1000
+            accel -60 0
+            frame FLAKE 1000
+        }
+    }
+}
+```
+
+- `velocity -30 30`: forward and down, points a second. It stays through frames and
+  through other scripts, until it is set again. `velocity 0 0` stops the actor.
+- `accel 60 0`: how much the speed changes in a second. Here it takes the flake
+  from 30 points a second one way to 30 the other, and back. A thing that falls has
+  an `accel` down, `accel 0 400`. It stays too: end it with `accel 0 0`.
+- Turning the actor does not turn a speed it already has.
+
+Look at `while {1}`. The loop never ends, so the script never begins again and
+`velocity` is done once. Without the loop the script would end after the second
+frame and begin again, and the speed would be set anew each time.
+
+Speeds by a stick, places by a formula and steering to a target are in sections
+8, 12 and 11.
+
+## 5. Numbers an actor keeps
+
+A hen walks, and pecks after every five steps:
+
+<!-- file HEN.tcl -->
+```tcl
+oo::class create HEN {
+    variable steps x
+    constructor {} {set steps 0}
+
+    method walk {} {
+        for {set i 0} {$i < 2} {incr i} {
+            frame HEN_WALK 120 -n $i
+            dx 3
+        }
+        incr steps
+        if {$steps >= 5} {goto peck}
+        if {$x < 20 || $x > $WIDTH - 20} {flip; dx 6}
+    }
+
+    method peck {} {
+        set steps 0
+        frame HEN_PECK 300
+        goto walk
+    }
+}
+```
+
+There are three kinds of names here.
+
+**Params** are what an actor remembers: `steps`. They are named in the line
+`variable` of the class, and `constructor` gives them their first values, by
+lines `set name number` and nothing else. (With no such line a param begins at
+0.) A param is a whole number, from -2147483648 to 2147483647. It stays when the
+script changes, and each hen has its own. The game reads it in C as
+`hen.params[MYGAME_HEN_PARAM_STEPS]`.
+
+**Fields** are what the engine keeps of the actor. Name one in the line
+`variable` and you can read it, but not set it:
+
+| Field | What it is |
+| --- | --- |
+| `x`, `y` | where the actor is on the scene, whole points. Between two points it is the one to the left, the one above |
+| `vx`, `vy` | its speed, forward and down, points a second, with a fraction |
+| `now` | the moment of this step on the game's clock, seconds, with a fraction |
+| `image` | the picture it shows, -1 none |
+| `amount` | how many things a lying stack is |
+| `rotation` | its turn: 0, 90, 180, 270 |
+
+**Every other name is local**: `i` lives while the script runs and is gone when
+the method ends. A script may keep numbers and words in such names. It may not
+keep over a frame a list or a text that it has made itself:
+
+```tcl
+set l [list 1 $steps]
+frame HEN_PECK 300        ;# an error: "variable "l" holds a list made while the script runs"
+```
+
+Lists that are written out are fine, in `foreach i {0 2 1} {…}` or with a name at
+the top of the file, `const ORDER {0 2 1}`.
+
+Numbers of the whole game (`WIDTH` here) come from the pack: the data of the game
+name them, and scripts, dialogs and C all use the same name. In scripts it is
+`$WIDTH`. `const` at the top of a file gives a name to a number of that file.
+
+**What it costs.** A param is 8 bytes in every actor of the game, and a local
+name of a script 5: all actors are made as large as the greediest kind needs. A
+loop `foreach` takes two such places beside its own name. The build works the
+size out by itself. A number that belongs to the game and not to an actor, a
+score, is better a variable of the game (section 14).
+
+**A number too large** is an error, "integer overflow", and so is a division by
+zero. Both stop the script (section 16).
+
+## 6. Choosing, repeating, sharing
+
+A dog runs up and down its yard. Sometimes it sits down, sometimes it barks:
+
+<!-- file DOG.tcl -->
+```tcl
+const BARK 5
+
+oo::class create DOG {
+    variable strides
+    constructor {} {set strides 0}
+
+    method run {} {
+        for {set i 0} {$i < 2} {incr i} {
+            frame DOG_RUN 80 -n $i
+            my Stride
+        }
+        if {$strides >= 20} {
+            set strides 0
+            goto Turning
+        }
+        switch [rnd 9] {
+            0 {goto sit}
+            1 {tailcall my Bark}
+        }
+    }
+
+    method sit {} {
+        frame DOG_SIT 1500
+        goto run
+    }
+
+    # a part of run with a name of its own
+    method Turning {} {
+        frame DOG_SIT 150
+        flip
+        goto run
+    }
+
+    # shared pieces
+    method Stride {} {
+        dx 5
+        incr strides
+    }
+    method Bark {} {
+        sound 1
+        signal $BARK
+    }
+}
+```
+
+**`if`, `while`, `for`, `foreach`, `switch`** are Tcl's, and frames may stand
+inside them. `[rnd 9]` is a throw of the game's dice, a whole number from 0 to 9.
+
+**`goto sit`** leaves this method for the start of another, and nothing after it
+is done. There are two kinds of places to go to:
+
+- a **script**, a method whose name begins with a small letter. The actor is in
+  that script from now on, and events are answered as that script says
+  (section 7);
+- a **label**, a method whose name begins with a capital: `Turning`. The actor
+  stays in the script it was in. For its events it is still running. When a
+  label's method ends, the script begins again from its own start.
+
+**`my Stride`** calls a shared piece: its commands are done, and the script goes
+on after it. A shared piece begins with a capital too. It may take words
+(`method Stride {n} {dx $n}`, called `my Stride 5`) and may give an answer, that
+of its last command: `if {[my Tired]} {…}`.
+
+**A frame cannot stand in a method called by `my`.** `frame` and `hold` belong in
+the script's own methods, those the actor is in or came to by `goto`. If a piece
+with frames is to be shared, go to it by `goto`.
+
+**`tailcall my Bark`** calls a shared piece as the last thing the script does:
+the piece takes the script's place, and its end is the script's end. Use it for a
+shared piece that says something the game may answer at once (`signal`, `sound`,
+`appear`). Why: the game can answer a signal with an event that leads the actor
+into another script this very moment. If the signal was said inside `my Bark`,
+the new script has nowhere to begin but inside that call, where no frame can
+stand, and the log says "cannot pause in a procedure another one called". Said
+by `tailcall my Bark`, or by the script itself, it begins as it should. So:
+
+- say `signal` and the like in the script itself, or
+- put them in a shared piece and call it last, by `tailcall my`.
+
+`goto` and `branch` obey the same rule: in the script itself, not in a piece
+called by `my`.
+
+### What several kinds share
+
+Kinds that do alike take it from one class. The class lies in the folder
+`scripts/` beside the kinds and is no kind itself. `scripts/BEAST.tcl`:
+
+<!-- file scripts/BEAST.tcl -->
+```tcl
+enum event scared
+
+oo::class create BEAST {
+    variable hp
+    constructor {} {set hp 3}
+
+    method graze {} {
+        frame [my Pictures] 900
+        frame [my Pictures] 300 -n 1
+    }
+
+    method flees {} {
+        for {set i 0} {$i < 8} {incr i} {
+            frame [my Pictures] 60 -n [expr {2 + $i % 2}]
+            dx 6
+        }
+        goto graze
+    }
+
+    # each kind has its own
+    method Pictures {} {return 0}
+}
+```
+
+`SHEEP.tcl` is a beast with its own pictures:
+
+<!-- file SHEEP.tcl -->
+```tcl
+oo::class create SHEEP {
+    superclass BEAST
+    method Pictures {} {return $SHEEP_POSE}
+}
+
+on scared graze flees now
+```
+
+A kind with a `superclass` has all the methods of that class, its params and its
+events. It adds its own, and a method it writes again takes the place of the
+other. Here only `Pictures` differs: it gives the series `SHEEP_POSE`.
+
+**The lines after the class are not shared**: `on`, `group`, `keys`, `take`,
+`pockets`, `stack` belong to the class they follow. Each kind writes its own, as
+the sheep does with its `on`. Without that line the sheep would have the script
+`flees` and never come to it.
+
+## 7. Events
+
+A runner starts, stops and jumps when told to:
+
+<!-- file RUNNER.tcl -->
+```tcl
+enum event go stop jump
+
+oo::class create RUNNER {
+    method stand {} {
+        frame RUNNER_STAND 500
+    }
+
+    method run {} {
+        frame RUNNER_RUN_1 80
+        dx 4
+        frame RUNNER_RUN_2 80
+        branch
+        dx 4
+        frame RUNNER_RUN_3 80
+    }
+
+    method leap {} {
+        foreach down {-6 -3 -1 1 3 6} {
+            frame RUNNER_LEAP 40
+            dx 3
+            dy $down
+        }
+        goto stand
+    }
+}
+
+group ground stand run
+on go stand run now
+on stop run stand branch
+on jump ground leap now
+```
+
+The game decides that something has happened and tells the actor:
+
+```c
+dgx_ge_actor_event(&runner, MYGAME_EVENT_JUMP, now_ms, say, ctx);
+```
+
+What follows is said by the lines `on` after the class:
+
+```
+on <event> <the script it is in> <the script to go to> <when>
+```
+
+| when | what happens |
+| --- | --- |
+| `now` | at once: the picture shown is cut short |
+| `branch` | when the script comes to its next `branch`, or to its end if that is first |
+| `end` | when the script comes to its end |
+
+The end of a script is the end of its method, a `goto`, or `hold`.
+
+`enum event go stop jump` at the top of the file names the events. `group ground
+stand run` gives several scripts one name for the lines below it. An event with
+no line for the script the actor is in does nothing: there is no second jump in
+the air, because nothing says `on jump leap …`.
+
+Let us follow `stop`. The runner began to run at 0, and `stop` comes at 100 ms:
+
+```
+ms    0          80          160
+      │ RUN_1    │ dx 4      │ branch: a transition waits, so
+      │          │ RUN_2     │ stand begins
+                  ↑
+                  100: stop is remembered
+```
+
+Had it come at 170, the `branch` would have been passed already, and `stand`
+would begin at the end of the script, at 240. A leg is never cut in mid-air.
+
+Some things worth knowing:
+
+- **One transition waits, no more.** A later event that is answered by `branch`
+  or `end` takes the place of the one waiting. One answered by `now` goes first
+  of all.
+- **An actor that holds** answers any event at once, whatever its line says.
+- **Two answers to one event** for the same script are an error of the build.
+  The order of the lines means nothing.
+- **The game may answer at once.** A script says `signal 1`, and the game sends
+  the same actor an event from its function `say`. If the line for it says
+  `now`, the new script begins at that moment and the rest of the old one is not
+  done. The line looked up is that of the script that said the signal: a script
+  whose signals the game answers needs its own `on`.
+- **Several answers in one step** wait in a queue and are taken one after
+  another, 4 at most unless the build says more (`dgx_ge_now_events`,
+  [workflow-en.md](workflow-en.md#6-building)).
+- **An event sent while a question is asked.** The game may send an event from
+  the function that answers a script's question (`[game near]`, section 14), or
+  from its answer to a `sense`. A question is no step, so even an event for `now`
+  waits a little: it is taken at the next frame, or at the next command that does
+  something, and that command is not done.
+- **Names of events are the pack's.** `taken` in the file of the flask and
+  `taken` in the file of the sword are one event with one number.
+
+## 8. Buttons
+
+A hero who listens to the arrows and the button A:
+
+<!-- file HERO.tcl -->
+```tcl
+enum event run stop turn jump
+
+oo::class create HERO {
+    method stand {} {frame HERO_STAND 500}
+    method turn {} {flip; goto stand}
+    method run {} {
+        for {set i 0} {$i < 4} {incr i} {
+            frame HERO_RUN 80 -n $i
+            dx 4
+            branch
+        }
+    }
+    method leap {} {
+        foreach down {-8 -4 -1 1 4 8} {
+            frame HERO_LEAP 40
+            dx 3
+            dy $down
+        }
+        goto stand
+    }
+
+    method buttons {} {
+        if {[key fresh a]} {
+            key use a
+            send jump
+            return
+        }
+        if {[key held back]} {send turn}
+        if {[key held fwd]} {send run} else {send stop}
+    }
+}
+
+on run stand run now
+on stop run stand branch
+on turn stand turn now
+on turn run stand branch
+on jump stand leap now
+on jump run leap now
+keys buttons stand run
+```
+
+`keys buttons stand run` says: while the hero is in `stand` or in `run`, look at
+the buttons by the method `buttons`. The game calls it once a tick, by
+`dgx_ge_actor_control`. In `leap` nobody looks, so the buttons do nothing in the
+air.
+
+The method shows nothing and takes no time. It asks about buttons and sends
+events, and the lines `on` say what follows, as if the game had sent them.
+
+| Command | What it answers or does |
+| --- | --- |
+| `[key held a]` | 1 while the button is down |
+| `[key pressed a]` | 1 when it went down since the tick before |
+| `[key fresh a]` | 1 while it is down and has not been used up |
+| `key use a` | the button is used up until it is let go: a jump is not repeated while A stays down |
+| `send jump` | an event to this actor, now |
+| `[key axis lx]` | a stick, from -1 to 1: `lx`, `ly`, `rx`, `ry`; the triggers `lt`, `rt` from 0 to 1 |
+
+The buttons are `left right up down a b x y start select home lb rb lt rt l3 r3`.
+`fwd` is the arrow the actor faces and `back` the one behind it, so the hero
+above needs no second set of lines for the left. `tap` is a finger on the
+display. `key use arrows` uses up all four arrows.
+
+What the method may do besides asking: `send`, `key use`, `signal`. It reads
+params and fields but may not write them, and it may not move the actor or show a
+picture; do that in the script the event leads to. After `send` the rules go on
+and see the actor as it has become; `return` ends them.
+
+`key` answers in scripts as well. A stick that drives a hovercraft:
+
+<!-- file HOVER.tcl -->
+```tcl
+oo::class create HOVER {
+    method glides {} {
+        velocity [expr {[key axis lx] * 120}] [expr {[key axis ly] * 120}]
+        frame HOVER 50
+    }
+}
+```
+
+The game says once whose buttons the scripts see: `dgx_ge_expr_input = &input;`
+([overview-en.md](overview-en.md#214-input-and-menus)). With `keys` it is the input given
+to `dgx_ge_actor_control`.
+
+## 9. Touching and hitting
+
+### The ground and the walls
+
+A stone is thrown, flies, and stays where it lands:
+
+<!-- file STONE.tcl -->
+```tcl
+enum event landed
+
+oo::class create STONE {
+    method flies {} {
+        contact on landed
+        velocity 120 -80
+        accel 0 400
+        while {1} {frame STONE_FLIES 40}
+    }
+
+    method lies {} {
+        contact off
+        velocity 0 0
+        accel 0 0
+        world keep
+        frame STONE_LIES 1000
+        hold
+    }
+}
+
+on landed flies lies now
+```
+
+`contact on landed` asks the engine to watch the actor's place. At the moment it
+goes into something solid, the engine puts the actor at that place and sends it
+`landed`. What is solid is the game's to say (`actor.terrain`, for tiles the
+engine has it ready).
+
+Take short frames in flight. The engine looks at the ends of steps and at each
+picture of the display. A thing that flies through a thin wall between two looks
+does not notice it.
+
+For feet, a head, a side, watch a **mask**, a shape drawn over the picture
+(section 2.8 of [overview-en.md](overview-en.md#28-collisions)):
+
+<!-- file WALKER.tcl -->
+```tcl
+enum event landed fell bumped
+
+oo::class create WALKER {
+    method walks {} {
+        contact watch FEET below -off fell
+        contact watch BODY front -on bumped
+        while {1} {
+            foreach i {0 1} {frame WALKER_WALK 100 -n $i; dx 3}
+        }
+    }
+    method turns {} {flip; goto walks}
+    method falls {} {
+        contact unwatch BODY
+        contact watch FEET below -on landed
+        accel 0 400
+        while {1} {frame WALKER_FALLS 40}
+    }
+    method lands {} {
+        velocity 0 0
+        accel 0 0
+        frame WALKER_LANDS 200
+        goto walks
+    }
+}
+
+on fell walks falls now
+on bumped walks turns now
+on landed falls lands now
+```
+
+`-on` is sent when the mask touches, `-off` when it lets go. The sides are
+`below above left right`, `beside` (left or right), `front` and `back` by the way
+the actor faces, `inside` (in water), and `any`. `-within 3` counts what is no
+farther than 3 points. `-first 2`, with `-off`, sends the `-off` event at once
+when there is nothing within 2 points as the watch begins: a walker put in the
+air falls right away. Two masks are watched at a time; a third is not, and the log
+says so.
+
+### Blows
+
+A knight strikes. On the first picture a shield can stop the blade, on the second
+it wounds:
+
+<!-- file KNIGHT.tcl -->
+```tcl
+enum event strike hurt parried
+
+oo::class create KNIGHT {
+    variable hp
+    constructor {} {set hp 3}
+
+    method stand {} {
+        masks BODY
+        frame KNIGHT_STAND 500
+    }
+
+    method strike {} {
+        masks BODY BLADE
+        hit BLADE -recoil parried SHIELD
+        frame KNIGHT_STRIKE_1 80
+        hit BLADE -recoil parried SHIELD
+        hit BLADE -damage 1 -event hurt BODY
+        frame KNIGHT_STRIKE_2 80
+        masks BODY
+        frame KNIGHT_STRIKE_3 80
+        goto stand
+    }
+
+    method staggers {} {
+        masks BODY
+        frame KNIGHT_STAGGERS 400
+        goto stand
+    }
+}
+
+on strike stand strike now
+on parried strike staggers now
+on hurt stand staggers now
+```
+
+`masks BODY BLADE` says which masks of the picture count from now on. The others
+do not.
+
+`hit BLADE -damage 1 -event hurt BODY` says what happens when my `BLADE` meets
+the `BODY` of another: 1 is taken off, and that one is sent `hurt`. What `hurt`
+means is said in its own lines `on`: one staggers, another does not care.
+`-recoil parried` is an event for the one who strikes.
+
+**The hits of one step go together**, 4 at most. All `hit` lines between two
+frames make one set; the first `hit` of a later step begins a new one, and the
+old set is gone. That is why the second step above says both. The set also ends
+with `masks` and with the script.
+
+The engine finds the meetings and sends the events when the game calls
+`dgx_ge_collisions_hits`. The damage comes off the param the game names
+(`dgx_ge_collisions_damage`).
+
+## 10. Hands and pockets
+
+A flask lies on the floor. Whoever takes it holds it:
+
+<!-- file FLASK.tcl -->
+```tcl
+enum event taken broken drink
+
+oo::class create FLASK {
+    method lies {} {
+        world keep
+        masks BODY
+        frame FLASK 1000
+        hold
+    }
+    method held {} {
+        masks
+        frame FLASK 1000
+        hold
+    }
+    method shards {} {
+        frame FLASK_SHARDS 3000
+        vanish
+        hold
+    }
+}
+
+on taken lies held now
+on broken held shards now
+take taken hand HAND -event drink
+```
+
+A held thing is an actor with a kind and scripts of its own. Its holder has a
+**point** in its pictures, `HAND`, and the thing is drawn there.
+
+`take taken hand HAND -event drink` says what is done with this thing when the
+event `taken` takes it:
+
+| Line | What is done |
+| --- | --- |
+| `take taken hand HAND` | held in the taker's hand |
+| `take taken pockets` | put into the taker's pockets, as many of a stack as go in |
+| `take taken pockets -draw HAND` | the same, and one of them drawn into the hand |
+| `take taken search` | it stays where it is, and the game shows what it holds (a chest) |
+
+`-event drink` is an event for the taker. `-talk FOUND` names a dialog to start.
+The game does the taking by one call, `dgx_ge_take`.
+
+A thrower with daggers in the belt:
+
+<!-- file THROWER.tcl -->
+```tcl
+enum event throw
+
+oo::class create THROWER {
+    method stand {} {frame THROWER_STAND 500}
+    method throw {} {
+        if {[pocket count DAGGER] == 0} {goto stand}
+        pocket draw HAND DAGGER
+        frame THROWER_THROW_1 80
+        frame THROWER_THROW_2 80
+        release HAND 220 -40
+        frame THROWER_THROW_3 160
+        goto stand
+    }
+}
+
+on throw stand throw now
+pockets 6
+```
+
+<!-- file DAGGER.tcl -->
+```tcl
+oo::class create DAGGER {
+    variable amount
+    method lies {} {
+        world keep
+        frame DAGGERS 1000 -n [expr {$amount - 1}]
+        hold
+    }
+}
+
+stack 10
+```
+
+`pockets 6` gives the kind six pockets. `stack 10` says that ten daggers go into
+one. `amount` is how many lie in this heap, and the series `DAGGERS` has a picture
+for one, for two and so on.
+
+| Command | What it does |
+| --- | --- |
+| `pocket draw HAND DAGGER` | takes one out of the pockets into the hand. No dagger, or the hand full: nothing |
+| `pocket stow HAND` | puts what is in the hand into the pockets. No room: it stays in the hand |
+| `[pocket count DAGGER]` | how many there are |
+| `release HAND 220 -40` | lets go of what the hand holds, at this speed, forward and down |
+| `shoot HAND DAGGER 220 0` | fires a shot of a kind. An actor with pockets takes it from them |
+| `carry HAND SWORD_3` | the held thing is shown by this picture from now on: a sword turns with the arm. `carry HAND none` ends that |
+
+An actor holds two things at a time, at two points. `world keep` asks the world
+to keep a lying thing: it is not forgotten to make room for newer ones, as shards
+are.
+
+## 11. Looking around
+
+A wolf looks for a weak sheep and runs it down:
+
+<!-- file WOLF.tcl -->
+```tcl
+oo::class create WOLF {
+    variable far ahead below
+    constructor {} {set far -1}
+
+    method prowls {} {
+        velocity 0 0
+        sense where SHEEP 120 weak saw -seen
+        if {$far >= 0} {goto chases}
+        frame WOLF_STANDS 200
+    }
+
+    method chases {} {
+        sense find SHEEP 160 saw
+        if {$far < 0} {goto prowls}
+        steer seek 60 15 $ahead $below
+        frame WOLF_RUNS 100 -n [rnd 1]
+    }
+
+    # does this one do?
+    method weak {} {
+        expr {[its hp] < 3}
+    }
+
+    # what was found
+    method saw {distance forward down} {
+        set far $distance
+        set ahead $forward
+        set below $down
+    }
+}
+```
+
+`sense find SHEEP 160 saw` looks for the nearest sheep within 160 points and then
+calls the method `saw` with three whole numbers: how far it is, and the way to
+it, forward and down. With nobody there the distance is -1 and the way 0 0. The
+method writes into params what the script wants to know.
+
+`sense where SHEEP 120 weak saw` takes only a sheep for which `weak` gives a
+number that is not 0. **It must be a number.** An `expr` gives one; so does
+`return 1`. `return true` is not a number and finds nobody.
+
+`[its hp]` is a param of the one looked at, by the name its kind gave it. It works
+in these two methods only. Besides the params there are `its vx`, `its vy`,
+`its image`, `its script`, `its flip`, `its rotation`. If a kind has a param of
+such a name, it is the param. When you look for anybody at all, `sense find any
+80 saw`, it is the other way round: these common names mean what every actor has.
+
+`-seen` finds only one that can be seen: tiles may hide it (a bush, a wall).
+`sense find cell 30 saw` looks for a cell of the map; of a cell there are `its
+tile`, `its mod` and `its cell`, its number.
+
+The names of these methods begin with a small letter, for the engine calls them
+from outside. What they may do:
+
+- `weak` asks, and reads params and fields. It writes nothing.
+- `saw` may write params and variables of the game too.
+- Neither moves the actor, shows a picture, or says something to the game. Do
+  that in the script, after the `sense`.
+
+### Steering
+
+`steer` turns the speed a little towards what you want, at each step:
+
+| Command | Where it goes |
+| --- | --- |
+| `steer seek 60 15 $ahead $below` | to the place, at 60 points a second |
+| `steer flee 60 15 $ahead $below` | away from it |
+| `steer arrive 60 15 40 $ahead $below` | to the place, slowing down within 40 points of it |
+| `steer pursue 60 15 $ahead $below $itsvx $itsvy` | to where the other will be |
+| `steer evade 60 15 $ahead $below $itsvx $itsvy` | away from there |
+| `set angle [steer wander 40 10 30 $angle]` | about, turning by up to 30 degrees at a time; the angle is a param |
+
+The first number is the speed, the second the force: by how much the speed may
+change in one `steer`. A small force makes wide curves. `steer` works once, so
+say it in every step.
+
+## 12. A place by a formula
+
+A lantern on a chain:
+
+<!-- file LANTERN.tcl -->
+```tcl
+oo::class create LANTERN {
+    variable reach
+    constructor {} {set reach 12}
+
+    method swings {} {
+        path sideways down
+        while {1} {
+            frame LANTERN 100
+        }
+    }
+    method sideways {t} {expr {$reach * sin($t * 3)}}
+    method down {t} {expr {-2 * abs(sin($t * 3))}}
+}
+```
+
+`path sideways down` gives the actor's place to two methods. The engine calls
+them whenever it moves the actor. `t` is the seconds since the path began, a
+fraction; the answers are how far forward and how far down from where it began.
+The place is exact at any moment, on a slow board and a fast one.
+
+A path goes on through frames and scripts until `velocity`, `accel`, `steer` or
+another `path`. The actor then goes on at the speed it had. `dx` and `dy` move the
+whole path.
+
+**A formula works out its answer from `t` and the params, and from nothing
+else.** The engine may ask for any moment, in any order, so the answer must not
+depend on when it is asked. In these methods a question (`rnd`, `key`, `game`) and
+a field (`x`, `now`) are errors that end the path. Variables of the game can be
+read there, but the place would jump when one changes: leave them out.
+
+## 13. What the game hears
+
+A bomb burns down, flashes the screen and throws sparks:
+
+<!-- file BOMB.tcl -->
+```tcl
+enum event light burst flies
+
+const SHAKE 3
+
+oo::class create BOMB {
+    variable x y
+    method lies {} {frame BOMB 1000; hold}
+
+    method burns {} {
+        timer start fuse
+        while {1} {
+            sound 4
+            frame BOMB_BURNS 120 -n 0
+            frame BOMB_BURNS 120 -n 1
+        }
+    }
+
+    method bursts {} {
+        signal $SHAKE
+        tint 2 0xFFFFFF 200
+        frame BOMB_BURSTS_1 60
+        tint 2 0 0
+        for {set i 0} {$i < 3} {incr i} {
+            appear SPARK flies $x [expr {$y - 4}] -with [list rise [expr {20 * $i}]]
+        }
+        frame BOMB_BURSTS_2 200
+        vanish
+        hold
+    }
+}
+
+on light lies burns now
+on burst burns bursts now
+```
+
+<!-- file SPARK.tcl -->
+```tcl
+enum event flies
+
+oo::class create SPARK {
+    variable rise
+    constructor {} {set rise 0}
+    method waits {} {frame none 1000; hold}
+    method flight {} {
+        velocity 50 [expr {-60 - $rise}]
+        accel 0 300
+        frame SPARK 500
+        vanish
+        hold
+    }
+}
+
+on flies waits flight now
+```
+
+A script does not call the game's C. It says something, and the game's function
+`say` hears it, with the moment of the step it was said in:
+
+| The script says | The game hears | What it is for |
+| --- | --- | --- |
+| `signal 3` | `DGX_GE_ANIM_SIGNAL`, 3 | anything: a number from 0 to 255 whose meaning you and the game agree on |
+| `sound 4` | `DGX_GE_ANIM_SOUND`, 4 | a sound by its number in the pack |
+| `music play theme -fade 500`, `music stop`, `music volume 30 -fade 500` | `DGX_GE_ANIM_MUSIC`, `DGX_GE_ANIM_MUSIC_LEVEL` | the music. `[music playing]` is the one playing, -1 none |
+| `timer start fuse`, `stop`, `hold`, `go` | `DGX_GE_ANIM_TIMER_…` | a timer the pack describes; when it goes off, it sends the actor its event. `[timer ms fuse]` is how long it has been going, ms, -1 when it is not |
+| `tint 2 0xFFFFFF 200` | `DGX_GE_ANIM_TINT` | the whole picture tinted: a layer from 0 to 2, a color, how much of it, 0 none |
+| `appear SPARK flies $x $y` | `DGX_GE_ANIM_APPEAR` | a new actor of a kind, at a point of the scene, sent an event. `-left` makes it face left, `-with {hp 5}` gives it params |
+| `vanish` | `DGX_GE_ANIM_VANISH` | take this actor away |
+| `release`, `shoot` | `DGX_GE_ANIM_RELEASE`, `DGX_GE_ANIM_SHOOT` | section 10 |
+| `tell holder drink` | `DGX_GE_ANIM_TELL` | an event for the one who holds this actor |
+| `cell tell $c open`, `cell press $c`, `cell clear $c` | `DGX_GE_ANIM_CELL`, `_PRESS`, `_CLEAR` | a cell of the map, by its number (section 15) |
+| a param changed | `DGX_GE_ANIM_PARAM`, its number | the hero got drunk, the world changes color |
+| a variable of the game changed | `DGX_GE_ANIM_VAR`, its number | section 14 |
+
+Much of it the engine does itself when the game passes it on:
+`dgx_ge_anim_said_sound`, `dgx_ge_frame_said`, `dgx_ge_timers_said`. What the
+game writes is in [overview-en.md](overview-en.md#27-actors-and-scripts).
+
+In the bomb, `-with [list rise [expr {20 * $i}]]` makes the list of names and
+numbers as the script runs. In `{rise 20}` everything is taken as it is written,
+so it is for numbers that do not change.
+
+`vanish` asks the game to take the actor away, and the script goes on until it
+does. So write `hold` after it.
+
+**When the game hears of a changed param.** Not at the line that changes it, but
+just before the next command that does something (`dx`, `sound`, `frame`; a
+question like `rnd` is none), or when the script stops. Each changed param is told
+once, with the value it has then:
+
+<!-- steps -->
+```tcl
+incr hp -1
+incr hp -1
+sound 3      ;# before this the game hears once: hp has changed
+```
+
+If the game answers with an event for `now` ("dead"), the new script begins right
+there, and the `sound` is not played.
+
+This holds for every line of the table above, wherever it stands in the script.
+In a shared piece it belongs last, by `tailcall my`, as section 6 tells.
+
+## 14. The variables of the game and its answers
+
+A coin gives points. With the hero in trouble it gives more:
+
+<!-- file COIN.tcl -->
+```tcl
+enum event taken
+enum game danger
+
+oo::class create COIN {
+    method spins {} {
+        for {set i 0} {$i < 4} {incr i} {frame COIN 100 -n $i}
+    }
+    method goes {} {
+        incr ::game(score) 10
+        if {[game danger] > 2} {incr ::game(score) 40}
+        frame COIN_GOES 200
+        vanish
+        hold
+    }
+}
+
+on taken spins goes now
+```
+
+A **variable of the game** belongs to the game and not to an actor: the score,
+the time left, a setting. The pack declares it with its first value. A script
+reads it as `$::game(score)` and writes it by `set ::game(score) 0` or
+`incr ::game(score) 10`. All scripts and dialogs see the same one. The name must
+be written out: a variable the pack has not stops the build.
+
+A **question** is something only the game knows. `enum game danger` names it, and
+`[game danger]` asks: the game's function answers with a number, whole or not (0
+when it has no answer). Questions are best kept few.
+
+The questions a script can ask in all: `game`, `rnd`, `key`, `pocket count`,
+`timer ms`, `music playing`, and `its` while sensing.
+
+## 15. Lives of cells
+
+A cell of the map can live too: spikes come out when somebody steps on them.
+
+<!-- file SPIKES.tcl -->
+```tcl
+enum event trodden
+
+oo::class create SPIKES {
+    variable mod tile
+
+    method rest {} {hold}
+
+    method springs {} {
+        foreach high {1 2 3} {set mod $high; frame none 60}
+        sound 6
+        frame none 1000
+        foreach high {2 1 0} {set mod $high; frame none 60}
+        hold
+    }
+}
+
+on trodden rest springs now
+```
+
+The kind has no pictures. The cell is drawn by its tile, and the tile looks at a
+number of the cell, its modifier: how far the spikes are out, how high a gate
+stands. The first two params of such a kind are always these:
+
+- the first, `mod` here, is the modifier of the cell;
+- the second, `tile` here, is the tile in it.
+
+Set one, and the cell changes. The names are yours, the order is not. The kind
+may have two more params of its own after them. A step waits by `frame none`.
+
+A life begins with an event for the cell. It begins in the first script of the
+class (of a class with a `superclass`, the first of that one), so that script is
+the rest: it holds. When a script comes to `hold`, the life is over and costs
+nothing; what the cell has become stays in the cell. While it goes on, it goes on
+with nobody looking, and it is saved with the game in the middle of a script.
+
+Which kind lives in which tile is said by the tile, `life`; events come from a
+foot, a link, a timer or `cell tell` ([overview-en.md](overview-en.md#210-a-living-world)).
+
+## 16. When something is wrong
+
+**The build stops** at a mistake that can be seen in the text, and says where:
+
+```text
+CAT.tcl:4: invalid command name "fraem"
+CAT.tcl:4: bad image "CAT_SITT": no member of enum image; names alike: CAT_SIT
+CAT.tcl:4: "stnad" is no method of its class
+CAT.tcl:4: wrong # args: should be "frame img ms ?-at value? ?-n value?"
+CAT.tcl:5: invalid command name "else"
+CAT.tcl:1: missing close-brace
+```
+
+So a misspelt command, picture, script, event, kind or variable of the game never
+reaches the board.
+
+**A misspelt `$name` does.** For Tcl a name with no value is no mistake until the
+script comes to it. Then the log of the game has a line like this:
+
+```text
+E (5310) dgx-ge: CAT.tcl:6: can't read "speeed": no such variable
+```
+
+The same log shows what is wrong with a value: `dx: 500, not within -128..127`,
+`expected integer but got "2.5"`, `divide by zero`, `integer overflow`.
+
+**The actor then stands.** An error ends the script. What was done before it
+stays done; the actor stays on its last picture, as after `hold`, goes on moving
+if it had a speed, and an event may lead it out. An actor that freezes for no
+reason is a reason to look at the log. The other actors do not notice.
+
+What else you may meet there:
+
+| In the log | What it means |
+| --- | --- |
+| `script 2 of kind 5 ended with no frame: it holds` | section 3: a way through the script with no `frame` |
+| `the light context ran out of its 4096 steps before it paused` | a loop that never comes to a `frame` |
+| `cannot pause in a procedure another one called` | a `frame` in a method called by `my`, or a new script that began inside one (section 6) |
+| `variable "l" holds a list made while the script runs` | section 5: a made list kept over a frame |
+| `a light context cannot wait` | `after`: Tcl's own way to wait. In a script only `frame` waits |
+| `path: a formula of script …` | section 12: the formula reads something besides `t` and the params |
+
+**Too many scripts one inside another.** While one script makes its step, the
+engine may have to run another inside it: that of a thing drawn by `pocket draw`,
+a method of `sense`, of `keys` or of a path, a cell sent an event by what it has
+just said itself, an actor that has appeared and makes an actor appear at its
+first moment. Four fit one inside another, the first script counted. The fifth is
+refused, and the log says `too many light contexts and calls from C run one inside
+another`. In practice this is a chain: a kind whose first step makes an actor
+appear, whose first step makes another. Put a `frame` before the `appear`, and
+each begins in a step of its own.
+
+**The lines take room.** To name the line, the pack keeps tables of them. They are
+about a quarter to a third of the scripts: 584 bytes of 2188 for the robot of
+`hello`. A game that is ready can keep them in a file beside the pack instead:
+
+```python
+pack.write("mygame.pack", "mygame_pack.h", lines_path="mygame.lines")
+```
+
+An error on the board then has no line but a place in the code:
+
+```text
+E (5310) dgx-ge: can't read "speeed": no such variable
+    (procedure 0 of "CAT.tcl" at 0x156)
+```
+
+Save those lines of the log to a file, and the compiler finds the line by the
+table: `dgx_tclc -w mygame.lines error.txt` ends with
+
+```text
+CAT.tcl:6: velocity $speeed 0
+```
+
+Keep the `.lines` file of every pack you give away: only the table of the same
+pack fits. `dgx_tclc` is the compiler of DGX. The packer builds it for itself, once,
+into `~/.cache/dgx-ge/`.
+
+## 17. Names to stay clear of
+
+The names of the pack, its pictures, masks, points, kinds and constants, are
+values in every script: `$CAT_SIT`, `$WIDTH`. Some surprises come of it.
+
+**A local name that the pack has too cannot be set.** The points of pictures have
+their names in small letters as well, `HAND` and `hand`, and a pack with such a
+point breaks this script:
+
+```tcl
+set hand 5       ;# CAT.tcl:4: can't set "hand": variable is a constant
+```
+
+A param may have such a name: named in the line `variable`, it is the param.
+
+**One name of two things** has no value: when a picture and a kind are both called
+`SHEEP`, `$SHEEP` stops the build, which says so. As a word where a picture or a
+kind is expected, `frame SHEEP 100`, `appear SHEEP …`, it is clear and works.
+
+**A name forgotten in `variable` may still mean something.** When the pack has a
+point `HAND`, `$hand` in a script is the number of that point, and nobody tells
+you that you never set it.
+
+To stay clear: write the names of the pack in capitals, do not call a point by an
+everyday word (`HAND_R` rather than `HAND`, if a script counts hands), and name
+every param in the line `variable`.
+
+Some names are taken in any case: the fields `x y vx vy now image amount
+rotation`, which can be read and not set, and two names of the pack, `SCRIPTS` and
+`PARAM_NAMES`, which the packer needs for itself.
+
+## 18. Going over from .anim
+
+Scripts used to be written in a language of the engine's own, in files `.anim`.
+It works as before in all versions 0.8.x, but gets only fixes, and 0.9.0 will not
+have it. New things come to Tcl alone. The old language is described in
+[anim-en.md](anim-en.md).
+
+**A game goes over kind by kind.** Kinds of both languages live in one pack. They
+see one another, hit one another and appear for one another, whichever language
+each is in. One kind is in one language: not `DOG.anim` and `DOG.tcl` together.
+
+**A translator does the work of the hands:**
+
+```sh
+python3 tools/dgx_ge_anim_tcl.py DOG.anim -o DOG.tcl
+```
+
+It keeps the comments. Where Tcl would do something otherwise it writes `# TODO:`
+before the line and says so on the screen: read those places. Then remove
+`DOG.anim`, build, and look at the dog.
+
+**What is on Tcl now, and what is not:**
+
+| In Tcl | Still in the old expressions |
+| --- | --- |
+| scripts of actors, their events, buttons, taking | conditions and numbers in dialogs (`.dlg`) |
+| lives of cells | rules of tiles (`mod`, `variant` in a tile set) |
+| | rules of maps of the scene graph, `<map>.anim` |
+
+A game that has rules of maps needs the old machine for them, even when all its
+actors are in Tcl ([workflow-en.md](workflow-en.md#the-scripts-in-the-firmware)).
+
+**What was, what is:**
+
+| In `.anim` | In Tcl |
+| --- | --- |
+| `script run` | `method run {} {…}` |
+| `goto run` at the end of `run` | nothing: a script begins again by itself |
+| `label again` | a loop, `while {1} {…}`; or a method with a capital, `method Again {} {…}` |
+| `goto stand if hp < 1` | `if {$hp < 1} {goto stand}` |
+| `frame DOG_RUN_1 80ms at 2,-1` | `frame DOG_RUN_1 80 -at {2 -1}` |
+| `frame (DOG_RUN_1 + n) 80ms` | `frame DOG_RUN 80 -n $n` |
+| `param hp 3` | `variable hp` and `constructor {} {set hp 3}` |
+| `set hp 5`, `add hp -1` | `set hp 5`, `incr hp -1` |
+| `add game_var.score 10` | `incr ::game(score) 10` |
+| `game.near` | `[game near]`, with `enum game near` |
+| `define tick 83`, `table order 0 2 1` | `const tick 83`, `const order {0 2 1}` |
+| `order[n]` | `[lindex $order $n]` |
+| `event hit, jump` | `enum event hit jump` |
+| `on jump: stand -> leap now` | `on jump stand leap now` |
+| `group ground: stand, run` | `group ground stand run` |
+| `keys stand`, lines `event jump, stop if pressed(a)` | `keys buttons stand` and `method buttons {} {if {[key pressed a]} {send jump; return}}` |
+| `key(a)`, `fresh(a)`, `axis(lx)` | `[key held a]`, `[key fresh a]`, `[key axis lx]` |
+| `hit TIP on BODY damage 1 event hurt` | `hit TIP -damage 1 -event hurt BODY` |
+| `contact FEET below on landed` | `contact watch FEET below -on landed` |
+| `draw hand SWORD`, `stow hand`, `count(SWORD)` | `pocket draw hand SWORD`, `pocket stow hand`, `[pocket count SWORD]` |
+| `sense DOG within 80 into far, ahead` | `sense find DOG 80 saw` and `method saw {d dx dy} {set far $d; set ahead $dx}` |
+| `where its.hp < 3` | `sense where DOG 80 weak saw` and `method weak {} {expr {[its hp] < 3}}` |
+| `path x: 40*t, y: 0` | `path ahead level`, `method ahead {t} {expr {40 * $t}}`, `method level {t} {return 0}` |
+| `music theme 500ms`, `music >= 0` | `music play theme -fade 500`, `[music playing] >= 0` |
+| `keep` | `world keep` |
+| `tell cell c, open` | `cell tell $c open` |
+
+And four things that Tcl does otherwise: whole numbers divide to a whole number;
+a number too large is an error and does not stop at the limit; so is a division by
+zero; and `hit` lines with other commands between them, but no frame, are one set.
+
+## 19. Where to look further
+
+- [`src/tcl/dgx_ge_actor.tcmd`](../src/tcl/dgx_ge_actor.tcmd): every command with
+  its words and limits, in the form the compiler reads. Music and timers are in
+  `dgx_ge_music.tcmd` and `dgx_ge_timer.tcmd` beside it. This is the last word
+  when you doubt.
+- [`examples/hello/game_data/BOT.tcl`](../examples/hello/game_data/BOT.tcl): a
+  whole script with a comment on every part.
+- The examples of this document are built and played by the engine's own tests
+  (`test/host/test_kinds.py`, `test/host/test_examples.c`), so what you copy from
+  here compiles.
+- [Tcl basics](https://github.com/jef-sure/esp32-component-dgx/blob/main/docs/tcl-basics-en.md)
+  of DGX for the language itself.
+
+What to do beyond scripts, commands of your own in C for the scripts among it, is
+in [workflow-en.md](workflow-en.md).

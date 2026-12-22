@@ -49,8 +49,8 @@ functions, structs) and to know how to run a Python script.
 - [Part 3](#part-3-try-it): how to build and run.
 - At the end, a [glossary](#glossary) of all the engine's words.
 
-The API in detail is in the headers, `include/*.h`. How an animation script
-lives in time is in [animation-en.md](animation-en.md).
+The API in detail is in the headers, `include/*.h`. How the scripts of actors are
+written is in [animation-en.md](animation-en.md).
 
 ---
 
@@ -109,44 +109,53 @@ actor is wounded in mid-jump is written in its script, not in code.
 
 ### Animation is text
 
-How an actor moves is written not in code but in a small text file,
-`.anim`. Here is a real piece of animation from Pac-Man, which the engine
-was tested on:
+How an actor moves is written not in code but in a small text file of its
+kind. Here is Pac-Man, a game the engine was tested on, cut down to one way of
+walking:
 
+<!-- file PAC.tcl -->
+```tcl
+enum event left stop die
+
+const DEAD 1
+
+oo::class create PAC {
+    method left {} {                 ;# chews while moving left
+        frame PAC_LEFT_1 40          ;# a picture for 40 milliseconds
+        frame PAC_LEFT_2 40
+        frame PAC_LEFT_1 40
+        frame PAC_FULL 40
+    }                                ;# and round again
+
+    method still_left {} {           ;# ran into a wall: the mouth freezes
+        frame PAC_LEFT_1 1000
+        hold                         ;# stay on the last picture
+    }
+
+    method dying {} {
+        for {set i 0} {$i < 3} {incr i} {frame PAC_DIE 133 -n $i}
+        frame none 500               ;# nothing for half a second
+        signal $DEAD                 ;# tell the game: "that's it, dead"
+        hold
+    }
+}
+
+group alive left still_left
+on left still_left left now          ;# event left: back into left at once
+on stop left still_left now
+on die alive dying now
 ```
-event left, right, up, down, stop, die
 
-script left                     # chews while moving left
-    frame PAC_LEFT_1 40ms       # a picture for 40 milliseconds
-    frame PAC_LEFT_2 40ms
-    frame PAC_LEFT_1 40ms
-    frame PAC_FULL 40ms
-    goto left                   # and round again
-
-script still_left               # ran into a wall: the mouth freezes
-    frame PAC_LEFT_1 1000ms
-    hold                        # stay on the last frame
-
-script dying
-    frame PAC_DIE_0 133ms
-    ...
-    frame PAC_DIE_10 133ms
-    frame none 500ms            # nothing for half a second
-    signal 1                    # tell the game: "that's it, dead"
-    hold
-
-group any: whole, right, up, left, down, still_right, still_up, still_left, still_down
-on left: any -> left now        # event left: from any of them, straight into left
-on stop: left -> still_left now
-on die: any -> dying now
-```
+The language is Tcl, and you need little of it: [animation-en.md](animation-en.md)
+begins from nothing.
 
 There are three ideas here.
 
-- A **script** is a sequence of pictures, each shown for a time, with
-  commands between them (move, turn around, tell the game).
+- A **script** (`method`) is a sequence of pictures, each shown for a time, with
+  commands between them (move, turn around, tell the game). At its end it begins
+  again.
 - **Events** are what the game tells an actor: "left", "stop", "die".
-- **`on` rules** say which script to switch to on an event: at once
+- **The lines `on`** say which script to switch to on an event: at once
   (`now`), at a convenient moment (`branch`) or when the current script
   ends (`end`).
 
@@ -205,7 +214,7 @@ moment the floor ran out. So important decisions are made:
 - or on an even **tick**, for example no more than 12 times a second, as in
   Prince of Persia.
 
-More on this in [animation-en.md](animation-en.md), section 2.
+More on this in [animation-en.md, 3](animation-en.md#3-frames-and-time).
 
 ### A world larger than the screen
 
@@ -275,7 +284,7 @@ time.
 ```
   ON THE COMPUTER                               ON THE BOARD
   PNG drawings
-  .anim texts, dialogs, levels
+  scripts, dialogs, levels
             │
             ▼
   the game's Python script ──► .pack file ──► in flash, read in place
@@ -302,7 +311,7 @@ pack = Pack("MYGAME")
 hero = pack.add_set("HERO", colors)                     # a set of pictures with colors of its own
 pack.add_png("HERO_STAND", hero, "stand.png", origin="bottom-left")
 pack.add_blob("LEVEL_1", open("level1.bin", "rb").read())
-pack.add_anim("HERO", open("hero.anim").read())
+pack.add_kinds([("HERO", "scripts/HERO.tcl")])          # the scripts of a kind of actors
 pack.write("mygame.pack", "mygame_pack.h")
 ```
 
@@ -764,16 +773,18 @@ has:
 - the way it faces: mirrored or not (`flip`), then turned clockwise by
   quarter turns (`turn`), one of the eight ways DGX draws a picture; what a
   script says in its axes (x forward, y down: movement, points, masks)
-  turns with it, the scene does not ([animation-en.md](animation-en.md),
-  "Facing");
+  turns with it, the scene does not
+  ([animation-en.md, 4](animation-en.md#4-moving));
 - active masks;
 - **params**: numbers the actor keeps with it: lives, "what I am doing
   now".
 
 ```c
-dgx_ge_anim_t anim;
-dgx_ge_anim_open(&anim, dgx_ge_pack_blob(&pack, MYGAME_BLOB_HERO, &n), n);
-dgx_ge_actor_start(&hero, &anim, MYGAME_HERO_SCRIPT_STAND, x, y, now_ms);
+dgx_ge_scripts_open(&scripts, &pack, MYGAME_BLOB_SCRIPTS, 32 * 1024, NULL);   /* once, for all the kinds of the pack */
+dgx_ge_kinds_init(&kinds, &pack, 16);
+kinds.scripts = &scripts;
+...
+dgx_ge_actor_start(&hero, dgx_ge_kind(&kinds, MYGAME_BLOB_HERO), MYGAME_HERO_SCRIPT_STAND, x, y, now_ms);
 ...
 dgx_ge_actor_advance(&hero, now_ms, say, ctx);                    /* what it has become by "now" */
 dgx_ge_actor_event(&hero, MYGAME_HERO_EVENT_JUMP, now_ms, say, ctx);
@@ -792,57 +803,72 @@ the game is paused.
 **`say`** is the game's function through which the script talks to it: "a
 step touched the floor", "sound 3", "the hand let go".
 
+How the scripts are opened, and what the build needs for them, is in
+[workflow-en.md, 5](workflow-en.md#the-scripts) and
+[6](workflow-en.md#the-scripts-in-the-firmware).
+
 #### Script commands
 
-The full description of the language is at the start of
-`tools/dgx_ge_anim.py`; how a script lives in time is in
-[animation-en.md](animation-en.md). The commands you need most:
+A script is a method of a class in Tcl, in the file `<KIND>.tcl`. How to write
+one is in [animation-en.md](animation-en.md), every command with its limits in
+`src/tcl/dgx_ge_actor.tcmd`. The commands you need most:
 
 | Command | What it does |
 | --- | --- |
-| `frame KID_15 83ms` | a picture for a time, optionally with an offset `at 2,-1`; `frame none` shows nothing; the time may be an expression of params, `frame none (speed)ms`, worked out as the frame begins |
-| `dx 4`, `dy -2` | move (forward is the way the picture faces) |
+| `frame KID_15 83` | a picture for so many ms, optionally drawn aside, `-at {2 -1}`; `frame none 83` shows nothing |
+| `dx 4`, `dy -2` | move (forward is the way the actor faces) |
 | `flip` | turn around |
-| `rotate 90`, `rotate to 270` | turn by quarter turns clockwise, or into one: the hero of a game seen from above faces up; `rotation` reads it |
-| `velocity`, `accel` | speed and acceleration: flying, falling |
+| `rotate 90`, `rotate -to 270` | turn by quarter turns clockwise, or into one: the hero of a game seen from above faces up |
+| `velocity 40 0`, `accel 0 400` | speed and acceleration: flying, falling |
 | `signal 3`, `sound 1` | tell the game; play a sound |
-| `masks 0 2` | which masks are active now |
-| `hit 2 on 1 damage 3 event hurt` | what mask 2 does when it meets mask 1 |
-| `set`, `add` | change a param, or a variable of the game: `add game_var.score 10` |
-| `branch` | here the script may be cut short by a `branch` rule |
-| `goto run`, `goto turn if x < 166` | go to another script, optionally on a condition |
-| `hold` | stay on the last frame |
-| `carry`, `release`, `draw`, `stow`, `shoot` | hold in a hand, let go, take out of a pocket, put away, shoot |
+| `masks BODY TIP` | which masks are active now |
+| `hit TIP -damage 3 -event hurt BODY` | what my mask `TIP` does when it meets another's `BODY` |
+| `set hp 3`, `incr hp -1` | change a param; a variable of the game: `incr ::game(score) 10` |
+| `if`, `while`, `for`, `foreach` | Tcl's own: choose, repeat |
+| `branch` | here a transition that waits for a `branch` is taken |
+| `goto run` | go to another script |
+| `hold` | stay on the last picture |
+| `carry`, `release`, `pocket draw`, `pocket stow`, `shoot` | hold in a hand, let go, take out of a pocket, put away, shoot |
 | `contact on landed` | watch for touching the floor and walls, and send an event |
+| `sense find WOLF 80 saw` | look for the nearest one of a kind |
 | `timer start bomb` | start a timer |
-| `tell`, `press`, `appear`, `vanish` | tell another actor, press a button on the map, call in an actor, disappear |
+| `tell`, `cell press`, `appear`, `vanish` | tell another actor, press a button on the map, call in an actor, disappear |
 
-A script with no `goto` or `hold` at its end runs on into the next one in
-the text.
+A script that comes to its end begins again.
+
+Older games have their scripts in the language `.anim`, which works in all versions
+0.8.x and goes away in 0.9.0 ([anim-en.md](anim-en.md)). Kinds of both languages
+live in one pack, and a program translates one into the other
+([animation-en.md, 18](animation-en.md#18-going-over-from-anim)).
 
 #### Expressions
 
-In conditions and numbers you can write **expressions**: comparisons,
-`and`, `or`, `not`, arithmetic, random numbers `rnd(255)` and **constant
-tables**:
+There are two places for them.
 
-```
-table strike_chance 75 100 75 50
-goto strike if strike_chance[skill] > rnd(255)
+In a script an expression is Tcl's, `[expr {…}]` and the conditions of `if` and
+`while`, with the dice `[rnd 255]` and lists with a name:
+
+```tcl
+const strike_chance {75 100 75 50}                             ;# at the top of the file
+if {[lindex $strike_chance $skill] > [rnd 255]} {goto strike}  ;# in a script
 ```
 
 This is how a Prince of Persia guard decides whether to strike: by data,
 not by code.
 
+In tiles, in the conditions of dialogs, in the rules of a map and in `.anim` the
+engine has expressions of its own: comparisons, `and`, `or`, `not`, arithmetic,
+`rnd(255)`. They are described in [anim-en.md](anim-en.md#expressions).
+
 #### The transition matrix
 
-Taken together, the `on` rules form a **matrix** of script × event:
+Taken together, the lines `on` form a **matrix** of script × event:
 
 ```
-group ground: stand, run
-on jump: ground -> leap now      # at once
-on stop: run -> stand branch     # at the nearest branch point
-on jump: stand -> leap end       # when the script reaches its end
+group ground stand run
+on jump ground leap now        ;# at once
+on stop run stand branch       ;# at the nearest branch
+on land fall stand end         ;# when the script reaches its end
 ```
 
 - An empty entry of the matrix: the event does nothing here.
@@ -855,8 +881,9 @@ on jump: stand -> leap end       # when the script reaches its end
 
 #### Params
 
-Params are declared in `.anim` with an initial value; the script changes
-them with the `set` and `add` commands, and the game reads them by number:
+A param is a name in the line `variable` of the kind's class, with its first value
+in the `constructor`. The script changes it with `set` and `incr`, and the game
+reads it by number:
 
 ```c
 if (hero.params[MYGAME_HERO_PARAM_HP] <= 0) dgx_ge_actor_event(&hero, MYGAME_HERO_EVENT_DIE, now_ms, say, ctx);
@@ -865,8 +892,8 @@ if (hero.params[MYGAME_HERO_PARAM_HP] <= 0) dgx_ge_actor_event(&hero, MYGAME_HER
 How many params each actor keeps is worked out by the pack build: as many
 as the greediest animation needs (Part 3, "Try it", `dgx_ge_params_of_pack`).
 A param is a whole number of 32 bits (`int32_t`), 8 bytes of an actor
-with the value it entered its script with; the starting values in the
-pack are of 16 bits.
+with the value it entered its script with. (The starting values of a kind in
+`.anim` are of 16 bits.)
 
 #### The game's variables
 
@@ -891,32 +918,33 @@ dgx_ge_game_vars = &vars;                    /* the store scripts and dialogs re
 if (vars.values[MYGAME_GAME_VAR_SCORE] >= 1000) ...
 ```
 
-A script reads a variable as `game_var.<name>` and writes it with
-`set game_var.score 0` and `add game_var.score 10`; the conditions of
-dialogs read it too, and a control of a dialog edits it (2.12). A variable
-is a whole number of 32 bits and stops at their limits, like a param. When
+The scripts are given the same store as they are opened
+(`dgx_ge_scripts_open(…, &vars)`). A script reads a variable as `$::game(score)`
+and writes it with `set ::game(score) 0` and `incr ::game(score) 10`; the
+conditions of dialogs read it too, as `game_var.score`, and a control of a dialog
+edits it (2.12). A variable is a whole number of 32 bits, and a script that goes
+past them stops with an error, as with a param. When
 a script changes one, the game's `say` hears `DGX_GE_ANIM_VAR` with its
 number: the music's volume was changed, so the game sets its mixer. A
 variable is written by every step of the game, heard or not, and by no
 rehearsal: a thing of the world brought back, made again from its record
 and caught up to now by `dgx_ge_actor_rehearse`, plays its script again
-from where it entered it and writes nothing, so a score is not added twice
-(animation-en.md).
+from where it entered it and writes nothing, so a score is not added twice.
 
 Three kinds of names a script gets from the game stay apart:
-`game.<name>` is a question the game answers by its function
-([animation-en.md](animation-en.md)), a constant (`Pack.add_constants`) is a
-number fixed when the pack is built, and a variable is a number the engine
+`[game <name>]` is a question the game answers by its function
+([animation-en.md, 14](animation-en.md#14-the-variables-of-the-game-and-its-answers)),
+a constant (`Pack.add_constants`, `$<NAME>` in a script) is a number fixed when the pack is built, and a variable is a number the engine
 keeps and scripts change. The packer refuses a variable named like a
-constant, a number of `add_game` or a question, and a `game_var.` that is
-not declared. There are no variables in `path` or in tiles: a path is worked
-out by its time alone, and a tile is laid again only when its cell changes,
+constant, a number of `add_game` or a question, and a variable that is
+not declared. Leave variables out of a `path`, whose place is worked
+out by its time alone. There are none in tiles: a tile is laid again only when its cell changes,
 so it would show a value long gone.
 
 #### Scripts in plain words
 
-`tools/dgx_ge_explain.py` retells scripts in words, in Russian or in
-English: what each state does, how long it lasts, where it leads, who sends
+`tools/dgx_ge_explain.py` retells scripts in the older language, `.anim`, in
+words, in Russian or in English (it does not read Tcl): what each state does, how long it lasts, where it leads, who sends
 which event and who responds to it. It helps you make sense of someone
 else's animation (and of your own old one).
 
@@ -978,7 +1006,7 @@ own STONE BODY        # your own stone can fall on your head
 Collisions only report; they never move anyone.
 
 When the bodies are actors, the engine also sends what their scripts say a
-meeting does (the `hit` lines, 2.7). `dgx_ge_collisions_set_actor()` puts
+meeting does (`hit`, 2.7). `dgx_ge_collisions_set_actor()` puts
 an actor's body into the registry as it is drawn (its picture, place, turn,
 active masks) and keeps the actor; one that shows no picture is taken out.
 `dgx_ge_collisions_damage()` names the param a hit's damage comes off. Then
@@ -1011,7 +1039,7 @@ board). A fight with rules of its own, a parry before the wound, still asks
 - **Pockets** (`dgx_ge_pockets.h`) are what a character carries besides its
   hands: a sword in its sheath, daggers in a belt. A thing in a pocket does
   nothing, so it is not an actor but a 12-byte record. The script takes
-  things out and puts them away (`draw hand SWORD`, `stow hand`).
+  things out and puts them away (`pocket draw HAND SWORD`, `pocket stow HAND`).
 - **Shots** (`dgx_ge_shots.h`) are bullets and arrows. There are many of
   them and they live briefly, so they are not actors either, but records of
   16 bytes each. Where a shot is now is computed by a formula. The engine
@@ -1031,8 +1059,9 @@ enemies on the screen.
   once a tick `dgx_ge_going_play(&going, frame, now)`, which says when to
   arrive (in the dark, for a fade); where to put the hero there is the
   game's. The map can have
-  rules of its own: the engine tells them that a scene was entered, or left
-  by one of its sides, and the rules decide what follows.
+  rules of its own (a script in the older language, `.anim`): the engine tells them
+  that a scene was entered, or left by one of its sides, and the rules decide what
+  follows.
 - **World objects** (`dgx_ge_world.h`) are what lies in scenes nobody is
   looking at: a dropped sword, a broken plate. What is kept is not an actor
   but a record of when and where it entered its script, and which way it
@@ -1048,7 +1077,8 @@ enemies on the screen.
   forgotten whole, so nobody comes back without the things it held.
 - **Living cells** (`dgx_ge_cells.h`) are cells with a life of their own: a
   gate rises and falls, a plate shakes and drops, spikes spring out, a torch
-  burns. What exactly they do is an animation script run over the cell.
+  burns. What exactly they do is a script run over the cell
+  ([animation-en.md, 15](animation-en.md#15-lives-of-cells)).
 - **Links** (`dgx_ge_links.h`) say who sets off what: a plate underfoot
   opens a gate in another room. This is data too. Cells in links are named
   by numbers, one numbering for the whole map; for scenes from the editor
@@ -1339,27 +1369,26 @@ Axes and buttons can be joined by a bridge (`input.bridge`, flags):
   while the stick itself is at rest. Then a game made for the stick can be
   played from a keyboard, and a demo can be recorded as a button scenario.
 
-A script reads an axis right in an expression, from −1 to 1 (a trigger from
-0 to 1):
+A script reads an axis itself, from −1 to 1 (a trigger from 0 to 1):
 
-```
-velocity axis(lx) * 120, 0                   # the further the tilt, the faster
-steer seek 120, 60 to axis(lx), axis(ly)     # smooth speeding up and turning after the stick
+<!-- steps -->
+```tcl
+velocity [expr {[key axis lx] * 120}] 0              ;# the further the tilt, the faster
+steer seek 120 60 [key axis lx] [key axis ly]        ;# smooth speeding up and turning after the stick
 ```
 
 The game says once which input the scripts see:
 `dgx_ge_expr_input = &input;`. A `dgx_ge_input_t` is one player: for a
 second gamepad you set up a second one.
 
-The buttons are read in scripts the same way: `key(up)` (held), `fresh(up)`
-(held and not used by a move yet), `pressed(up)` (just pressed), with `fwd`
+The buttons are read in scripts the same way: `[key held up]`, `[key fresh up]`
+(held and not used by a move yet), `[key pressed up]` (just pressed), with `fwd`
 and `back` for the arrows ahead of the actor and behind it. What the buttons
-make of a hero, once a tick, can be data too: the **keys rules** of an
-animation, lines of "event, use, signal, stop if a condition" by the script
-the actor is in, run by `dgx_ge_actor_control(&actor, &input, now, say, ctx)`
-before `dgx_ge_actor_advance`. A button that began a move counts again only
-once let go (`use` of a rule, `dgx_ge_input_use` from C). How the rules are
-written: the animation guide, "Buttons: `keys`".
+make of a hero, once a tick, can be in the script too: a method of its own, which
+the line `keys` gives to the scripts it is for, run by
+`dgx_ge_actor_control(&actor, &input, now, say, ctx)`. A button that began a move
+counts again only once let go (`key use` in a script, `dgx_ge_input_use` from C).
+How it is written: [animation-en.md, 8](animation-en.md#8-buttons).
 
 #### Touch and mouse
 
@@ -1449,8 +1478,9 @@ size_t n = dgx_ge_save_end(&s);  /* 0: it did not fit */
 ```
 
 A save remembers the fingerprint of the data it was made with
-(`dgx_ge_pack_id`, the pack's CRC-32, written by the packer): after
-flashing with a different pack, an old save will not open. Loading is all
+(`dgx_ge_pack_id`, a CRC-32 of what the pack holds, written by the packer): after
+flashing a pack with other data, an old save will not open. The same data packed
+again keep the fingerprint, and the saves. Loading is all
 or nothing: a part first checks its chunk (counts, numbers, kinds), then
 takes it, and if it refuses, stays as it was. `dgx_ge_*_load_check` only
 checks, so the game can check every chunk before changing anything:
@@ -1530,18 +1560,18 @@ own: an effect never takes it, and stopping all the sounds
 (`dgx_ge_mixer_stop(-1)`) leaves it playing. A music goes round from its
 loop point, or ends after its last note.
 
-Scripts say what plays: `music theme`; `music theme 500ms`, a change by a
-fade (the music playing goes quieter for 500 ms, then theme comes in as
-long); `music stop`; and `music volume 30% 500ms`. The game hands them to
-its output in its `say` with `dgx_ge_anim_said_sound` (animation-en.md,
-section 5); in C the same is `dgx_ge_mixer_music(mixer, n, fade_ms)`. The
+Scripts say what plays: `music play theme`; `music play theme -fade 500`, a
+change by a fade (the music playing goes quieter for 500 ms, then theme comes in
+as long); `music stop`; and `music volume 30 -fade 500`. The game hands them to
+its output in its `say` with `dgx_ge_anim_said_sound`
+([animation-en.md, 13](animation-en.md#13-what-the-game-hears)); in C the same is `dgx_ge_mixer_music(mixer, n, fade_ms)`. The
 same music asked for again goes on, not from its start, so entering a scene
 that names the music already playing changes nothing (a scene's music: 2.5,
 `dgx_ge_layout_music`; the editor's scene names it, with the time of its
-fade, 500 ms unless it says). The expression
-`music` is the number of the music playing now, −1 when none plays: a
-script waits for a music to end by itself (`goto waiting if music >= 0`)
-once the game has said `dgx_ge_expr_sound = &sound`.
+fade, 500 ms unless it says). In a script
+`[music playing]` is the number of the music playing now, −1 when none plays: a
+script waits for a music to end by itself (`while {[music playing] >= 0} {frame
+TITLE 100}`) once the game has said `dgx_ge_expr_sound = &sound`.
 
 The mixer has two buses, each with the volume the game keeps as the
 player's setting: the effects (`dgx_ge_mixer_effects_volume`) and the music
@@ -2020,20 +2050,25 @@ document, [workflow-en.md](workflow-en.md). In short:
    "dgx-ge-sprites" go in with one call, `Pack.add_sprites`
    (`test/host/test_sprites.py` and `test_scenes.py` show such documents).
 3. In `main/CMakeLists.txt`, after `idf_component_register`, call
-   `dgx_ge_params_of_pack`. It learns from the pack header how many params
-   each actor has to keep:
+   `dgx_ge_embed_pack`, which puts the pack into the firmware, and
+   `dgx_ge_params_of_pack`. The second learns from the pack header how many params
+   each actor has to keep, and which commands the scripts call:
 
    ```cmake
+   dgx_ge_embed_pack(assets/mygame.pack)
    dgx_ge_params_of_pack(assets/mygame_pack.h)
    ```
 
-   Forget the call, and the header stops the build with an error that
+   Scripts in Tcl want `CONFIG_DGX_GE_TCL=y` in `sdkconfig.defaults`
+   ([workflow-en.md, 6](workflow-en.md#the-scripts-in-the-firmware)).
+
+   Forget `dgx_ge_params_of_pack`, and the header stops the build with an error that
    names it, as soon as an actor of the pack needs more params than the
    engine keeps by default.
 
    Beside it, say how many `now` events the game may send to an actor from
    that actor's own step (in its `say`): they wait in a queue and are taken
-   in turn (animation-en.md, section 4, "Fine points"). The engine's
+   in turn ([animation-en.md, 7](animation-en.md#7-events)). The engine's
    default is 4; saying it shows where this setting lives:
 
    ```cmake
@@ -2057,9 +2092,8 @@ document, [workflow-en.md](workflow-en.md). In short:
    It sets `DGX_GE_SYNTH_<NAME>=1` for the whole build, said once; the ones
    left out are not in the flash.
 
-4. Put the pack into the firmware (`EMBED_FILES "assets/mygame.pack"` in
-   `main/CMakeLists.txt`). If the game has named its fonts (`Pack.add_font`),
-   hand their requests to DGX in the same place: `dgx_ge_fonts(assets/mygame.fonts)`,
+4. If the game has named its fonts (`Pack.add_font`),
+   hand their requests to DGX in the same `main/CMakeLists.txt`: `dgx_ge_fonts(assets/mygame.fonts)`,
    `dgx_fonts_board`, `dgx_fonts_scale`, `dgx_fonts_rules` (section 2.12).
 5. Choose the boards: `jef-sure/boards` in `main`, its
    `tools/board_select.py <board> .` once, and the display, the touch and
@@ -2078,10 +2112,12 @@ document, [workflow-en.md](workflow-en.md). In short:
 | Tool | What it does |
 | --- | --- |
 | `tools/dgx_ge_pack.py` | builds the pack and the C header |
-| `tools/dgx_ge_anim.py` | the animation language: scripts, events, rules; the language is described at the start of the file |
+| `tools/dgx_ge_tcl.py` | the scripts in Tcl for the packer: calls the compiler of DGX, gives the scripts the names of the pack |
+| `tools/dgx_ge_anim_tcl.py` | translates a script in `.anim` into Tcl: `python3 tools/dgx_ge_anim_tcl.py HERO.anim -o HERO.tcl` |
+| `tools/dgx_ge_anim.py` | the older language of scripts, `.anim`, described at the start of the file |
 | `tools/dgx_ge_dialog.py` | the dialog language |
 | `tools/dgx_ge_graph.py` | the scene graph |
-| `tools/dgx_ge_explain.py` | retells scripts in words, and shows where an answer of the game would be lost |
+| `tools/dgx_ge_explain.py` | retells scripts in `.anim` in words, and shows where an answer of the game would be lost |
 | `font2c/dgx_fonts.py` of DGX | fonts: which face the rules will pick (`pick`, `list`), a font as JSON for editors (`json`), a font file of C made before DGX 0.12.1 rewritten (`upgrade`); the fonts themselves are made by the build from the requests |
 | `tools/dgx_ge_text.py` | text layout as the engine does it, for the editor; the font as `dgx_fonts.py json` of DGX reads it |
 | sprite editor | a separate program, [dgx-ge-editor](https://github.com/jef-sure/dgx-ge-editor): pictures, masks, animations, the state machine, scenes, dialogs, with a live preview in motion. The pack reads its files through `Pack.add_sprites`: sets, masks, animations, tilesets, styles, dialogs, scenes, the scene graph and the game's data (constants, timers, sounds, shows, crops, chases) |
@@ -2089,10 +2125,13 @@ document, [workflow-en.md](workflow-en.md). In short:
 ### If something goes wrong
 
 - **An error while building the pack**: read it carefully; it names the
-  file, the line and the name. An animation or a dialog given as a string
+  file, the line and the name. A script in `.anim` or a dialog given as a string
   is named by its name, or by its file when you pass one
   (`add_anim(name, text, path=...)`, `add_dialog(text, path=...)`). Most
   often it is a typo or a reference to something that does not exist.
+- **An actor freezes.** Look at the log of the game: an error in a script has its
+  file and line there
+  ([animation-en.md, 16](animation-en.md#16-when-something-is-wrong)).
 - **An actor is not visible.** Check, in this order:
   - whether you gave the frame the colors of its set
     (`dgx_ge_frame_pack_colors`, `dgx_ge_frame_add_colors`);
@@ -2142,7 +2181,8 @@ document, [workflow-en.md](workflow-en.md). In short:
 | **layer** | a sheet in the stack; layers are drawn in order |
 | **living cell** | a grid cell that does something by itself: a door, a trap, a torch |
 | **mask** | an invisible zone of a picture for collisions: body, blade |
-| **matrix** (transition matrix) | the `on` rules: which script an actor switches to on an event |
+| **kind** | what actors of one sort have in common: their scripts, in one file |
+| **matrix** (transition matrix) | the lines `on`: which script an actor switches to on an event |
 | **modifier** (mod) | a number for the state of a cell: how far a door is open |
 | **origin** | "where the picture's feet are": the point a picture is placed by and mirrored around |
 | **pack** | the file with all the game's resources, read from flash in place |

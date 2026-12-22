@@ -27,9 +27,10 @@ Its interfaces will still change.
 - **A pack in flash**: pictures of 1, 4 and 8 bits, read where they lie;
   scripts, dialogs, tiles, fonts, sounds and the game's own tables beside
   them.
-- **A scene of layers** and **actors that live by animation scripts**
-  written as text: frames, moves, events, a small language of expressions,
-  a matrix of transitions between scripts.
+- **A scene of layers** and **actors that live by scripts in Tcl**, small
+  texts beside their pictures: frames, moves, events, what the buttons do,
+  which script follows which. The packer compiles them, and the board runs them
+  from flash.
 - **Tiles with rules**, **collisions by masks**, contacts found at the
   exact moment they happen.
 - **A world that lives on without a viewer**: things lying about, pockets,
@@ -156,25 +157,37 @@ large display needs for its frame buffers.
 The component manager puts it into `managed_components/jef-sure__dgx-ge`
 and makes `main` require it, so `main/CMakeLists.txt` needs no `REQUIRES`
 for it (if it names it, the name is `jef-sure__dgx-ge`). There, after
-`idf_component_register`, the build is told how many params an actor
-keeps, as many as the game's pack needs, how many `now` events an
+`idf_component_register`, the pack is put into the firmware, and the build is
+told what the pack's actors need (how many params each keeps, which commands
+their scripts call), how many `now` events an
 actor's own step may send, waiting in turn (the engine's default, 4,
 written out), and which synthesizers of music the firmware carries (the
 engine's default, FM, written out; `chip`, `nes`, `fm`):
 
 ```cmake
-idf_component_register(SRCS "main.c" INCLUDE_DIRS "."
-                       EMBED_FILES "assets/game.pack")
+idf_component_register(SRCS "main.c" INCLUDE_DIRS ".")
+dgx_ge_embed_pack(assets/game.pack)
 dgx_ge_params_of_pack(assets/game_pack.h)
 dgx_ge_now_events(4)
 dgx_ge_synths(fm)
 ```
 
+Scripts in Tcl need two lines in the project's `sdkconfig.defaults`:
+
+```
+CONFIG_DGX_GE_TCL=y
+CONFIG_DGX_GE_ANIM=n
+```
+
+The second leaves out the machine of the older language of scripts, `.anim`: a
+game that has scripts in it goes on working, with that line left out
+([docs/anim-en.md](docs/anim-en.md)). Tcl needs a newer DGX than 0.12.23.
+
 A Python script of the game builds its pack with `tools/dgx_ge_pack.py`
-(`Pack`: `add_set`, `add_png`, `add_anim`, `add_dialog` and the rest, then
-`write`), which gives the pack and its header. The game embeds the pack
-(`EMBED_FILES`), opens it with `dgx_ge_pack_open()` and builds its scene
-from it. A game with fonts of its own names them in its script
+(`Pack`: `add_set`, `add_png`, `add_kinds`, `add_dialog` and the rest, then
+`write`), which gives the pack and its header. The game opens the pack with
+`dgx_ge_pack_open()`, its scripts with `dgx_ge_scripts_open()`, and builds its
+scene from it. A game with fonts of its own names them in its script
 (`Pack.add_font`) and hands their requests to DGX in `main/CMakeLists.txt`:
 
 ```cmake
@@ -185,8 +198,8 @@ dgx_fonts_rules(../fonts.rules)
 ```
 
 The tools lie in `managed_components/jef-sure__dgx-ge/tools/`. They need
-Python 3 and Pillow; fonts made for a board need a host C
-compiler, FreeType's headers and fontconfig as well.
+Python 3 and Pillow, and for scripts in Tcl a C compiler of the computer (`cc`);
+fonts made for a board need FreeType's headers and fontconfig as well.
 
 ## Tests
 
@@ -209,7 +222,9 @@ In English and in Russian:
   how the engine is built and how a game is made on it, for someone who has
   never made one;
 - [docs/animation-en.md](docs/animation-en.md) ([по-русски](docs/animation-ru.md)):
-  the language of the animation scripts;
+  how to write the scripts of actors in Tcl, for someone who does not know it;
+- [docs/anim-en.md](docs/anim-en.md) ([по-русски](docs/anim-ru.md)):
+  the older language of scripts, `.anim`, for games that have it;
 - [docs/workflow-en.md](docs/workflow-en.md) ([по-русски](docs/workflow-ru.md)):
   the way of a game from its data, whatever made them, to the board;
 - [docs/host-en.md](docs/host-en.md) ([по-русски](docs/host-ru.md)):

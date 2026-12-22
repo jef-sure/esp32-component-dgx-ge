@@ -1161,6 +1161,36 @@ static void jump_from_helper(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const c
 }
 
 /*
+ * The same signal said by a method shared by scripts, called last by tailcall: it stands in the place of the script's own
+ * method, so the event in answer leads into the other script, which shows its frames, and the old one does not go on.
+ */
+static void jump_from_helper_last(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
+{
+    static const char *const names[] = {"outer", "other"};
+    static const uint8_t     rules[] = {0, 0, 2, DGX_GE_WHEN_NOW};
+    dgx_ge_anim_t            kind;
+    dgx_ge_actor_t           a, b;
+
+    kind_of(&kind, tcl, unit, procs, "HELPER_LAST", names, 2,
+            (test_kind_t){.rules = rules, .rule_count = 1, .events = 1});
+    errors = 0;
+    dgx_ge_actor_start(&a, &kind, 0, 0, 0, 0);
+    advance_to(&a, 0, 50, 50, answer, NULL);
+    CHECK(a.script == 0 && a.image == 1);
+    advance_to(&a, 100, 100, 50, answer, NULL);
+    CHECK(!a.holding && a.script == 1 && a.entered_ms == 100 && a.image == 2 && a.due_ms == 200);
+    advance_to(&a, 150, 350, 50, answer, NULL);
+    CHECK(!a.holding && a.script == 1 && a.image == 2 && a.due_ms == 400);
+    CHECK(dgx_ge_actor_x(&a) == 0);
+    /* nobody answers: the method goes on to its end, which is the end of the script, and the script begins again */
+    dgx_ge_actor_start(&b, &kind, 0, 0, 0, 0);
+    advance_to(&b, 0, 350, 50, NULL, NULL);
+    CHECK(!b.holding && b.script == 0 && b.image == 1 && b.due_ms == 400);
+    CHECK(dgx_ge_actor_x(&b) == 15);
+    CHECK(errors == 0);
+}
+
+/*
  * A frame and a hold in a method the script calls are refused, for only the script's own method pauses. The script that
  * catches the error goes on as if it had not tried: no hold, no picture, the same step of it, and no frame shown.
  */
@@ -3177,6 +3207,7 @@ static void link_and_load(const char *path, const char *procs, const char *big, 
     past_event(&tcl, &unit, procs);
     steps_apart(&tcl, &unit, procs);
     jump_from_helper(&tcl, &unit, procs);
+    jump_from_helper_last(&tcl, &unit, procs);
     pause_refused(&tcl, &unit, procs);
     advanced_in_say(&tcl, &unit, procs);
     kept_over_frames(&tcl, &unit, procs);

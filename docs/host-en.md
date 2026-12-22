@@ -180,7 +180,7 @@ and run side by side. It becomes the current board, the one `idf.py build`
 builds; `board_select.py --current cyd_s028r .` gives the CYD back.
 
 **Changing the data.** Open `game_data/` in the editor, or change
-`BOT.anim` as text. The build makes the pack again whenever anything in
+`BOT.tcl`, the robot's script, as text. The build makes the pack again whenever anything in
 `game_data/` or `tools/pack.py` changed, as it configures. By hand: `python3
 tools/pack.py ../..` (the engine's folder).
 
@@ -475,9 +475,11 @@ pass, as a firmware must anyway (`dgx_ge_pace` does).
 is no desktop to open a window on: set `SDL_VIDEODRIVER=dummy`.
 
 **`the pack of the game could not be made`.** The packer failed as the
-build was configured. Its own message is just above, usually a typo in an
-animation or a missing picture, named with its file and line; or the
-system's python3 has no Pillow (`sudo apt install python3-pil`).
+build was configured. Its own message is just above, usually a typo in a
+script or a missing picture, named with its file and line; or the
+system's python3 has no Pillow (`sudo apt install python3-pil`); or, with
+scripts in Tcl, there is no C compiler of the computer (`cc`), or DGX is older
+than those scripts need (`the scripts in Tcl need a newer DGX than …`).
 
 **`DGX_HOST_SCRIPT <file>:<line>: …`**, such as `no key of that name: the
 names are SDL's, as Left, Space, A, Left Shift`. The script has a step the
@@ -493,7 +495,7 @@ the file was deleted.
 
 The overview of the engine is [overview-en.md](overview-en.md): the board
 in section 2.17, fonts in 2.12, input in 2.14, saving in 2.15, sound in
-2.16. The animation language is described in [animation-en.md](animation-en.md).
+2.16. How the scripts of actors are written is in [animation-en.md](animation-en.md).
 The example has its own [README](../examples/hello/README.md), and the
 engine's [README](../README.md) is where to start. jef-sure/boards has the
 computer in its own docs, and DGX the window ("An effect on the

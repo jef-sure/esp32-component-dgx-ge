@@ -294,9 +294,10 @@ run-take-rules:
 	$(PYTHON) -I test_take_rules.py
 
 # kinds whose scripts are Tcl: the packer compiles them with the compiler of DGX, which it builds into the cache of the
-# tests; the pack of kinds/ in build/kinds/
-run-kinds: | $(BUILD)
+# tests; the pack of kinds/ in build/kinds/. The kinds shown in the documents of docs/ are packed with them, then played
+run-kinds: $(BUILD)/test_examples | $(BUILD)
 	CC=$(CC) DGX_DIR=$(abspath $(DGX)) XDG_CACHE_HOME=$(abspath $(BUILD))/cache $(PYTHON) -I test_kinds.py
+	./$(BUILD)/test_examples $(BUILD)/kinds/examples
 
 # a new game made from an example (tools/dgx_ge_new.py)
 run-new:
@@ -572,6 +573,9 @@ $(TRANSLATED) &: test_translate.py tcl_parity.tcl $(wildcard *.anim) $(ROOT)/too
 
 $(BUILD)/test_translate: test_translate.c test_tcl.h $(SCRIPTS_SRCS) $(TCL_GEN) $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) $(CFLAGS) test_translate.c $(SCRIPTS_SRCS) -lm -o $@
+
+$(BUILD)/test_examples: test_examples.c test_tcl.h $(SCRIPTS_SRCS) $(TCL_GEN) $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) $(CFLAGS) test_examples.c $(SCRIPTS_SRCS) -lm -o $@
 
 $(BUILD)/translate/tcl_parity.dgxt $(BUILD)/translate/tcl_parity.procs &: $(TRANSLATED) $(BUILD)/parity/parity.tcmd tcl_game.tcmd $(TCMDS) $(TCLC)
 	$(TCLC) $(addprefix -c ,$(TCMDS)) -c $(BUILD)/parity/parity.tcmd -c tcl_game.tcmd -g -p $(BUILD)/translate/tcl_parity.procs -o $(BUILD)/translate/tcl_parity.dgxt $(BUILD)/translate/tcl_parity.tcl
