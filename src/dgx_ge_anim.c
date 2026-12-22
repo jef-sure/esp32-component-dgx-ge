@@ -442,7 +442,7 @@ static void enter(dgx_ge_actor_t *a, int script)
         /* its method from the start, once its light context runs again: it may run now, at a frame */
         a->framed   = false;
         a->entering = true;
-        ++a->made;
+        a->made     = 0;
     } else
 #endif
         a->pc = u16_at(a->anim->table + 2 * script);
@@ -1403,7 +1403,7 @@ typedef struct {
     int32_t  x, y, vx, vy;
     uint16_t pc;
 #if DGX_GE_TCL
-    uint16_t made; /* of a kind of Tcl, in place of pc: the step it was at */
+    uint16_t made; /* of a kind of Tcl, in place of pc: its place in the script, by the frames shown in it */
 #endif
     uint8_t  script;
 } seen_t;

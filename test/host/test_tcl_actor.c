@@ -694,6 +694,7 @@ static void past_event(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *p
 }
 
 typedef struct {
+    int     answers;  /* how many contacts the game answers, by putting the actor back */
     int     contacts; /* how many the game was told of */
     uint8_t image[2]; /* the picture at the first two */
 } wall_t;
@@ -706,29 +707,45 @@ static bool wall_touches(const dgx_ge_actor_t *actor, int32_t x, int32_t y, dgx_
     return x >= 6 * 256;
 }
 
-/* at the first contact the game puts the actor back to where it was last out and starts its script again there; at the next it lets it be */
+/* the game puts the actor back to where it was last out and starts its script again there, at so many contacts; the next ones it lets be */
 static void wall_contact(dgx_ge_actor_t *a, const dgx_ge_contact_t *c, void *ctx)
 {
     wall_t *w = ctx;
     if (w->contacts < 2) w->image[w->contacts] = (uint8_t)a->image;
-    if (w->contacts++) return;
+    if (w->contacts++ >= w->answers) return;
     int32_t x, y, vx, vy;
     dgx_ge_actor_state_at(a, c->from_ms, &x, &y, &vx, &vy);
     dgx_ge_actor_restart(a, c->from_ms, x, y, vx, vy);
     dgx_ge_actor_event(a, 0, c->from_ms, NULL, NULL);
 }
 
+/* an actor of the kind, moving at 40 points a second, 150 ms on: to the wall */
+static void to_the_wall(dgx_ge_actor_t *a, const dgx_ge_anim_t *kind, wall_t *w)
+{
+    const dgx_ge_terrain_t terrain = {.touches = wall_touches, .contact = wall_contact, .ctx = w};
+
+    dgx_ge_actor_start(a, kind, 0, 0, 0, 0);
+    a->terrain = &terrain;
+    a->contact = true;
+    advance_to(a, 0, 150, 50, NULL, NULL);
+    a->terrain = NULL;
+}
+
 /*
  * Touching at one moment and one place twice, in another frame of the same script the second time: two contacts, not
- * one found again, and the actor goes on at its velocity. Of Tcl as of DGAN.
+ * one found again, and the actor goes on at its velocity. In the same frame each time, as when the game answers every
+ * contact by starting the script again: the same contact found again, and the actor rests at the wall. Of Tcl as of
+ * DGAN.
  */
 static void steps_apart(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
 {
     static const char *const names[] = {"drift", "back"};
     static const uint8_t     rules[] = {0, 0, 1, DGX_GE_WHEN_NOW}; /* event 0 starts script 0 again */
     static uint8_t           again[sizeof drift_anim];
+    enum { ENDLESS = 50 }; /* the answers of a game that would never stop: come to, the contact was never known again */
     dgx_tcl_proc_t           methods[2];
     dgx_ge_anim_t            anim, kind;
+    int                      contacts[2];
 
     memcpy(again, drift_anim, sizeof again);
     memcpy(again + 24, rules, sizeof rules); /* the one rule, after the header and the starts of two scripts */
@@ -738,19 +755,22 @@ static void steps_apart(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *
     errors = 0;
     const dgx_ge_anim_t *const kinds[] = {&anim, &kind};
     for (int i = 0; i < 2; i++) {
-        wall_t                 w       = {0};
-        const dgx_ge_terrain_t terrain = {.touches = wall_touches, .contact = wall_contact, .ctx = &w};
-        dgx_ge_actor_t         a;
+        wall_t         once = {.answers = 1}, always = {.answers = ENDLESS};
+        dgx_ge_actor_t a;
 
-        dgx_ge_actor_start(&a, kinds[i], 0, 0, 0, 0);
-        a.terrain = &terrain;
-        a.contact = true;
-        advance_to(&a, 0, 150, 50, NULL, NULL);
-        CHECK(w.contacts == 2);
-        CHECK(w.image[0] == 2 && w.image[1] == 1);
+        to_the_wall(&a, kinds[i], &once);
+        CHECK(once.contacts == 2);
+        CHECK(once.image[0] == 2 && once.image[1] == 1);
         CHECK(a.script == 0 && a.entered_ms == 100 && a.image == 1 && a.due_ms == 200);
         CHECK(a.x == 6 * 256 && a.vx == 40 * 256);
+
+        to_the_wall(&a, kinds[i], &always);
+        contacts[i] = always.contacts;
+        CHECK(always.contacts < ENDLESS);
+        CHECK(a.vx == 0 && a.vy == 0 && a.x < 6 * 256);
+        CHECK(a.script == 0 && a.entered_ms == 100 && a.image == 1 && a.due_ms == 200);
     }
+    CHECK(contacts[1] == contacts[0]);
     CHECK(errors == 0);
 }
 
