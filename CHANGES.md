@@ -14,8 +14,9 @@ alone builds with the DGX it had. The other components as in 0.7.7.
   (`superclass`, in `scripts/`). The packer compiles them with DGX's compiler and
   checks the names of commands, pictures, kinds, events and variables; the board
   runs them from flash. An error on the board ends that script alone and names
-  its file and line in the log. `docs/animation-en.md`, written anew, teaches it
-  to someone who does not know Tcl; `examples/hello` lives by it (`BOT.tcl`).
+  its file and line in the log. `docs/animation-en.md` and `docs/animation-ru.md`,
+  written anew, teach it to someone who does not know Tcl; `examples/hello` lives
+  by it (`BOT.tcl`).
 - **New: `dgx_ge_scripts.h`**: `dgx_ge_scripts_open()` opens the scripts of a pack
   in one call, `dgx_ge_kinds_t.scripts` gives them to `dgx_ge_kind()`, which opens
   kinds of both languages, `dgx_ge_scripts_kind()` one kind for a game without

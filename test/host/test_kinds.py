@@ -663,11 +663,42 @@ def example_pack(files_of, name):
     return lines
 
 
+def code_of(language, body):
+    """The lines of an example without its comments: what is the same in the documents of both languages."""
+    if language == "c":
+        body = re.sub(r"/\*.*?\*/", "", body, flags=re.S)
+    elif language == "tcl":
+        body = re.sub(r"^[ \t]*#.*$|[ \t]*;#.*$", "", body, flags=re.M)
+    return [line.rstrip() for line in body.split("\n") if line.strip()]
+
+
+def same_examples():
+    """
+    The documents in Russian show the code of those in English, but for its comments: every example in Tcl, marked or a
+    piece, and the C that is built (<!-- c -->); in the document of the scripts whatever else has a language as well.
+    """
+    for name in ("animation", "workflow", "overview"):
+        shown = []
+        for language in ("en", "ru"):
+            with open(os.path.join(DOCS, f"{name}-{language}.md"), encoding="utf-8") as f:
+                text = f.read()
+            blocks = re.findall(r"^(?:<!-- (.*?) -->\n)?```(\w+)\n(.*?)^```$", text, flags=re.M | re.S)
+            shown.append([(mark, kind, code_of(kind, body)) for mark, kind, body in blocks
+                          if name == "animation" or kind == "tcl" or mark == "c"])
+        en, ru = shown
+        check(len(en) > 0, f"{name}: no example is found")
+        marks = [(mark, kind) for mark, kind, _ in en]
+        equal([(mark, kind) for mark, kind, _ in ru], marks, f"{name}-ru: the examples, in their order")
+        if [(mark, kind) for mark, kind, _ in ru] == marks:
+            for (mark, kind, want), (_, _, got) in zip(en, ru):
+                equal(got, want, f"{name}-ru: the example {mark or kind + ', ' + want[0]}")
+
+
 def examples():
     """The examples of the documents compile as they stand there, a reader's copy as well; test_examples.c plays them."""
     os.makedirs(os.path.join(out, "examples"))
     runs, count = [], 0
-    for document in ("animation-en", "workflow-en", "overview-en"):
+    for document in ("animation-en", "workflow-en", "overview-en", "animation-ru", "workflow-ru", "overview-ru"):
         with open(os.path.join(DOCS, document + ".md"), encoding="utf-8") as f:
             text = f.read()
         marks = len(re.findall(r"^<!-- (?:file|steps)\b", text, flags=re.M))
@@ -685,7 +716,7 @@ def examples():
             runs += example_pack(whole, document.replace("-", "_"))
         except ValueError as e:
             check(False, f"{document}.md, an example: {e}")
-    check(count > 20, f"examples of the documents: {count}")
+    check(count > 40, f"examples of the documents: {count}")
     with open(os.path.join(out, "examples", "examples.txt"), "w", encoding="utf-8") as f:
         f.write("\n".join(runs) + "\n")
 
@@ -902,7 +933,7 @@ def compiler():
     del os.environ["DGX_TCLC"]
 
 
-for test in (procs, methods, events, declared, later, series, refusals, together, names_of_params, own_name, names_many, documents, examples, same_bytes, beside, header, machines, names, lines, commands, compiler):
+for test in (procs, methods, events, declared, later, series, refusals, together, names_of_params, own_name, names_many, documents, examples, same_examples, same_bytes, beside, header, machines, names, lines, commands, compiler):
     test()
 
 print("test_kinds.py: ok" if not failed else "test_kinds.py:\n  " + "\n  ".join(failed))

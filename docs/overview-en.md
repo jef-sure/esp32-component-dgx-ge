@@ -1748,9 +1748,9 @@ player's setting: the effects (`dgx_ge_mixer_effects_volume`) and the music
 (`dgx_ge_mixer_music_volume`), both under the volume of all
 (`dgx_ge_mixer_volume`). Under the music's bus there is also its level by
 design: a quiet scene, the music lower under a talk or a boss's roar. It
-moves to the level over the time given (`music volume 30% 500ms`,
+moves to the level over the time given (`music volume 30 -fade 500`,
 `dgx_ge_mixer_music_level`), holds for the musics after, and `music volume
-100% 500ms` brings it back; the player's setting stays as it was.
+100 -fade 500` brings it back; the player's setting stays as it was.
 
 An example of the language, three channels:
 

@@ -456,8 +456,9 @@ sound given samples twice, a timer read and never described.
 Every one of them would otherwise be a game misbehaving on a board; here it is
 a line to fix before anything is built.
 
-One mistake of a script gets through: a `$name` misspelt. It is found when the
-script comes to it, and the game's log names the line
+Two mistakes of a script get through. A `$name` misspelt is found when the
+script comes to it; so is a variable of the game in a pack that declares none at
+all. The game's log names the line
 ([animation-en.md, 16](animation-en.md#16-when-something-is-wrong)).
 
 What is only likely to be a mistake is a warning, printed by `write`, and the
