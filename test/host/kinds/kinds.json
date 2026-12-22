@@ -1,0 +1,25 @@
+{
+    "format": "dgx-ge-sprites",
+    "formatVersion": 1,
+    "name": "kinds",
+    "masks": [{"index": 1, "name": "BODY", "color": "#ff0000"}],
+    "constants": {"WAIT": 250},
+    "variables": [{"name": "score", "value": 5}, {"name": "lives", "value": 3}],
+    "timers": [{"name": "bomb", "once": "2s", "event": "push"}],
+    "sets": [
+        {"name": "CAT", "defaultMask": 1, "frames": [
+            {"image": "sit.png", "width": 4, "height": 3, "origin": {"x": 1, "y": 2}, "points": {"HAND": {"x": 1, "y": -1}}}]},
+        {"name": "DOOR", "defaultMask": 1, "frames": [
+            {"image": "shut.png", "width": 4, "height": 3, "origin": {"x": 1, "y": 2}},
+            {"image": "open_1.png", "width": 4, "height": 3, "origin": {"x": 1, "y": 2}},
+            {"image": "open_2.png", "width": 4, "height": 3, "origin": {"x": 1, "y": 2}},
+            {"image": "open_3.png", "width": 4, "height": 3, "origin": {"x": 1, "y": 2}}]}],
+    "scenes": [
+        {"name": "hall", "width": 64, "height": 32, "map": "house", "index": 1, "kind": "room",
+         "layers": [{"name": "back", "objects": [
+             {"type": "actor", "name": "door", "set": "DOOR", "script": "opens", "x": 30, "y": 28, "params": {"speed": 7}},
+             {"type": "entry", "name": "in", "x": 4, "y": 28}]}],
+         "exits": [{"edge": "", "name": "away", "scene": "hall", "entry": "in"}, {"edge": "", "name": "out", "scene": "hall", "entry": "in"}]}],
+    "graph": {"name": "WORLD", "start": {"scene": "hall", "entry": "in"}},
+    "maps": [{"name": "house", "number": 1}]
+}

@@ -1,0 +1,9 @@
+# a cat, in the language of .anim, beside a kind of Tcl
+event hit, purr
+param naps 2
+script sit
+    frame CAT_SIT 100ms
+    hold
+script purrs
+    frame CAT_SIT 200ms
+on purr: sit -> purrs now

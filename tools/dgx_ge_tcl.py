@@ -1,0 +1,518 @@
+"""
+The scripts of kinds in Tcl for the packer of DGX-GE (Pack.add_kinds of dgx_ge_pack.py): the compiler of DGX, dgx_tclc,
+makes one module of all of them, the blob SCRIPTS of the pack, and each kind gets a blob of its own, DGAN 14, which says
+by numbers which methods of the module are its scripts and what its declarations say (on, keys, take, ...). The commands
+of the scripts are described in src/tcl/*.tcmd.
+
+The compiler is built once for each DGX, from its sources, into $XDG_CACHE_HOME/dgx-ge (~/.cache/dgx-ge), by the C
+compiler of the computer; DGX_TCLC names one made otherwise, DGX_DIR the DGX to take.
+"""
+
+import difflib
+import hashlib
+import os
+import re
+import struct
+import subprocess
+import sys
+import tempfile
+from collections import Counter, namedtuple
+
+MAGIC = 0x4E414744  # "DGAN"
+VERSION = 14
+WHEN_GROUP = 0x80  # DGX_GE_ANIM_RULE_GROUP: the source of a rule is a group
+TAKE = {"pockets": 1, "hand": 2, "search": 3}  # DGX_GE_TAKE_*
+SCRIPTS_MAX = 255
+VARS_MAX = 255  # a struct of DGX has so many fields
+LATER = ("talk", "exit", "timer", "music")  # what may be added to the pack after the scripts that name it
+IMAGE_LAST = 32767  # the last picture a script can name
+PROMISED = "it was to be added after the scripts (later), and the pack has none"
+
+ENGINE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+EXE = ".exe" if os.name == "nt" else ""
+
+
+# --- the compiler ----------------------------------------------------------------------------------------------------
+
+def dgx_dir():
+    """The directory of DGX: DGX_DIR, else where a project or a checkout has it beside the engine."""
+    given = os.environ.get("DGX_DIR")
+    beside = [os.path.join(ENGINE, *p) for p in (("..", "jef-sure__dgx"), ("..", "..", "managed_components", "jef-sure__dgx"),
+                                                 ("..", "esp32-component-dgx"))]
+    for path in [given] if given else beside:
+        if os.path.isdir(os.path.join(path, "src")):
+            return os.path.normpath(path)
+    raise ValueError(f"DGX_DIR: no DGX in {given}" if given else
+                     f"no DGX beside the engine ({', '.join(os.path.normpath(p) for p in beside)}): DGX_DIR says where it is")
+
+
+def compiler(dgx=None):
+    """The path of dgx_tclc: DGX_TCLC, else the one of this DGX (dgx_dir()), built into the cache when it is not there."""
+    if os.environ.get("DGX_TCLC"):
+        return os.environ["DGX_TCLC"]
+    dgx = dgx or dgx_dir()
+    tcl, include, builder = os.path.join(dgx, "src", "tcl"), os.path.join(dgx, "include"), os.path.join(dgx, "tools", "dgx_tclc_build.py")
+    if not os.path.isfile(builder):
+        raise ValueError(f"the DGX in {dgx} has no compiler of Tcl ({os.path.join('tools', os.path.basename(builder))}): the scripts of kinds in Tcl "
+                         "need a newer one")
+    sources = [builder, os.path.join(dgx, "tools", "dgx_tclc.c")]
+    for folder, names in ((tcl, r".*\.[ch]"), (include, r"dgx_tcl.*\.h")):
+        sources += [os.path.join(folder, n) for n in sorted(os.listdir(folder)) if re.fullmatch(names, n)]
+    digest = hashlib.sha256()
+    for path in sources:
+        with open(path, "rb") as f:
+            text = f.read()
+        digest.update(f"{os.path.basename(path)} {len(text)}\n".encode() + text)
+    cache = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache"), "dgx-ge")
+    made = os.path.join(cache, f"dgx_tclc-{digest.hexdigest()[:16]}{EXE}")
+    if not os.path.isfile(made):
+        os.makedirs(cache, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=cache) as tmp:  # made beside its place, then put there: two builds may run at once
+            path = os.path.join(tmp, "dgx_tclc" + EXE)
+            run = subprocess.run([sys.executable, builder, dgx, path], capture_output=True, text=True)
+            if run.returncode:
+                raise ValueError(run.stderr.strip() or f"{builder}: exit code {run.returncode}")
+            try:
+                os.replace(path, made)
+            except OSError:
+                if not os.path.isfile(made):  # another build has put its own there, and runs it (Windows)
+                    raise
+    return made
+
+
+# what the compiler lists of a module (dgx_tclc -p). procs: (name, number, local variables); classes: by name; declared:
+# (class, the word of the declaration, its words), in order; enums: (file, enum) -> the names it gives, by their numbers
+Procs = namedtuple("Procs", "procs classes declared enums")
+# methods: (name, the number of its procedure, exported); variables: (name, the value it starts with), by their numbers;
+# base: the name of the class it is below, None none
+Class = namedtuple("Class", "number base methods variables fields")
+# a module: its bytes, its list (Procs), what it uses (the lines of dgx_tclc -u), the warnings, the texts of its files by
+# the names errors show, the file of each class, the one with its line oo::class create <name>, the tables of lines when
+# they are not in it, else None
+Module = namedtuple("Module", "bytes procs used warnings texts homes lines")
+
+
+def _words(line):
+    """The elements of a list of Tcl on a line, as dgx_tclc writes them: bare, in braces, or with backslashes."""
+    words, i = [], 0
+    while i < len(line):
+        if line[i] == " ":
+            i += 1
+            continue
+        word = ""
+        if line[i] == "{":
+            depth, start = 1, i + 1
+            while depth:
+                i += 1
+                if line[i] == "\\":
+                    i += 1
+                else:
+                    depth += {"{": 1, "}": -1}.get(line[i], 0)
+            word, i = line[start:i], i + 1
+        else:
+            while i < len(line) and line[i] != " ":
+                if line[i] == "\\":
+                    i += 1
+                    word += {"n": "\n", "t": "\t"}.get(line[i], line[i])
+                else:
+                    word += line[i]
+                i += 1
+        words.append(word)
+    return words
+
+
+def read_procs(text):
+    """The list of a module, as dgx_tclc -p writes it: Procs."""
+    got = Procs([], {}, [], {})
+    for line in text.splitlines():
+        w = _words(line)
+        if len(w) == 3:  # a procedure, whatever its name: every other line has more words
+            got.procs.append((w[0], int(w[1]), int(w[2])))
+        elif not w:
+            continue
+        elif w[0] == "class":
+            got.classes[w[1]] = Class(int(w[2]), w[3] or None, [], [], [])
+        elif w[0] == "method":
+            got.classes[w[1]].methods.append((w[2], int(w[3]), w[4] == "1"))
+        elif w[0] == "variable":
+            got.classes[w[1]].variables.append((w[2], int(w[4])))
+        elif w[0] == "field":
+            got.classes[w[1]].fields.append(w[2])
+        elif w[0] == "declare":
+            got.declared.append((w[1], w[2], w[3:]))
+        elif w[0] == "enum":
+            got.enums.setdefault((w[1], w[2]), []).append(w[3])
+    return got
+
+
+def _names_text(names):
+    """The names of the pack as a file of descriptions of dgx_tclc: those a script can write as a name."""
+    def ok(name):
+        return re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name)
+
+    lines = []
+    for enum, members in names.items():
+        if enum not in ("const", "game", "why") and any(ok(n) for n in members):
+            lines.append(f"enum {enum} " + " ".join(f"{{{n} {v}}}" for n, v in members.items() if ok(n)))
+    lines += [f"const {n} {v}" for n, v in names.get("const", {}).items()]
+    if names.get("game"):
+        lines.append("struct game dgx_ge_game_vars_t " + " ".join(f"{{{n} int32}}" for n in names["game"]))
+    return "\n".join(lines) + "\n"
+
+
+def _mistake(text, names):
+    """What dgx_tclc says of a mistake; of a name the pack has not, why not, where that is known, or the names alike."""
+    text = "\n".join(line for line in text.splitlines() if ": warning: " not in line)
+    text = re.sub(r"^names\.tcmd:\d+: ", "the names of the pack: ", text)
+    m = re.search(r': bad (\w+) "([^"]*)": (?P<list>must be )?', text)
+    if m and m.group(1) in names:
+        why = names.get("why", {}).get(m.group(1, 2))
+        alike = difflib.get_close_matches(m.group(2), names[m.group(1)], 3)
+        if why:
+            text += f"; {why}"
+        elif alike and not m.group("list"):
+            text += f"; names alike: {', '.join(alike)}"
+    return text or "dgx_tclc failed, and says nothing"
+
+
+def compile_kinds(files, names, commands=(), lines=None):
+    """
+    The module of these files of scripts: Module. files: [(name, path)], the name errors show, the path from one folder
+    for all of them, in which the compiler runs: no path of the computer gets into the module. names: the names of the
+    pack: by enum of src/tcl/*.tcmd (image, talk, ...) names to their numbers; "const": the constants of the game; "game":
+    the names of its variables; "why": (enum, name) -> why the pack has no such name, for its error. commands: files of
+    descriptions (.tcmd) of commands of the game in C. lines: true, the tables of lines are left out of the module and given
+    beside it (dgx_tclc -l). A mistake is a ValueError that begins with the file and the line.
+    """
+    folder = next(os.path.abspath(path)[:-len(name)] for name, path in files if not name.startswith(".."))
+    texts = {}
+    for name, path in files:
+        with open(path, encoding="utf-8") as f:
+            texts[name] = f.read()
+    engine = os.path.join(ENGINE, "src", "tcl")
+    with tempfile.TemporaryDirectory() as tmp:
+        def at(name):
+            return os.path.join(tmp, name)
+
+        # the params of an actor are counted by the packer, for the header: here a class has as many as it likes
+        with open(os.path.join(engine, "dgx_ge_actor.tcmd"), encoding="utf-8") as f:
+            actor = re.sub(r"^(owner .* params )\d+", r"\g<1>255", f.read(), flags=re.M)
+        for name, text in (("dgx_ge_actor.tcmd", actor), ("names.tcmd", _names_text(names))):
+            with open(at(name), "w", encoding="utf-8") as f:
+                f.write(text)
+        described = [at("dgx_ge_actor.tcmd"), os.path.join(engine, "dgx_ge_music.tcmd"), os.path.join(engine, "dgx_ge_timer.tcmd"),
+                     at("names.tcmd")] + [os.path.relpath(c, folder) for c in commands]
+        command = [compiler()] + [w for path in described for w in ("-c", path)] + ["-p", at("procs"), "-u", at("used"), "-o", at("module")]
+        if lines:
+            command += ["-l", at("lines")]
+        run = subprocess.run(command + [name for name, _ in files], capture_output=True, text=True, encoding="utf-8", cwd=folder)
+        said = run.stderr.replace(tmp + os.sep, "").strip()
+        if run.returncode:
+            raise ValueError(_mistake(said, names))
+        with open(at("module"), "rb") as f:
+            module = f.read()
+        with open(at("procs"), encoding="utf-8") as f:
+            procs = read_procs(f.read())
+        with open(at("used"), encoding="utf-8") as f:
+            used = f.read().split("\n")
+        tables = None
+        if lines:
+            with open(at("lines"), encoding="utf-8") as f:
+                tables = f.read()
+    if "objects" in used:
+        where = next((f"{name}:{n}" for name, text in texts.items() for n, line in enumerate(text.splitlines(), 1)
+                      if re.search(r"^[^#]*[\w}\])]\s+(new|create)\b", line) and "oo::class" not in line), ", ".join(texts))
+        raise ValueError(f"{where}: an object made by new: the engine runs classes of actors only, and an actor comes by appear")
+    homes = {cls: name for name, text in texts.items() for cls in re.findall(r'^oo::class\s+create\s+["{]?(?:::)?(\w+)', text, flags=re.M)}
+    for cls in procs.classes:
+        if cls not in homes:
+            raise ValueError(f"class {cls}: its line oo::class create {cls} is to begin at the start of a line, in {', '.join(texts)}")
+    return Module(module, procs, [u for u in used if u], [w for w in said.splitlines() if ": warning: " in w], texts, homes, tables)
+
+
+# --- a kind of a module ----------------------------------------------------------------------------------------------
+
+def names_of(kind, module, enum):
+    """The names the file of a kind gives of an enum (event, game), by their numbers there; else that of its base does."""
+    while kind in module.procs.classes:
+        names = module.procs.enums.get((module.homes[kind], enum))
+        if names is not None:
+            return names
+        kind = module.procs.classes[kind].base
+    return []
+
+
+def _declarations(kind, module):
+    """The declarations of a kind, in order: (word, words, where it is: the file and the line)."""
+    file, lines, seen = module.homes[kind], {}, {}
+    # the k-th line of the file that begins with the word is the k-th such declaration the compiler lists for the file
+    for n, line in enumerate(module.texts[file].splitlines(), 1):
+        if not line.lstrip().startswith("#"):
+            for word in re.findall(r"(?:^|;)\s*(\w+)\s", line):
+                lines.setdefault(word, []).append(n)
+    here = [d for d in module.procs.declared if module.homes[d[0]] == file]
+    count = Counter(word for _, word, _ in here)
+    for cls, word, words in here:
+        k = seen[word] = seen.get(word, -1) + 1
+        if cls == kind:
+            yield word, words, f"{file}:{lines[word][k]}" if len(lines.get(word, ())) == count[word] else file
+
+
+def scripts_of(kind, module):
+    """The scripts of a kind: (name, the number of its method) of those its class exports, but the methods of keys."""
+    keys = {int(words[0]) for _, word, words in module.procs.declared if word == "keys"}
+    scripts = [(name, proc) for name, proc, exported in module.procs.classes[kind].methods if exported and proc not in keys]
+    if not 1 <= len(scripts) <= SCRIPTS_MAX:
+        raise ValueError(f"{module.homes[kind]}: {kind} has {len(scripts) or 'no'} scripts: a script is a method the class exports, and a kind "
+                         f"has 1..{SCRIPTS_MAX}")
+    return scripts
+
+
+def cells_of(kinds, module):
+    """The most local variables of what an actor is in as time goes by: a script, or a label, a method a goto leads to."""
+    labels = set(re.findall(r"\b(?:goto|tailcall\s+my)\s+(\w+)", "\n".join(module.texts.values())))
+    cells = {number: count for _, number, count in module.procs.procs}
+    entered = {proc for kind in kinds for _, proc in scripts_of(kind, module)}
+    entered |= {proc for kind in kinds for name, proc, _ in module.procs.classes[kind].methods if name in labels}
+    return max(1, *(cells[proc] for proc in entered))
+
+
+def _take(words, event, tells, talks, points, where):
+    """The record of a take rule but for its event: how, the point, the event told the taker, the dialog."""
+    usage = f"{where}: should be take {event} pockets ?-draw point? | hand point | search, then ?-event event? ?-talk dialog?"
+
+    def known(word, names, what, most):
+        number = names.get(word, int(word) if word.isdigit() else None)
+        if number is None or number > most:
+            raise ValueError(f"{where}: take {event}: no {what} {word} in the pack")
+        return number
+
+    how, rest = words[0] if words else None, words[1:]
+    point = tell = 0xFF
+    talk = 0xFFFF
+    if how not in TAKE or (how == "hand" and (not rest or rest[0].startswith("-"))):
+        raise ValueError(usage)
+    if how == "hand":
+        point, rest = known(rest[0], points, "point of the pictures", 254), rest[1:]
+    options = dict(zip(rest[::2], rest[1::2]))
+    allowed = {"-event", "-talk"} | ({"-draw"} if how == "pockets" else set())
+    if len(rest) != 2 * len(options) or set(options) - allowed:
+        raise ValueError(f"{usage}, not {' '.join(words)}")
+    if "-draw" in options:
+        point = known(options["-draw"], points, "point of the pictures", 254)
+    if "-event" in options:
+        tell = known(options["-event"], tells, "event", 254)
+    if "-talk" in options:
+        talk = known(options["-talk"], talks, "dialog", 65534)
+    return TAKE[how], point, tell, talk
+
+
+def kind_blob(kind, module, events, talks, points):
+    """
+    The blob of a kind, DGAN 14 (include/dgx_ge_anim.h): its class in the module by its name. events: the names of the
+    events of the pack, by their numbers; talks, points: names to numbers, of the dialogs and of the points of pictures.
+    """
+    cls, scripts, named = module.procs.classes[kind], scripts_of(kind, module), names_of(kind, module, "event")
+    row = {proc: i for i, (_, proc) in enumerate(scripts)}
+    number = {name: i for i, name in enumerate(events)}
+    method = {str(proc): name for name, proc, _ in cls.methods}
+    groups, cells, rules, keys, takes, sizes = {}, {}, set(), {}, {}, {"pockets": 0, "stack": 1}
+    if any(number[e] > 254 for e in named):
+        raise ValueError(f"{module.homes[kind]}: event {max(named, key=number.get)}: 255 events of the pack at most")
+
+    def members(word, where):
+        """The scripts a word of a declaration names: those of a group, or one, by the numbers of the kind."""
+        procs = groups[word] if word in groups else [word]
+        for proc in procs:
+            if int(proc) not in row:
+                raise ValueError(f"{where}: {method[proc]} is a method of rules of keys, and no script")
+        return [row[int(proc)] for proc in procs]
+
+    for word, words, where in _declarations(kind, module):
+        if word == "group":
+            groups[words[0]] = words[1:]
+        elif word == "on":
+            event, source, target, when = named[int(words[0])], words[1], members(words[2], where)[0], int(words[3])
+            for i in members(source, where):
+                was = cells.setdefault((event, i), (target, when, where))
+                if was[:2] != (target, when):
+                    raise ValueError(f"{where}: {scripts[i][0]} on {event} is given otherwise at {was[2]}")
+            rules.add((event, source, target, when))
+        elif word == "keys":
+            for i in (i for w in words[1:] for i in members(w, where)):
+                if keys.setdefault(i, int(words[0])) != int(words[0]):
+                    raise ValueError(f"{where}: keys: {scripts[i][0]} has the rules of keys {method[str(keys[i])]} already")
+        elif word == "take":
+            event = named[int(words[0])]
+            if event in takes:
+                raise ValueError(f"{where}: take {event} is given already")
+            takes[event] = (number[event], *_take(words[1:], event, number, talks, points, where))
+        elif word in sizes:
+            least = 1 if word == "stack" else 0
+            if not least <= int(words[0]) <= 255:
+                raise ValueError(f"{where}: {word} {words[0]}: {least}..255")
+            sizes[word] = int(words[0])
+
+    # the rules by event and then source, a script before a group, and the groups they name, in the order they are given
+    used = [g for g in groups if any(source == g for _, source, _, _ in rules)]
+    if len(used) > 256:
+        raise ValueError(f"{module.homes[kind]}: the rules name more than 256 groups")
+    kept = sorted({(number[event], source in groups, used.index(source) if source in groups else row[int(source)], target + 1, when)
+                   for event, source, target, when in rules})
+    blob = struct.pack("<IHHHHHHBBHHHB3x", MAGIC, VERSION, len(scripts), len(events), len(cls.variables), len(kept), len(used), sizes["pockets"],
+                       sizes["stack"], cls.number, len(named), len(takes), 1 if keys else 0)
+    blob += b"".join(struct.pack("<H", proc) for _, proc in scripts)
+    if keys:
+        blob += b"".join(struct.pack("<H", keys[i] + 1 if i in keys else 0) for i in range(len(scripts)))
+    blob += b"".join(struct.pack("<i", value) for _, value in cls.variables)
+    blob += b"".join(struct.pack("<BBBB", e, s, t, w | (WHEN_GROUP if g else 0)) for e, g, s, t, w in kept)
+    for g in used:
+        blob += sum(1 << i for i in {row[int(proc)] for proc in groups[g]}).to_bytes((len(scripts) + 7) // 8, "little")
+    blob += bytes(number[e] for e in named)
+    blob += b"".join(struct.pack("<BBBBH", *take) for take in takes.values())
+    return blob + b"".join(name.encode() + b"\0" for name, _ in cls.variables)
+
+
+# --- the names of the pack -------------------------------------------------------------------------------------------
+
+def series_of(images):
+    """
+    The series among the pictures of a pack (their names, by their numbers): <name>_<n>, two at least, that lie one after
+    another as n grows, up to picture 32767: {name: the first | how many << 16}. A picture of the name itself is that
+    name, and no series. Also why the others of one name are none: {name: why}.
+    """
+    found, names, series, broken = {}, set(images), {}, {}
+    for i, name in enumerate(images):
+        m = re.fullmatch(r"(.+)_(\d+)", name)
+        if m and m.group(1) not in names:
+            found.setdefault(m.group(1), []).append((int(m.group(2)), i))
+    for name, members in found.items():
+        members.sort()
+        first, count = members[0][1], len(members)
+        if count < 2:
+            continue
+        if len({n for n, _ in members}) == count and [i for _, i in members] == list(range(first, first + count)) and first + count - 1 <= IMAGE_LAST:
+            series[name] = first | count << 16
+        else:
+            told = [images[i] for _, i in members]
+            told = told if count <= 4 else told[:3] + ["..."] + told[-1:]
+            broken[name] = f"{', '.join(told)} are no series: one lies in the pack one after another by its numbers, up to picture {IMAGE_LAST}"
+    return series, broken
+
+
+def later_of(doc, folder):
+    """What a document adds to its pack after its scripts, by name (Pack.add_kinds): its dialogs, exits, timers, musics."""
+    talks, dialogs = [], os.path.join(folder, "dialogs")
+    for name in sorted(os.listdir(dialogs)) if os.path.isdir(dialogs) else []:
+        if name.endswith(".dlg"):
+            with open(os.path.join(dialogs, name), encoding="utf-8") as f:
+                talks += re.findall(r"^\s*dialog\s+(\w+)", f.read(), flags=re.M)[:1]
+    scenes = doc.get("scenes", [])
+    return {"talk": talks, "timer": [t["name"] for t in doc.get("timers", [])],
+            "exit": [ex["name"] for of in scenes + doc.get("maps", []) for ex in of.get("exits", []) if not ex.get("edge")] if doc.get("graph") else [],
+            "music": doc.get("music", []) + [sc["music"] for sc in scenes if sc.get("music") and sc["music"] != "stop"]}
+
+
+class Scripts:
+    """
+    The kinds of a pack whose scripts are Tcl, all of them one module. They are compiled as they are added, for the names
+    of their scripts, params and events, which the pack needs at once, and again as the pack is written, when the numbers
+    of all it holds are known.
+    """
+
+    def __init__(self):
+        self.kinds, self.bases, self.commands = [], [], []  # (name, path); paths; paths
+        self.later = {word: [] for word in LATER}
+        self.images = 0  # the pictures the scripts know: those of the pack as the last kinds were added
+        self.module = None
+
+    def add(self, kinds, bases, commands, later, images):
+        for word in later or {}:
+            if word not in LATER:
+                raise ValueError(f"later {word}: {', '.join(LATER)}")
+            self.later[word] += later[word]
+        self.kinds += [tuple(k) for k in kinds]
+        for had, more in ((self.bases, bases), (self.commands, commands)):
+            had += [path for path in more if path not in had]
+        self.images = images
+
+    def _names(self, pack, final):
+        """The names the scripts may write, for compile_kinds; what is to come (later) has the number 0 until it is final."""
+        from dgx_ge_pack import name_of
+
+        blobs = {n: i for i, (n, _) in enumerate(pack.blobs)}
+        images = [im[0] for im in pack.images[:self.images]]
+        series, broken = series_of(images)
+        why = {("image", name): text for name, text in broken.items()}
+        names = {"image": {**series, **{n: i for i, n in enumerate(images)}, "none": -1}, "mask": pack.script_masks(), "point": pack.script_points(),
+                 "kind": {**blobs, "any": -1, "cell": -2},
+                 "talk": {n: blobs[name_of(d)] for d, _ in pack.dialogs for n in (d, name_of(d))}, "exit": {},
+                 "timer": {n: i for i, n in enumerate(pack.timers)}, "music": {n: i for i, n in enumerate(pack.musics)}}
+        for g in pack.graphs:
+            for i, name in enumerate(g.exit_names):
+                if names["exit"].setdefault(name, i) != i:
+                    why["exit", name] = "two graphs of the pack have an exit of that name, of other numbers"
+        for word, name in [key for key in why if key[0] == "exit"]:
+            del names[word][name]
+        for word, given in self.later.items():
+            for name in dict.fromkeys(n for g in given for n in ((g, name_of(g)) if word == "talk" else (g,))):
+                if name in names[word] or (word, name) in why:
+                    continue
+                if word == "talk" and name_of(name) in blobs:
+                    names[word][name] = blobs[name_of(name)]  # a blob added in another way than as a dialog
+                elif not final:
+                    names[word][name] = 0
+                else:
+                    why[word, name] = PROMISED
+        return {**names, "const": pack.constants, "game": [n for n, _ in pack.variables], "why": why}
+
+    def compile(self, pack, final=False, lines=None):
+        """The module, and the blob of every kind in the pack; final: every name of it has its number now."""
+        if len(pack.variables) > VARS_MAX:
+            raise ValueError(f"{len(pack.variables)} variables of the game: scripts of Tcl know {VARS_MAX} at most")
+        folder = os.path.commonpath([os.path.dirname(os.path.abspath(path)) for _, path in self.kinds])
+        files = [(os.path.relpath(path, folder).replace(os.sep, "/"), path) for path in self.bases + [path for _, path in self.kinds]]
+        names = self._names(pack, final)
+        self._promised(names, files)
+        module = compile_kinds(files, names, self.commands, lines)
+        for (kind, _), (file, _) in zip(self.kinds, files[len(self.bases):]):
+            if module.homes.get(kind) != file:
+                raise ValueError(f"{file}: no line oo::class create {kind}: the scripts of the kind {kind} are the class of that name")
+        if final and {n: c.methods for n, c in module.procs.classes.items()} != {n: c.methods for n, c in self.module.procs.classes.items()}:
+            raise ValueError("the scripts have changed since they were added to the pack")
+        for kind, _ in self.kinds:
+            pack.events += [e for e in names_of(kind, module, "event") if e not in pack.events]
+        blobs = [n for n, _ in pack.blobs]
+        for kind, _ in self.kinds:
+            pack.blobs[blobs.index(kind)] = (kind, kind_blob(kind, module, pack.events, self._talks(names, pack), names["point"]))
+        self.module = module
+
+    @staticmethod
+    def _talks(names, pack):
+        """The dialogs take may name: those of the scripts, and any blob, as the talk of .anim does."""
+        return {**{n: i for i, (n, _) in enumerate(pack.blobs)}, **names["talk"]}
+
+    @staticmethod
+    def _promised(names, files):
+        """A name that was to come and has not, read as a constant, $NAME: Tcl would take it for a variable of the script."""
+        for word, name in [key for key, why in names["why"].items() if why is PROMISED]:
+            for file, path in files:
+                with open(path, encoding="utf-8") as f:
+                    for n, line in enumerate(f, 1):
+                        if re.search(rf"^[^#]*\${{?{re.escape(name)}\b", line):
+                            raise ValueError(f'{file}:{n}: no {word} "{name}": {PROMISED}')
+
+    def anim(self, kind):
+        """The names of a kind: its scripts, its params, its questions to the game."""
+        cls = self.module.procs.classes[kind]
+        return [n for n, _ in scripts_of(kind, self.module)], [n for n, _ in cls.variables], names_of(kind, self.module, "game")
+
+    def header(self, prefix):
+        """The lines of the header for the build of the game: the cells of a script, the commands the firmware keeps."""
+        cells = cells_of([kind for kind, _ in self.kinds], self.module)
+        commands = sorted(u.split(" ", 1)[1] for u in self.module.used if u.startswith(("command ", "core ")))
+        return [f"#define {prefix}_ACTOR_CELLS {cells}", f'#define {prefix}_TCL_COMMANDS "{",".join(commands)}"', "#if !DGX_GE_TCL",
+                '#error "the scripts of this pack are in Tcl, the build runs none: CONFIG_DGX_GE_TCL=y"',
+                f"#elif DGX_GE_ACTOR_CELLS < {prefix}_ACTOR_CELLS",
+                f'#error "the scripts of this pack have {cells} local variables, the build keeps fewer (DGX_GE_ACTOR_CELLS): '
+                'dgx_ge_params_of_pack(<this header>) in the game\'s main/CMakeLists.txt"', "#endif", ""]
