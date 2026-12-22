@@ -3,7 +3,8 @@
  * the actor, its music and its timers, loads a module whose class HOP has a method that pauses on a frame, and finds
  * the class. The module is build/tcl_hop.dgxt, which the Makefile compiles from tcl_hop.tcl. Then actors of the class
  * STEP step by their light contexts: a frame pauses one for its time, the end of a method is the end of its script.
- * The variables of a game are linked to the scripts as ::game (tcl_game.tcmd names the first of them).
+ * The variables of a game are linked to the scripts as ::game (tcl_game.tcmd names the first of them). The lives of
+ * cells (tcl_lives.tcl) are played beside the same lives of DGAN (tcl_spike.anim, tcl_gate.anim).
  */
 #include <math.h>
 #include <stdio.h>
@@ -11,6 +12,7 @@
 #include <string.h>
 
 #include "test_tcl.h"
+#include "dgx_ge_cells.h"
 #include "dgx_ge_expr.h"
 #include "dgx_ge_input.h"
 #include "dgx_ge_mask.h"
@@ -25,6 +27,7 @@
 #include "dgx_ge_game.h"
 #include "tcl_game_desc.h"
 #include "hello_bot.h"
+#include "lives.h"
 #include "test_pack.h"
 
 typedef struct {
@@ -1028,6 +1031,467 @@ static void world_replay(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char 
     CHECK(same_to_see(&again, &went) && again.params[0] == went.params[0] && again.entered_ms == went.entered_ms);
     CHECK(same_to_see(&loaded, &went) && loaded.params[0] == went.params[0] && loaded.entered_ms == went.entered_ms);
     CHECK(errors == 0);
+}
+
+/*
+ * The lives of cells: the same two kinds, spikes and a gate, of code and of Tcl, each played over a ground of its own. The
+ * kinds of Tcl have the numbers of those of code and LIFE_KINDS more.
+ */
+enum { LIFE_SPIKE, LIFE_GATE, LIFE_KINDS };
+enum { GROUND_CELLS = 4, GROUND_LIVES = 3, GROUND_SAID = 64 };
+static dgx_ge_anim_t life_kinds[2 * LIFE_KINDS];
+
+/* what the game does once it hears a signal of a life, before that life goes on */
+typedef enum { HEAR_ONLY, HEAR_EVENT, HEAR_STOP, HEAR_BEGIN, HEAR_SAVE } hearing_t;
+
+typedef struct {
+    dgx_ge_kinds_t kinds;
+    dgx_ge_cells_t cells;
+    int            first; /* the number of its first kind */
+    int            tiles[GROUND_CELLS], mods[GROUND_CELLS];
+    int            count; /* what its lives have said: the cell, a signal or a sound (100 more) and the moment */
+    struct {
+        int      cell, what;
+        uint32_t at_ms;
+    } said[GROUND_SAID];
+    hearing_t hears;
+    int       signal, event; /* the signal it answers, with what event */
+    bool      answering;
+    uint8_t   blob[1024]; /* the save made in the answer */
+    size_t    bytes;
+} ground_t;
+
+static void ground_get(uint16_t cell, int *tile, int *mod, void *ctx)
+{
+    const ground_t *g = ctx;
+    *tile = g->tiles[cell], *mod = g->mods[cell];
+}
+
+static void ground_set(uint16_t cell, int tile, int mod, void *ctx)
+{
+    ground_t *g = ctx;
+    g->tiles[cell] = tile, g->mods[cell] = mod;
+}
+
+static void ground_said(ground_t *g, int cell, int what, uint32_t at_ms)
+{
+    CHECK(g->count < GROUND_SAID);
+    if (g->count == GROUND_SAID) return;
+    g->said[g->count].cell = cell, g->said[g->count].what = what, g->said[g->count++].at_ms = at_ms;
+}
+
+/* the lives of a ground as a save, of nothing else */
+static size_t ground_saved(const ground_t *g, uint8_t *blob, size_t room)
+{
+    dgx_ge_save_t s;
+    dgx_ge_save_begin(&s, blob, room, 0, 0);
+    dgx_ge_cells_save(&g->cells, &s);
+    return dgx_ge_save_end(&s);
+}
+
+static void ground_signal(uint16_t cell, int value, uint32_t at_ms, void *ctx)
+{
+    ground_t *g = ctx;
+    ground_said(g, cell, value, at_ms);
+    if (value != g->signal || g->answering) return;
+    g->answering = true;
+    switch (g->hears) {
+    case HEAR_ONLY: break;
+    case HEAR_EVENT: dgx_ge_cells_event(&g->cells, cell, (uint16_t)(g->first + LIFE_GATE), g->event, -1, 0, at_ms); break;
+    case HEAR_STOP: dgx_ge_cells_stop(&g->cells, cell); break;
+    case HEAR_BEGIN: dgx_ge_cells_event(&g->cells, 3, (uint16_t)(g->first + LIFE_SPIKE), SPIKE_SENSE, -1, 0, at_ms); break;
+    case HEAR_SAVE: g->bytes = ground_saved(g, g->blob, sizeof g->blob); break;
+    }
+    g->answering = false;
+}
+
+static void ground_sound(uint16_t cell, int sound, uint32_t at_ms, void *ctx)
+{
+    ground_said(ctx, cell, 100 + sound, at_ms);
+}
+
+static void ground_begins(ground_t *g, int first)
+{
+    static const dgx_ge_pack_t no_pack; /* there are no more kinds than these */
+    *g = (ground_t){.kinds = {.pack = &no_pack, .anims = life_kinds, .capacity = 2 * LIFE_KINDS}, .first = first};
+    CHECK(dgx_ge_cells_init(&g->cells, &g->kinds, GROUND_LIVES,
+                            &(dgx_ge_cells_io_t){.get = ground_get, .set = ground_set, .signal = ground_signal, .sound = ground_sound, .cells = GROUND_CELLS, .ctx = g}));
+}
+
+/* the two grounds are the same: the cells, their lives in their order, all that a kind of either machine keeps, and what was said; later: b so much later */
+static bool same_ground(const ground_t *a, const ground_t *b, uint32_t later)
+{
+    bool same = a->cells.count == b->cells.count && a->count == b->count && !memcmp(a->mods, b->mods, sizeof a->mods) && !memcmp(a->tiles, b->tiles, sizeof a->tiles);
+    for (int i = 0; same && i < a->cells.count; i++) {
+        const dgx_ge_life_t *p = &a->cells.lives[i], *q = &b->cells.lives[i];
+        same = p->cell == q->cell && p->kind - a->first == q->kind - b->first && p->script == q->script && p->pending == q->pending &&
+               p->pending_when == q->pending_when && p->due_ms + later == q->due_ms && !memcmp(p->own, q->own, sizeof p->own);
+    }
+    for (int i = 0; same && i < a->count; i++)
+        same = a->said[i].cell == b->said[i].cell && a->said[i].what == b->said[i].what && a->said[i].at_ms + later == b->said[i].at_ms;
+    return same;
+}
+
+/* an event of a tape: at that moment, for that cell, of that kind; an own param given with it, 0 none */
+typedef struct {
+    uint32_t ms;
+    int      cell, kind, event, up;
+} trodden_t;
+
+/* the events of the tape of the moment t, then every life moved on to it */
+static void ground_plays(ground_t *g, const trodden_t *tape, int n, uint32_t t, uint32_t later)
+{
+    for (int i = 0; i < n; i++)
+        if (tape[i].ms == t)
+            dgx_ge_cells_event(&g->cells, (uint16_t)tape[i].cell, (uint16_t)(g->first + tape[i].kind), tape[i].event, tape[i].up ? 0 : -1, tape[i].up, t + later);
+    dgx_ge_cells_play(&g->cells, t + later);
+}
+
+/* the kinds of the lives, those of Tcl with the rules of those of code */
+static void lives_kinds(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
+{
+    static const int32_t  spike_initial[] = {0, 0}, gate_initial[] = {0, 0, 300, 0};
+    static dgx_tcl_proc_t methods[LIFE_KINDS][4];
+    dgx_ge_anim_t        *spike = &life_kinds[LIFE_SPIKE], *gate = &life_kinds[LIFE_GATE];
+
+    CHECK(dgx_ge_anim_open(spike, spike_anim, sizeof spike_anim) && dgx_ge_anim_open(gate, gate_anim, sizeof gate_anim));
+    kind_of(&life_kinds[LIFE_KINDS + LIFE_SPIKE], tcl, unit, procs, "SPIKE", methods[LIFE_SPIKE], spike_scripts, 4,
+            (dgx_ge_kind_parts_t){.initial = spike_initial, .params = 2, .rules = spike->matrix, .rule_count = spike->rules, .events = spike->events});
+    kind_of(&life_kinds[LIFE_KINDS + LIFE_GATE], tcl, unit, procs, "GATE", methods[LIFE_GATE], gate_scripts, 4,
+            (dgx_ge_kind_parts_t){.initial = gate_initial, .params = 4, .rules = gate->matrix, .rule_count = gate->rules, .events = gate->events});
+    for (int i = 0; i < 2 * LIFE_KINDS; i++) life_kinds[i].id = (uint16_t)i;
+}
+
+/* the two machines by one tape, all their lives compared every_ms: how many moments they were not the same at */
+static int lives_apart(ground_t *code, ground_t *tcl, const trodden_t *tape, int n, uint32_t every_ms, uint32_t until)
+{
+    int apart = 0;
+    for (uint32_t t = 0; t <= until; t += every_ms) {
+        ground_plays(code, tape, n, t, 0);
+        ground_plays(tcl, tape, n, t, 0);
+        const bool same = same_ground(code, tcl, 0);
+        if (!same && !apart++)
+            for (int i = 0; i < code->cells.count && i < tcl->cells.count; i++) {
+                const dgx_ge_life_t *p = &code->cells.lives[i], *q = &tcl->cells.lives[i];
+                fprintf(stderr, "at %u: cell %d %d, script %d %d, waits %d %d, due %u %u, mod %d %d\n", t, p->cell, q->cell, p->script, q->script,
+                        p->pending, q->pending, p->due_ms, q->due_ms, code->mods[p->cell], tcl->mods[q->cell]);
+            }
+        else apart += !same;
+    }
+    return apart;
+}
+
+/*
+ * Spikes trodden on, whatever they were doing before, once and again at every moment of their way, played often and
+ * seldom: the modifier of the cell and the end of the life are those of the code.
+ */
+static void spikes_live(void)
+{
+    static const int      begun[] = {0, 1, 3, 6, 8, 0x80, 0x81, 0x86, 0x8F, 255};
+    static const uint32_t every[] = {5, 250};
+    ground_t              code, tcl;
+
+    for (int i = 0; i < (int)(sizeof begun / sizeof begun[0]); i++)
+        for (uint32_t again = 0; again <= 2000; again += 250)
+            for (int e = 0; e < 2; e++) {
+                const trodden_t tape[] = {{0, 1, LIFE_SPIKE, SPIKE_SENSE, 0}, {again, 1, LIFE_SPIKE, SPIKE_SENSE, 0}, {500, 2, LIFE_SPIKE, SPIKE_SENSE, 0}};
+                ground_begins(&code, 0), ground_begins(&tcl, LIFE_KINDS);
+                code.mods[1] = tcl.mods[1] = begun[i];
+                const int apart = lives_apart(&code, &tcl, tape, 3, every[e], 5000);
+                if (apart) fprintf(stderr, "spikes from %d, again at %u: %d moments apart\n", begun[i], again, apart);
+                CHECK(apart == 0 && tcl.cells.count == 0 && tcl.mods[2] == 0);
+                dgx_ge_cells_free(&code.cells), dgx_ge_cells_free(&tcl.cells);
+            }
+
+    /* by the numbers: out in five ticks of 83 ms, 14 more there, and in again */
+    ground_begins(&tcl, LIFE_KINDS);
+    CHECK(dgx_ge_cells_event(&tcl.cells, 1, LIFE_KINDS + LIFE_SPIKE, SPIKE_SENSE, -1, 0, 1000));
+    CHECK(tcl.count == 1 && tcl.said[0].what == 149 && tcl.said[0].at_ms == 1000 && tcl.mods[1] == 0);
+    dgx_ge_cells_play(&tcl.cells, 1082);
+    CHECK(tcl.mods[1] == 0);
+    dgx_ge_cells_play(&tcl.cells, 1083);
+    CHECK(tcl.mods[1] == 1);
+    dgx_ge_cells_play(&tcl.cells, 1000 + 5 * 83);
+    CHECK(tcl.mods[1] == 0x8F);
+    dgx_ge_cells_play(&tcl.cells, 1000 + 20 * 83);
+    CHECK(tcl.mods[1] == 6 && dgx_ge_cells_living(&tcl.cells, 1));
+    dgx_ge_cells_play(&tcl.cells, 1000 + 23 * 83);
+    CHECK(tcl.mods[1] == 0 && tcl.cells.count == 0);
+    dgx_ge_cells_free(&tcl.cells);
+}
+
+/* a gate up and down, its own params, a passing that waits, a light that blinks by the end of its method; and the game that answers what it says at once */
+static void gates_live(void)
+{
+    static const trodden_t tape[] = {
+        {0, 0, LIFE_GATE, GATE_OPEN, 0},      {0, 1, LIFE_GATE, GATE_FLICKER, 0}, {100, 2, LIFE_GATE, GATE_OPEN, 700}, {450, 1, LIFE_GATE, GATE_OPEN, 200},
+        {700, 0, LIFE_GATE, GATE_SHUT, 0},    {800, 0, LIFE_GATE, GATE_OPEN, 100}, {1500, 2, LIFE_GATE, GATE_SHUT, 0}, {2600, 2, LIFE_GATE, GATE_OPEN, 0},
+        {3000, 0, LIFE_GATE, GATE_FLICKER, 0},
+    };
+    static const struct {
+        hearing_t hears;
+        int       signal, event;
+    } answers[] = {{HEAR_ONLY, 0, 0}, {HEAR_EVENT, 7, GATE_SHUT}, {HEAR_EVENT, 1, GATE_OPEN}, {HEAR_EVENT, 1, GATE_FLICKER}, {HEAR_EVENT, 7, GATE_OPEN},
+                   {HEAR_STOP, 7, 0}, {HEAR_STOP, 1, 0}, {HEAR_BEGIN, 7, 0}};
+    static const uint32_t every[] = {5, 50, 350};
+    ground_t              code, tcl;
+
+    for (int i = 0; i < (int)(sizeof answers / sizeof answers[0]); i++)
+        for (int e = 0; e < 3; e++) {
+            ground_begins(&code, 0), ground_begins(&tcl, LIFE_KINDS);
+            code.hears = tcl.hears = answers[i].hears, code.signal = tcl.signal = answers[i].signal, code.event = tcl.event = answers[i].event;
+            /* an event that means nothing to the rest: the life plays its script 0, which speaks */
+            CHECK(dgx_ge_cells_event(&code.cells, 3, LIFE_GATE, GATE_SHUT, -1, 0, 0) && dgx_ge_cells_event(&tcl.cells, 3, LIFE_KINDS + LIFE_GATE, GATE_SHUT, -1, 0, 0));
+            dgx_ge_cells_stop(&code.cells, 3), dgx_ge_cells_stop(&tcl.cells, 3);
+            const int apart = lives_apart(&code, &tcl, tape, sizeof tape / sizeof tape[0], every[e], 4200);
+            if (apart) fprintf(stderr, "gates, answer %d, every %u: %d moments apart\n", i, every[e], apart);
+            CHECK(apart == 0 && tcl.count > 1);
+            dgx_ge_cells_free(&code.cells), dgx_ge_cells_free(&tcl.cells);
+        }
+}
+
+/* a cell with a life of a kind of Tcl, kept in the middle of its method between two calls, does what one of code does */
+static void cell_lives(void)
+{
+    errors = 0;
+    spikes_live();
+    gates_live();
+    CHECK(errors == 0);
+}
+
+/* the lives of a save taken into a ground of cells as those of another are, later by so much */
+static bool ground_loads(ground_t *into, const ground_t *of, const uint8_t *blob, size_t bytes, uint32_t later)
+{
+    dgx_ge_load_t l;
+    ground_begins(into, of->first);
+    memcpy(into->tiles, of->tiles, sizeof into->tiles);
+    memcpy(into->mods, of->mods, sizeof into->mods);
+    return dgx_ge_load_open(&l, blob, bytes, 0, NULL) && dgx_ge_cells_load(&into->cells, &l, later);
+}
+
+/* saved at any moment and loaded, the clock a second and more later: the lives go on as those that were not */
+static void saved_anywhere(int first)
+{
+    enum { LATER = 1234, UNTIL = 3000 };
+    static const trodden_t tape[] = {{0, 0, LIFE_GATE, GATE_OPEN, 0},     {0, 1, LIFE_SPIKE, SPIKE_SENSE, 0}, {30, 2, LIFE_GATE, GATE_FLICKER, 0},
+                                     {600, 2, LIFE_GATE, GATE_OPEN, 100}, {800, 1, LIFE_SPIKE, SPIKE_SENSE, 0}, {1000, 0, LIFE_GATE, GATE_OPEN, 200}};
+    enum { TAPE = sizeof tape / sizeof tape[0] };
+    static uint8_t blob[1024];
+    ground_t       went, loaded;
+
+    for (uint32_t at = 35; at < 1500; at += 35) {
+        ground_begins(&went, first);
+        for (uint32_t t = 0; t <= at; t += 5) ground_plays(&went, tape, TAPE, t, 0);
+        const size_t bytes = ground_saved(&went, blob, sizeof blob);
+        CHECK(went.cells.count == 3 && ground_loads(&loaded, &went, blob, bytes, LATER));
+        went.count = 0;
+        int apart  = !same_ground(&went, &loaded, LATER);
+        for (uint32_t t = at + 5; t <= UNTIL; t += 5) {
+            ground_plays(&went, tape, TAPE, t, 0);
+            ground_plays(&loaded, tape, TAPE, t, LATER);
+            apart += !same_ground(&went, &loaded, LATER);
+        }
+        if (apart) fprintf(stderr, "saved at %u: %d moments apart\n", at, apart);
+        CHECK(apart == 0 && went.count > 0);
+        dgx_ge_cells_free(&went.cells), dgx_ge_cells_free(&loaded.cells);
+    }
+}
+
+/* saved by the game in what a life says in its first step: the life is as it was before the step, about to enter its script, and makes that step again */
+static void saved_at_first_step(int first)
+{
+    ground_t went, loaded;
+
+    ground_begins(&went, first);
+    went.hears = HEAR_SAVE, went.signal = 1;
+    CHECK(dgx_ge_cells_event(&went.cells, 0, (uint16_t)(first + LIFE_GATE), GATE_SHUT, -1, 0, 100) && went.count == 1 && went.bytes);
+    CHECK(ground_loads(&loaded, &went, went.blob, went.bytes, 0) && loaded.cells.count == 1 && loaded.count == 0);
+    dgx_ge_cells_play(&loaded.cells, 100);
+    CHECK(same_ground(&went, &loaded, 0) && loaded.count == 1);
+    dgx_ge_cells_play(&went.cells, 150), dgx_ge_cells_play(&loaded.cells, 150);
+    CHECK(went.cells.count == 0 && loaded.cells.count == 0);
+    dgx_ge_cells_free(&went.cells), dgx_ge_cells_free(&loaded.cells);
+}
+
+/* the lives of kinds of code are saved in the bytes they always were */
+static void saved_as_before(void)
+{
+    static uint8_t blob[1024], wanted[1024];
+    ground_t       g;
+    dgx_ge_save_t  s;
+
+    ground_begins(&g, 0);
+    CHECK(dgx_ge_cells_event(&g.cells, 2, LIFE_GATE, GATE_OPEN, 0, 100, 0) && dgx_ge_cells_event(&g.cells, 1, LIFE_SPIKE, SPIKE_SENSE, -1, 0, 0));
+    dgx_ge_cells_play(&g.cells, 110);
+    dgx_ge_save_begin(&s, wanted, sizeof wanted, 0, 0);
+    dgx_ge_save_chunk(&s, "CELL");
+    dgx_ge_save_u16(&s, 2), dgx_ge_save_u8(&s, DGX_GE_CELL_OWN);
+    for (int i = 0; i < 2; i++) {
+        const dgx_ge_life_t *f = &g.cells.lives[i];
+        CHECK(f->pc != 0);
+        dgx_ge_save_u16(&s, f->cell), dgx_ge_save_u16(&s, f->kind), dgx_ge_save_u8(&s, f->script), dgx_ge_save_u8(&s, f->pending);
+        dgx_ge_save_u8(&s, f->pending_when), dgx_ge_save_u16(&s, f->pc), dgx_ge_save_u32(&s, f->due_ms);
+        for (int k = 0; k < DGX_GE_CELL_OWN; k++) dgx_ge_save_i32(&s, f->own[k]);
+    }
+    dgx_ge_save_chunk_end(&s);
+    const size_t bytes = dgx_ge_save_end(&s);
+    CHECK(bytes && ground_saved(&g, blob, sizeof blob) == bytes && !memcmp(blob, wanted, bytes));
+    dgx_ge_cells_free(&g.cells);
+}
+
+/* a life in a save made by hand: what its light context is said to be, and so many bytes of it */
+typedef struct {
+    dgx_ge_life_t life;
+    int           bytes; /* what the save says of the length of the record, all of it there */
+    bool          cut;   /* the chunk ends in the record */
+} forged_t;
+
+static bool forged_loads(ground_t *g, const forged_t *f)
+{
+    static const uint8_t none[8];
+    static uint8_t       blob[1024];
+    const dgx_ge_life_t *life = &f->life;
+    dgx_ge_save_t        s;
+    dgx_ge_load_t        l;
+    const int            whole = (int)sizeof life->steps;
+
+    dgx_ge_save_begin(&s, blob, sizeof blob, 0, 0);
+    dgx_ge_save_chunk(&s, "CELL");
+    dgx_ge_save_u16(&s, 1), dgx_ge_save_u8(&s, DGX_GE_CELL_OWN);
+    dgx_ge_save_u16(&s, life->cell), dgx_ge_save_u16(&s, life->kind), dgx_ge_save_u8(&s, life->script), dgx_ge_save_u8(&s, life->pending);
+    dgx_ge_save_u8(&s, life->pending_when), dgx_ge_save_u16(&s, life->pc ? life->pc : (uint16_t)(life->entering | life->framed << 1));
+    dgx_ge_save_u32(&s, life->due_ms);
+    for (int k = 0; k < DGX_GE_CELL_OWN; k++) dgx_ge_save_i32(&s, life->own[k]);
+    dgx_ge_save_u16(&s, (uint16_t)f->bytes);
+    dgx_ge_save_bytes(&s, &life->steps, (size_t)(f->cut ? whole - 1 : f->bytes < whole ? f->bytes : whole));
+    if (f->bytes > whole) dgx_ge_save_bytes(&s, none, (size_t)(f->bytes - whole));
+    dgx_ge_save_chunk_end(&s);
+    const size_t bytes = dgx_ge_save_end(&s);
+
+    /* the check alone changes nothing, and says what the load does; refused, the lives are as they were */
+    static dgx_ge_life_t before[GROUND_LIVES];
+    CHECK(bytes && dgx_ge_load_open(&l, blob, bytes, 0, NULL));
+    const dgx_ge_load_t was   = l;
+    const int           count = g->cells.count;
+    memcpy(before, g->cells.lives, sizeof before);
+    const bool can = dgx_ge_cells_load_check(&g->cells, &l);
+    CHECK(!memcmp(&was, &l, sizeof l) && g->cells.count == count && !memcmp(before, g->cells.lives, sizeof before));
+    const bool taken = dgx_ge_cells_load(&g->cells, &l, 0);
+    CHECK(taken == can && (taken || (g->cells.count == count && !memcmp(before, g->cells.lives, sizeof before))));
+    return taken;
+}
+
+/* a record that no light context of the life's kind left is refused, and so is one of another length */
+static void saved_spoiled(void)
+{
+    ground_t g, into;
+
+    ground_begins(&g, LIFE_KINDS), ground_begins(&into, LIFE_KINDS);
+    CHECK(dgx_ge_cells_event(&g.cells, 1, LIFE_KINDS + LIFE_SPIKE, SPIKE_SENSE, -1, 0, 0) &&
+          dgx_ge_cells_event(&g.cells, 2, LIFE_KINDS + LIFE_GATE, GATE_OPEN, -1, 0, 0) &&
+          dgx_ge_cells_event(&into.cells, 3, LIFE_KINDS + LIFE_GATE, GATE_FLICKER, -1, 0, 0));
+    dgx_ge_cells_play(&g.cells, 210);
+    const int      whole = (int)sizeof g.cells.lives[0].steps;
+    const forged_t spike = {.life = g.cells.lives[0], .bytes = whole}, gate = {.life = g.cells.lives[1], .bytes = whole};
+    forged_t       f;
+
+    /* as they are, they load */
+    CHECK(gate.life.framed && !gate.life.entering);
+    CHECK(forged_loads(&into, &spike) && forged_loads(&into, &gate) && into.cells.lives[0].cell == 2);
+    errors = 0;
+    /* another length: of another number of cells, none, more than there is */
+    static const int lengths[] = {0, -1, -5, 1, 5};
+    for (int i = 0; i < 5; i++) {
+        f       = gate;
+        f.bytes = lengths[i] ? whole + lengths[i] : 0;
+        CHECK(!forged_loads(&into, &f));
+    }
+    f = gate, f.cut = true;
+    CHECK(!forged_loads(&into, &f));
+    CHECK(errors == 0); /* not asked of the interpreter */
+    /* the members of the record, each spoiled */
+    f = gate, f.life.steps.light.module ^= 1;
+    CHECK(!forged_loads(&into, &f));
+    f = gate, f.life.steps.light.proc ^= 0x4000;
+    CHECK(!forged_loads(&into, &f));
+    f = gate, ++f.life.steps.light.pc;
+    CHECK(!forged_loads(&into, &f));
+    f = gate, f.life.steps.light.state = 77;
+    CHECK(!forged_loads(&into, &f));
+    f = gate, --f.life.steps.light.cells;
+    CHECK(!forged_loads(&into, &f));
+    f = gate, memset(f.life.steps.words + sizeof(dgx_tcl_light_t) / 4, 0xEE, sizeof f.life.steps - sizeof(dgx_tcl_light_t));
+    CHECK(!forged_loads(&into, &f));
+    CHECK(errors == 2 * 5); /* all but the state are found by the interpreter, asked by the check alone and by the load, which checks first */
+    errors = 0;
+    /* right ones, but of no class, of another kind, of its class with a method of another, ended; more said of it than there is to say */
+    f = gate, f.life.steps.light.cls = 0;
+    CHECK(!forged_loads(&into, &f));
+    f = gate, f.life.steps = spike.life.steps;
+    CHECK(!forged_loads(&into, &f));
+    f = gate, f.life.steps.light.cls = spike.life.steps.light.cls;
+    CHECK(!forged_loads(&into, &f));
+    f = gate;
+    CHECK(dgx_tcl_light_init(&f.life.steps.light, DGX_GE_ACTOR_CELLS) == DGX_TCL_OK && !forged_loads(&into, &f));
+    f.life.steps.light.cls = gate.life.steps.light.cls;
+    CHECK(!forged_loads(&into, &f));
+    f = gate, f.life.pc = 4;
+    CHECK(!forged_loads(&into, &f));
+    /* about to be entered anew: the record is of no use, whatever it holds */
+    f = gate, f.life.entering = true, f.life.framed = false, f.life.script = 0, memset(&f.life.steps, 0xEE, sizeof f.life.steps);
+    CHECK(forged_loads(&into, &f) && into.cells.count == 1);
+    errors = 0, into.count = 0;
+    dgx_ge_cells_play(&into.cells, 1000);
+    CHECK(into.count == 1 && into.said[0].what == 1 && into.cells.count == 0 && errors == 0);
+    dgx_ge_cells_free(&g.cells), dgx_ge_cells_free(&into.cells);
+}
+
+/* any byte of a save spoiled: it is refused, or what loads plays on without harm */
+static void saved_byte_spoiled(void)
+{
+    static uint8_t blob[1024];
+    ground_t       g, into;
+    int            refused = 0;
+
+    ground_begins(&g, LIFE_KINDS);
+    CHECK(dgx_ge_cells_event(&g.cells, 2, LIFE_KINDS + LIFE_GATE, GATE_OPEN, -1, 0, 0) && dgx_ge_cells_event(&g.cells, 1, LIFE_KINDS + LIFE_SPIKE, SPIKE_SENSE, -1, 0, 0));
+    dgx_ge_cells_play(&g.cells, 210);
+    const size_t bytes = ground_saved(&g, blob, sizeof blob);
+    CHECK(bytes > 0);
+    for (size_t i = 0; i < bytes; i++)
+        for (int bit = 0; bit < 8; bit++) {
+            blob[i] ^= (uint8_t)(1u << bit);
+            if (!ground_loads(&into, &g, blob, bytes, 0)) refused++;
+            else dgx_ge_cells_play(&into.cells, 400);
+            dgx_ge_cells_free(&into.cells);
+            blob[i] ^= (uint8_t)(1u << bit);
+        }
+    CHECK(refused > 200);
+    /* and cut short anywhere: the length of the chunk says less than there was */
+    uint8_t *const length = blob + bytes - 4 - 3 - 2 * (15 + 4 * DGX_GE_CELL_OWN - 2 + 2 + sizeof g.cells.lives[0].steps);
+    const uint32_t left   = (uint32_t)(blob + bytes - length - 4);
+    CHECK(length[0] == (left & 0xFF) && length[1] == left >> 8);
+    for (uint32_t n = 0; n < left; n++) {
+        length[0] = (uint8_t)n, length[1] = (uint8_t)(n >> 8);
+        CHECK(!ground_loads(&into, &g, blob, bytes - left + n, 0));
+        dgx_ge_cells_free(&into.cells);
+    }
+    dgx_ge_cells_free(&g.cells);
+    errors = 0;
+}
+
+/* the lives of cells saved in the middle of a method and loaded */
+static void cell_lives_saved(void)
+{
+    errors = 0;
+    saved_anywhere(0);
+    saved_anywhere(LIFE_KINDS);
+    saved_at_first_step(0);
+    saved_at_first_step(LIFE_KINDS);
+    saved_as_before();
+    CHECK(errors == 0);
+    saved_spoiled();
+    saved_byte_spoiled();
 }
 
 /* the variables of a game, as many as a pack may have: score, lives, light, v3 to v254 */
@@ -2201,6 +2665,9 @@ static void link_and_load(const char *path, const char *procs, const char *big, 
     jump_from_helper(&tcl, &unit, procs);
     rehearse_silent(&tcl, &unit, procs);
     world_replay(&tcl, &unit, procs);
+    lives_kinds(&tcl, &unit, procs);
+    cell_lives();
+    cell_lives_saved();
     hello_trace_equal(&tcl, &unit, procs);
     hits_of_step(&tcl, &unit, procs);
     hit_event_of_another(&tcl, &unit, procs, pack);

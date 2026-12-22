@@ -1,0 +1,53 @@
+# The life of a cell of a gate, for the same life of Tcl (GATE of tcl_lives.tcl) to be played beside it: up in three
+# steps, up for so long (an own param of the life), down again; or a light that blinks until it is told otherwise. It
+# tells the game where it is, which may answer it at once.
+event open, shut, flicker
+param mod 0
+param tile 0
+param up 300
+param opened 0
+
+script rest
+    signal 1
+    frame 0 50ms
+    hold
+
+script opens
+    frame 0 100ms
+    set mod 4
+    frame 0 100ms
+    set mod 9
+    frame 0 100ms
+    set mod 12
+    set opened opened + 1
+    signal 7
+    frame 0 100ms
+label stays
+    goto shuts if up <= 0
+    set up up - 100
+    frame 0 100ms
+    goto stays
+
+script shuts
+label down
+    frame 0 70ms
+    goto closed if mod <= 0
+    set mod mod - 3
+    branch
+    goto down
+label closed
+    set tile 8
+    sound 2
+    hold
+
+script blinks
+    frame 0 50ms
+    set mod 1 - mod
+    goto blinks
+
+on open: rest -> opens now
+on open: shuts -> opens branch
+on open: blinks -> opens end
+on shut: opens -> shuts now
+on shut: blinks -> shuts now
+on flicker: rest -> blinks now

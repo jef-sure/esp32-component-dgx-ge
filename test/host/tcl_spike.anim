@@ -1,0 +1,49 @@
+# The life of a cell of spikes, for the same life of Tcl (SPIKE of tcl_lives.tcl) to be played beside it. The modifier of
+# the cell is how far they are out: 0 in, 1 to 4 on their way out, bit 7 out, the ticks they stay so in the bits below it,
+# 6 to 8 on their way in; 255 out for good. Trodden on they come out, and once out stay so anew.
+event sense
+param mod 0
+param tile 0
+
+script rest
+    hold
+
+script start
+    goto out if mod == 0
+    goto still if mod == 255 or (mod & 0x80) == 0
+    set mod 0x8F
+    goto tick
+label still
+    hold
+
+script running
+label tick
+    frame 0 83ms
+    goto tick if mod == 255
+    goto counting if mod & 0x80
+    set mod mod + 1
+    goto peak if mod == 5
+    goto tick if mod != 9
+    set mod 0
+    hold
+label peak
+    set mod 0x8F
+    goto tick
+label out
+    sound 49
+    goto tick
+label counting
+    set mod mod - 1
+    goto tick if mod & 0x7F
+    set mod 6
+    goto tick
+
+script again
+    goto tick if mod == 255 or (mod & 0x80) == 0
+    set mod 0x8F
+    goto tick
+
+on sense: rest -> start now
+on sense: start -> again now
+on sense: running -> again now
+on sense: again -> again now
