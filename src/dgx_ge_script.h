@@ -16,8 +16,9 @@ typedef struct dgx_ge_actor dgx_ge_actor_t;
 /*
  * The variables the owner line of src/tcl/dgx_ge_actor.tcmd gives the actor's commands: the interpreter reads a class's
  * variables straight from params[], so the count must be that of the array. The stock description says 4, the default
- * of DGX_GE_ANIM_PARAMS; a build with another count makes the description with its own and says it here (the host
- * tests' Makefile does), or it does not compile.
+ * of DGX_GE_ANIM_PARAMS. In a build of ESP-IDF dgx_ge_params_of_pack (project_include.cmake) makes the description with
+ * the count of the pack and says it here; another build with another count does both itself (the host tests' Makefile
+ * does), or it does not compile.
  */
 #ifndef DGX_GE_TCL_OWNER_PARAMS
 #define DGX_GE_TCL_OWNER_PARAMS 4

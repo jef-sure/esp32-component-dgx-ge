@@ -399,7 +399,7 @@ A game on [DGX-GE](https://github.com/jef-sure/esp32-component-dgx-ge), made by 
 ## On a board
 
 ESP-IDF 5.5 or later (6 reads the presets), in a shell with it activated; the pack wants the system's python3 with
-Pillow.
+Pillow, and for scripts in Tcl (`game_data/*.tcl`) a C compiler of the computer (`cc`).
 
 ```sh
 {chr(10).join(board_cmds)}

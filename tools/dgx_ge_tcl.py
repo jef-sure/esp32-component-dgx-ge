@@ -210,6 +210,8 @@ def compile_kinds(files, names, commands=(), lines=None):
         run = subprocess.run(command + [name for name, _ in files], capture_output=True, text=True, encoding="utf-8", cwd=folder)
         said = run.stderr.replace(tmp + os.sep, "").strip()
         if run.returncode:
+            if re.match(r"(\S.*[/\\])?dgx_ge_(actor|music|timer)\.tcmd:\d+: ", said):  # the engine's own, right by the DGX it is made for
+                raise ValueError(f"the scripts in Tcl need a newer DGX than {os.environ.get('DGX_TCLC') or dgx_dir()}: {said}")
             raise ValueError(_mistake(said, names))
         with open(at("module"), "rb") as f:
             module = f.read()

@@ -86,8 +86,10 @@ prefix dgx_ge_tcl_
 include dgx_ge_script.h
 
 # The params of an actor, 4 of them; a class with more does not build. For who builds the game: this is the count of
-# the actor's array, DGX_GE_ANIM_PARAMS, which the interpreter reads straight. A build that sets another count writes
-# it here, as the Makefile of the host tests does, and a module built with a greater one is refused when it is loaded.
+# the actor's array, DGX_GE_ANIM_PARAMS, which the interpreter reads straight. In a build of ESP-IDF dgx_ge_params_of_pack
+# (project_include.cmake) sets both by the pack, this one in a copy of the file; another build that sets another count
+# makes such a copy itself, as the Makefile of the host tests does. A module built with a greater one is refused when it
+# is loaded.
 owner dgx_ge_actor_t params 4 set
 
 # What a script reads of its actor, as $x: where it is, whole points of the scene (between two, the one to the left

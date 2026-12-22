@@ -105,13 +105,16 @@ line; a `$NAME` misspelled is told in the log of the game as the robot comes
 to it:
 
 ```
-hello.pack: BOT.tcl:33: invalid command name "fraem"
-E (1701) dgx-ge: BOT.tcl:57: can't read "dwon": no such variable
+hello.pack: BOT.tcl:34: invalid command name "fraem"
+E (1701) dgx-ge: BOT.tcl:58: can't read "dwon": no such variable
 ```
 
-By hand: `python3 tools/pack.py ../..` (the engine's folder), with `DGX_DIR`
-in the environment naming a checkout of DGX, or
-`managed_components/jef-sure__dgx` after a first build.
+By hand, after a first build, which has downloaded DGX (`../..` is the
+engine's folder, `DGX_DIR` that of DGX, a checkout of it as well):
+
+```sh
+DGX_DIR=managed_components/jef-sure__dgx python3 tools/pack.py ../..
+```
 
 The firmware has only the commands of Tcl its scripts call; a command more in
 `BOT.tcl` is there after the next build.

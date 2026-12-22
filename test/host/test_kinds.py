@@ -767,6 +767,17 @@ def compiler():
     refused("a DGX of no Tcl", lambda: compiler_of(os.path.join(out, "old")), ("old", "Tcl"))
     os.environ["DGX_DIR"] = was
 
+    # a DGX older than the engine's own descriptions: said so, before the words of its compiler (which one stands in for here)
+    line = 'dgx_ge_actor.tcmd:187: word "list" of the kind args cannot have a value of its own'
+    old = os.path.join(out, "old", "dgx_tclc")
+    with open(old, "w") as f:
+        f.write(f"#!/bin/sh\necho '{line}' >&2\nexit 1\n")
+    os.chmod(old, 0o755)
+    os.environ["DGX_TCLC"] = old
+    said = refused("a DGX older than the engine", lambda: new_pack().add_kinds(files("old", DOOR=ONE % "frame A 1")), ("need a newer DGX", old))
+    check(said.endswith(line), f"a DGX older than the engine: {said}")
+    del os.environ["DGX_TCLC"]
+
 
 for test in (procs, methods, events, declared, later, series, refusals, together, names_of_params, own_name, names_many, documents, same_bytes, beside, header, names, lines, commands, compiler):
     test()

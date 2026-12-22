@@ -57,7 +57,7 @@ enum { STEP_US = 20000 };                /* a step of the loop every 20 ms at mo
 enum { VOLUME = 32 };                    /* the mixer's (1..255) where the board tells no level of its speaker */
 enum { DSI_BAND = 128 * 1024 };          /* the frame sent to a panel of MIPI-DSI, in memory, 128 KB at a time */
 enum { TCL_MEMORY = 32 * 1024 };         /* the most of the heap the scripts may take, as they need it: the robot's take
-                                            6 KB on the computer and less on a chip, the rest is room to write more */
+                                            6 KB on the computer, the rest is room to write more */
 
 static dgx_ge_pack_t    pack;
 static uint8_t          maps[HELLO_SET_COLOR_COUNT]; /* the colors of the sets: indices of the frame, a byte a color */

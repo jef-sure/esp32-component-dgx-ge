@@ -4,10 +4,17 @@
 
 # A checkout of the engine linked into a project as jef-sure__dgx-ge is two components to ESP-IDF, the link and the folder
 # it leads to. The commands of the scripts in Tcl are described to DGX once in a build, so the link is then the engine, and
-# the folder has its headers alone.
+# the folder has its headers alone. Two different folders are two engines, and which of them the game would get is not
+# plain: that stops the build.
 if(CONFIG_DGX_GE_TCL AND NOT COMPONENT_NAME STREQUAL "jef-sure__dgx-ge")
 	idf_build_get_property(components BUILD_COMPONENTS)
 	if("jef-sure__dgx-ge" IN_LIST components)
+		idf_component_get_property(linked jef-sure__dgx-ge COMPONENT_DIR)
+		get_filename_component(linked "${linked}" REALPATH)
+		get_filename_component(here "${CMAKE_CURRENT_LIST_DIR}" REALPATH)
+		if(NOT linked STREQUAL here)
+			message(FATAL_ERROR "two engines DGX-GE in this build: ${here} (the component ${COMPONENT_NAME}) and ${linked} (jef-sure__dgx-ge). Leave one: a checkout of your own goes in as components/jef-sure__dgx-ge")
+		endif()
 		idf_component_register(INCLUDE_DIRS "include" REQUIRES jef-sure__dgx jef-sure__dgx-ui esp_timer)
 		return()
 	endif()

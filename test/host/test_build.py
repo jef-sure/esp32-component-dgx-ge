@@ -25,7 +25,11 @@ function(idf_build_set_property prop value)
     set_property(GLOBAL APPEND PROPERTY IDF_BUILD_${prop} "${value}")
 endfunction()
 function(idf_component_get_property var component prop)
-    set(${var} "/of/${component}/${prop}" PARENT_SCOPE)
+    get_property(dir GLOBAL PROPERTY DIR_OF_${component})
+    if(NOT dir)
+        set(dir "/of/${component}/${prop}")
+    endif()
+    set(${var} "${dir}" PARENT_SCOPE)
 endfunction()
 function(dgx_tcl_need)
     list(JOIN ARGV "|" words)
@@ -121,7 +125,10 @@ with tempfile.TemporaryDirectory() as tmp:
     check(p.configure() == 0 and p.need is None and p.defs == ["DGX_GE_ANIM_PARAMS=6"], f"Tcl off: {p.need} {p.defs}")
 
     # a checkout of the engine linked into a project is there twice, as the link and as its own folder: the commands are
-    # described to DGX by the link, once; the folder alone describes them itself
+    # described to DGX by the link, once; the folder alone describes them itself. Another engine beside it is refused
+    linked, another = os.path.join(tmp, "linked"), os.path.join(tmp, "another")
+    os.symlink(ROOT, linked)
+    os.makedirs(another)
     ENGINE = ("function(idf_component_register)\n    set(COMPONENT_LIB ${COMPONENT_NAME} PARENT_SCOPE)\n    list(JOIN ARGV \" \" words)\n"
               "    file(WRITE ${CMAKE_BINARY_DIR}/${COMPONENT_NAME}.c \"\")\n    add_library(${COMPONENT_NAME} ${CMAKE_BINARY_DIR}/${COMPONENT_NAME}.c)\n"
               "    if(words MATCHES dgx_ge_tcl.c)\n        file(APPEND ${CMAKE_BINARY_DIR}/whole \"${COMPONENT_NAME} \")\n    endif()\nendfunction()\n"
@@ -129,13 +136,17 @@ with tempfile.TemporaryDirectory() as tmp:
     COMMANDS = "dgx_ge_actor.tcmd MANUAL dgx_ge_music.tcmd MANUAL dgx_ge_timer.tcmd MANUAL "
     for name, parts, whole in (("twice", ("engine", "jef-sure__dgx-ge"), "jef-sure__dgx-ge "), ("twice_other_order", ("jef-sure__dgx-ge", "engine"), "jef-sure__dgx-ge "),
                                ("alone", ("engine",), "engine ")):
-        p = project(name, ENGINE + f"idf_build_set_property(BUILD_COMPONENTS \"{';'.join(parts)}\")\n"
+        p = project(name, ENGINE + f'set_property(GLOBAL PROPERTY DIR_OF_jef-sure__dgx-ge "{linked}")\n' + f"idf_build_set_property(BUILD_COMPONENTS \"{';'.join(parts)}\")\n"
                     + "".join(f'set(COMPONENT_NAME {c})\ninclude("{ROOT}/CMakeLists.txt")\n' for c in parts))
         ok = p.configure() == 0
         check(ok, f"the engine {name}: {p.said[-600:]}")
         if ok:
             told = [open(os.path.join(p.build, f)).read() for f in ("whole", "described")]
             check(told == [whole, COMMANDS], f"the engine {name}: {told}")
+    p = project("two_engines", ENGINE + f'set_property(GLOBAL PROPERTY DIR_OF_jef-sure__dgx-ge "{another}")\n'
+                "idf_build_set_property(BUILD_COMPONENTS \"engine;jef-sure__dgx-ge\")\n"
+                f'set(COMPONENT_NAME engine)\ninclude("{ROOT}/CMakeLists.txt")\n')
+    check(p.configure() != 0 and ROOT in p.said and another in p.said and "two engines" in p.said, f"two engines: {p.said[-400:]}")
 
     # the pack in the program, at whatever address the data before it end; made anew, it is taken anew
     p = project("embed", 'file(WRITE "${CMAKE_BINARY_DIR}/before.S" ".section .rodata.a,\\"a\\"\\n.byte 1\\n.section .note.GNU-stack,\\"\\",%progbits\\n")\n'
