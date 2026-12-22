@@ -51,9 +51,19 @@ How the language goes over:
 Comments stay beside what they told about. A name that cannot stay is changed, and a line on stderr says so: a script
 named as a command of Tcl (set, next) and a param named as a field of the actor (image, amount, rotation) get an
 underscore. What Tcl would do otherwise than .anim did has a comment "TODO: ..." before it and a line on stderr; what
-cannot be said in Tcl at all ends the translation with its line. Two things are not looked for: a constant of the pack a
-text divides by is taken for one above 0, and a number past 32 bits, which stops at the end of them in .anim, is an
-error in Tcl.
+cannot be said in Tcl at all ends the translation with its line.
+
+The translator sees the text alone, not the pack:
+
+    a constant of the pack       is taken for a number above 0 where the text divides by it, and a line on stderr says so;
+                                 what is worked out of such constants is asked first whether it is 0, as params are
+    frame (WALK + n)             a picture named n would come before the param or the define n in .anim: a line on stderr
+                                 where one stands there, and where a define stands for a mask
+    masks NAME                   a name the text does not define is a mask of the pack; if it is a constant of the pack, the
+                                 packer refuses it: write $NAME
+
+And two things are not looked for: a number past 32 bits, which stops at the end of them in .anim, is an error in Tcl; and
+a loop with no frame in it, which .anim cuts short in the middle, goes on in Tcl up to its own limit of steps.
 """
 
 import argparse
@@ -63,7 +73,7 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from dgx_ge_anim import COMPARE, FUNCS, KEY_HOW, KEYS_WORDS, STEER, AnimError, Expr, half_away, split_top, without_ms  # noqa: E402
+from dgx_ge_anim import COMPARE, FUNCS, KEY_HOW, KEYS_WORDS, STEER, TIMER_ACTIONS, TOUCH_SIDES, AnimError, Expr, half_away, split_top, without_ms  # noqa: E402
 
 INF = math.inf
 WIDTH = 120  # of a line of a list of names: longer ones go on in the next
@@ -76,6 +86,33 @@ HIDDEN = ("image", "amount", "rotation")  # the fields .anim lets a param be nam
 # the scripts that would read as commands of Tcl in a line of their own
 TCL_WORDS = {"set", "incr", "if", "for", "foreach", "while", "proc", "return", "expr", "list", "my", "next", "self", "variable", "method",
              "constructor", "destructor", "destroy", "create", "new", "unexport", "export", "superclass", "tailcall"}
+
+# what follows the word of a statement, as the assembler takes it; what is worked out in it is read later
+MASK_WORD, MS = r"(?!(?:damage|event|recoil)(?:\s|$))\S+", r"\s+\d+(?:ms|s)"
+SHAPES = {
+    **dict.fromkeys(("define", "table", "param"), r"[A-Za-z_]\w*\s+\S.*"),
+    **dict.fromkeys(("script", "label"), r"\w+"),
+    **dict.fromkeys(("event", "keys"), r"\w+(\s*,\s*\w+)*"),
+    **dict.fromkeys(("pockets", "stack", "dx", "dy", "signal", "sound", "press", "clear", "rotate", "tint", "velocity", "accel", "appear"), r"\S.*"),
+    **dict.fromkeys(("set", "add"), r"(game_var\.)?\w+\s+\S.*"),
+    **dict.fromkeys(("carry", "draw"), r"\w+[\s,]+\w+"),
+    "on": r"(\w+)\s*:\s*(\w+)\s*->\s*(\w+)\s+(now|branch|end)",
+    "take": r"on\s+(\w+)\s*:\s*((?:pockets(?:\s+draw\s+\w+)?|hand\s+\w+|search)(?:\s*,\s*(?:event|talk)\s+[^\s,]+)*)",
+    "frame": r"\(.+\)\s*\S.*|\w+\s+\S.*",
+    "goto": r"(\w+)(?:\s+if\s+(.+))?",
+    "path": r"x\s*:\s*(.+,\s*y\s*:.+)",
+    "steer": rf"({'|'.join(STEER)})\s+(\S.*)",
+    "contact": rf"(on(\s+\w+)?|off)|\S+\s+off|\S+\s+({'|'.join(TOUCH_SIDES)})(\s+within\s+\S+)?(\s+(on|off)\s+\w+){{1,2}}(\s+first\s+within\s+\S+)?",
+    "hit": rf"(\S+)\s+on((?:\s+{MASK_WORD})+)((?:\s+(?:damage|event|recoil)\s+\S+)*)",
+    "release": r"\w+(\s+\S.*)?",
+    "shoot": r"\w+\s+\w+(\s+\S.*)?",
+    "stow": r"\w+",
+    "timer": rf"({'|'.join(TIMER_ACTIONS)})\s+\w+",
+    "music": rf"volume\s+\d+%({MS})?|(?!volume(?:\s|$))\w+({MS})?",
+    "tell": r"holder\s+\w+|cell\s+\S.*",
+    "sense": r"(\w+)\s+within\s+(.+?)(\s+seen)?(?:\s+where\s+(.+?))?\s+into\s+(.+)",
+}
+KEYS_ACTION = r"stop|event\s+\w+|(signal|use)\s+\S.*"
 
 # the precedence of the operators of expr of Tcl, the higher the tighter
 PREC = {"?": 1, "||": 2, "&&": 3, "|": 4, "^": 5, "&": 6, "==": 7, "!=": 7, "in": 7, "<": 8, ">": 8, "<=": 8, ">=": 8,
@@ -92,6 +129,7 @@ class V:
     def __init__(self, text, prec, kind, low=-INF, high=INF, value=None, pure=True, folds=False):
         self.text, self.prec, self.kind, self.low, self.high = text, PREC[prec], kind, low, high
         self.value, self.pure, self.folds = value, pure, folds
+        self.bare = False  # a constant of the pack by its name: its value is not known here
         if value is not None:
             self.low = self.high = value
 
@@ -117,6 +155,7 @@ class Formula(Expr):
 
     def __init__(self, text, translator, where, path=False):
         self.translator = translator
+        self.named = {}  # the defines and the params it names -> what each is
         super().__init__(text, {}, {}, path, where)
 
     def name_in_brackets(self):
@@ -184,8 +223,10 @@ class Formula(Expr):
                 self.asked("rnd", "", "int")
             return ("op", tok, args)
         if tok in t.consts:
+            self.named[tok] = "define"
             return ("text", t.consts[tok])
         if tok in t.params:
+            self.named[tok] = "param"
             return ("text", V(f"${t.params[tok]}", "atom", "int"))
         if after == "(" and tok in ("count", "timer", "axis", *KEY_HOW):
             name = self.name_in_brackets()
@@ -208,8 +249,10 @@ class Formula(Expr):
             return node
         if tok in t.tables or not re.fullmatch(r"[A-Za-z_]\w*", tok):
             raise AnimError(f"{self.where}: '{tok}' is no number, define, param or function")
-        # a constant of the pack, or a picture where a frame works one out: above 0, as the head of this file says
-        return ("text", V(f"${tok}", "atom", "int", folds=True))
+        # a constant of the pack, or a picture where a frame works one out
+        v = V(f"${tok}", "atom", "int", folds=True)
+        v.bare = True
+        return ("text", v)
 
 
 class Formulas:
@@ -226,15 +269,29 @@ class Formulas:
             return node[1]
         if node[0] == "in":
             value = self.of(node[2])
+            worked = node[2][0] == "op" and node[2][1] != "?"  # ?: gives one of two numbers as it is written
+            if value.value is not None:
+                found = value.value in self.translator.tables[node[1]]
+                named = value.prec == PREC["atom"] and value.text[0] == "$" and value.text not in self.translator.hexes
+                if value.kind != "int" or not (worked or named):  # 16, not 0x10
+                    value = number(value.value)
+                return V(f"{value.at(PREC['in'] + 1)} in ${node[1]}", "in", "int", value=int(found))
+            text, pure = value.at(PREC["in"] + 1), value.pure
             if value.kind != "int":
                 self.todo(f"in looks for {value.text} as it is written: 2.0 is not found where 2 is")
-            return V(f"{value.at(PREC['in'] + 1)} in ${node[1]}", "in", "int", 0, 1, pure=value.pure)
+            elif not worked and ("0x" in value.text.lower() or any(name in value.text for name in self.translator.hexes)):
+                text = f"{value.at(PREC['+'])} + 0"  # a sum is 16, not 0x10
+            return V(f"{text} in ${node[1]}", "in", "int", 0, 1, pure=pure)
         if node[0] == "table":
-            return self.element(node[1], self.whole(self.of(node[2])))
+            index = self.whole(self.of(node[2]))
+            out = self.element(node[1], index)
+            out.pure = index.pure
+            return out
         op, args = node[1], [self.of(a) for a in node[2]]
         out = self.operator(op, args)
         if op != "rnd" and all(a.value is not None for a in args):
-            out.value = out.low = out.high = self.worked_out(op, [a.value for a in args])
+            value = self.worked_out(op, [a.value for a in args])
+            out.value = out.low = out.high = int(value) if out.kind == "int" else value
         out.pure = out.pure and all(a.pure for a in args)
         out.folds = out.folds and all(a.folds for a in args)
         return out
@@ -276,17 +333,26 @@ class Formulas:
             return V(f"{v.at(PREC['*'])} * 1.0", "*", "float", v.low, v.high, v.value, v.pure, v.folds)
         return V(f"double({v.text})", "atom", "float", v.low, v.high, v.value, v.pure)
 
-    def unless_zero(self, v, divisor, what):
-        """v, or 0 when the divisor is 0, as in .anim: in Tcl that is an error."""
-        if divisor.value == 0:
+    def uncast(self, v, what, when=""):
+        """A person is told when v, which .anim works out and Tcl does not, has dice in it."""
+        if not v.pure:
+            self.todo(f"{what}: .anim still cast the dice in it{when}, here they are not cast then, and every later cast is another")
+
+    def unless_zero(self, v, a, b, what):
+        """v, which is a divided by b, or 0 when b is 0, as in .anim: in Tcl that is an error."""
+        if b.value == 0:
+            self.uncast(a, f"{what} of {a.text} by 0")
             return number(0)
-        # one of constants of the pack is taken for one above 0
-        if divisor.low > 0 or divisor.high < 0 or divisor.folds:
+        if b.low > 0 or b.high < 0:
             return v
-        if not divisor.pure:
-            self.todo(f"{what} by {divisor.text}, dice in it: by 0 it was 0, in Tcl it is an error")
+        if b.bare:
+            self.translator.note(f"{b.text[1:]} is taken for a number above 0: in Tcl one that is not divides otherwise", self.where)
             return v
-        return V(f"{divisor.at(PREC['!='] + 1)} != 0 ? {v.at(PREC['?'])} : {'0' if v.kind == 'int' else '0.0'}", "?", v.kind, min(v.low, 0), max(v.high, 0))
+        if not b.pure:
+            self.todo(f"{what} by {b.text}, dice in it: by 0 it was 0, in Tcl it is an error")
+            return v
+        self.uncast(a, f"{what} of {a.text} by {b.text}", " when that is 0")
+        return V(f"{b.at(PREC['!='] + 1)} != 0 ? {v.at(PREC['?'])} : {'0' if v.kind == 'int' else '0.0'}", "?", v.kind, min(v.low, 0), max(v.high, 0), folds=v.folds)
 
     # --- the operators ---------------------------------------------------------------------------------------------
 
@@ -317,17 +383,17 @@ class Formulas:
             else:
                 a = self.floated(a)
         low = 0 if a.low >= 0 and b.low >= 0 else -INF
-        return self.unless_zero(self.binary("/", a, b, "float", low), b, "division")
+        return self.unless_zero(self.binary("/", a, b, "float", low), a, b, "division")
 
     def rest(self, a, b):
         a, b = self.whole(a), self.whole(b)
-        above = b.low >= 0 or b.folds and b.value is None
+        above = b.low >= 0 or b.bare
         most = max(abs(b.low), abs(b.high)) - 1
         if a.low >= 0 and above:
             v = self.binary("%", a, b, "int", 0, min(a.high, most))
         else:  # of a number below 0 the rest is below 0 too in .anim, % of Tcl has the sign of the divisor
             v = V(f"int(fmod({a.text}, {b.text}))", "atom", "int", 0 if a.low >= 0 else -most, most)
-        return self.unless_zero(v, b, "the rest of a division")
+        return self.unless_zero(v, a, b, "the rest of a division")
 
     @staticmethod
     def of_bits(op, a, b, low=-INF, high=INF):
@@ -386,6 +452,7 @@ class Formulas:
             self.todo("field of places not known here: outside 0..31 it was 0, and so many bits as 31 or more were all there are")
             return V(f"({x.at(PREC['>>>'])} >>> {first.at(PREC['>>>'] + 1)}) & ((1 << {count.at(PREC['<<'] + 1)}) - 1)", "&", "int", 0, INF)
         if not 0 <= first.value <= 31 or count.value <= 0:
+            self.uncast(x, f"field of {x.text}")
             return number(0)
         moved = V(f"{x.at(PREC['>>>'])} >>> {first.value}", ">>>", "int", 0, INF) if first.value else x
         if first.value + count.value >= 32:
@@ -450,6 +517,7 @@ class Translator:
         self.events, self.games = [], []
         self.event_comments = []
         self.consts = {}         # name -> V
+        self.hexes = set()       # those that may be written 0x10, $ before each: a list has 16
         self.tables = {}         # name -> its numbers
         self.params = {}         # name -> its name in Tcl
         self.initial = []        # the lines of the constructor
@@ -469,7 +537,9 @@ class Translator:
     # --- what a person is told -------------------------------------------------------------------------------------
 
     def note(self, text, where=None):
-        self.notes.append(f"{where or self.source}: {text}")
+        told = f"{where or self.source}: {text}"
+        if told not in self.notes:
+            self.notes.append(told)
 
     def todo(self, text, where):
         self.todos.append(text)
@@ -477,13 +547,16 @@ class Translator:
 
     @staticmethod
     def comment(text):
-        """The text of a comment as it may stand in a method: a brace without its pair or a \\ at the end would break the file."""
-        depth = 0
-        for c in text:
+        """
+        The text of a comment as it may stand in a method: a brace without its pair or a \\ at the end would break the file.
+        A brace after a \\ is no brace to Tcl already.
+        """
+        depth, parts = 0, re.findall(r"\\.|[^\\]|\\$", text)
+        for c in parts:
             depth += (c == "{") - (c == "}")
             if depth < 0:
                 break
-        return (re.sub(r"[{}]", r"\\\g<0>", text) if depth else text).rstrip("\\").rstrip()
+        return re.sub(r"[\\\s]+$", "", "".join(f"\\{c}" if c in "{}" else c for c in parts) if depth else text)
 
     def flush(self):
         """The comments since the last statement as lines, a blank one where the text has it."""
@@ -495,6 +568,26 @@ class Translator:
         lines = [f"# TODO: {self.comment(t)}" for t in dict.fromkeys(self.todos)]
         self.todos = []
         return lines
+
+    # --- the parts of a statement ----------------------------------------------------------------------------------
+
+    @staticmethod
+    def wrong(where):
+        return AnimError(f"{where}: not a statement as the assembler of .anim takes it")
+
+    def groups(self, word, text, where):
+        """What follows a word, by its shape."""
+        m = re.fullmatch(SHAPES[word], text)
+        if not m:
+            raise self.wrong(where)
+        return m.groups()
+
+    def parts(self, text, counts, where, spaces=False):
+        """The parts of a list, as many as one of counts; spaces: with no comma in it, by spaces."""
+        made = split_top(text) if "," in text or not spaces else text.split()
+        if len(made) not in counts or not all(made):
+            raise self.wrong(where)
+        return made
 
     # --- expressions -----------------------------------------------------------------------------------------------
 
@@ -532,8 +625,18 @@ class Translator:
             self.events.append(name)
         return name
 
-    def mask(self, name):
-        return f"${name}" if name in self.consts else name
+    def mask(self, text, where, word):
+        """A mask: a number, a name of the pack as it stands, or what is worked out of defines."""
+        if re.fullmatch(r"[A-Za-z_]\w*", text):
+            if text not in self.consts:
+                return text
+            self.note(f"{word} takes {text} for the define: a mask of that name came first in .anim", where)
+        v = self.value(text, where)
+        if not v.folds:
+            if v.value is None:
+                raise AnimError(f"{where}: '{text}' must be a constant")
+            v = number(v.value)
+        return Formulas.word(v, True)
 
     def its_name(self, name, where):
         """
@@ -578,7 +681,9 @@ class Translator:
         scripts, labels, groups, keys = [], [], [], []
         for number_, raw in enumerate(self.text.splitlines(), 1):
             word, _, rest = raw.split("#", 1)[0].strip().partition(" ")
-            where = f"{self.source}:{number_}"
+            where = self.where = f"{self.source}:{number_}"
+            if word in ("script", "label", "keys"):
+                self.groups(word, rest.strip(), where)
             if word == "group":
                 groups.append((rest.partition(":")[0].strip(), where))
             elif word == "script":
@@ -590,8 +695,9 @@ class Translator:
         for name, where in scripts:
             made = name + "_" if name in TCL_WORDS else name
             self.names[name] = self.exports(self.new_name(made))
-            if made != name:
-                self.note(f"the script {name} is {self.names[name]} here, {name} is a command of Tcl: the names of the header follow", where)
+            if self.names[name] != name:
+                why = f"{name} is a command of Tcl" if made != name else "another has that name"
+                self.note(f"the script {name} is {self.names[name]} here, {why}: the names of the header follow", where)
         for name, where in groups:
             if name not in self.group_names:
                 self.group_names[name] = self.new_name(name if name not in self.taken else name + "_")
@@ -606,14 +712,16 @@ class Translator:
     # --- the text --------------------------------------------------------------------------------------------------
 
     def translated(self):
-        self.find_names()
         try:
+            self.find_names()
             self.read()
-        except (AttributeError, IndexError, KeyError, ValueError) as e:
-            raise AnimError(f"{self.where}: not a statement as the assembler of .anim takes it") from e
-        self.ends()
-        self.hits_together()
-        return self.written()
+            self.ends()
+            self.hits_together()
+            return self.written()
+        except AnimError:
+            raise
+        except Exception as e:
+            raise RuntimeError(f"{self.where}: an error of the translator, not of the text: {type(e).__name__}: {e}") from e
 
     def read(self):
         """Every line of the text, a statement each."""
@@ -633,6 +741,8 @@ class Translator:
             if in_keys is not None and word in KEYS_WORDS:
                 in_keys.append((self.flush(), self.keys_line(line, where), self.comment(beside)))
                 continue
+            if word in SHAPES:
+                self.groups(word, rest, where)
             if word in DECLARATIONS:
                 in_keys = None
             if word == "keys":
@@ -688,6 +798,8 @@ class Translator:
             v, said = self.constant(text, where)
             self.head += self.flush() + self.flush_todos() + [f"const {name} {Formulas.word(v)}" + self.after(said, beside)]
             self.consts[name] = V(f"${name}", "atom", v.kind, v.low, v.high, v.value, folds=True)
+            if v.text in self.hexes or not re.fullmatch(r"-?\d+|\$\w+", v.text):
+                self.hexes.add(f"${name}")
         elif word == "table":
             name, text = rest.split(None, 1)
             values = [self.constant(v, where)[0].value for v in (split_top(text) if "," in text else text.split())]
@@ -715,12 +827,11 @@ class Translator:
             members = [m.strip() for m in members.split(",") if m.strip()]
             return ["group", self.group_names[name.strip()]] + [self.names.get(m, m) for m in members]
         if word == "on":
-            m = re.fullmatch(r"(\w+)\s*:\s*(\w+)\s*->\s*(\w+)\s+(now|branch|end)", rest)
-            event, source, target, when = m.groups()
+            event, source, target, when = self.groups(word, rest, where)
             return ["on", self.event(event), self.source_of(source), self.names.get(target, target), when]
-        m = re.fullmatch(r"on\s+(\w+)\s*:\s*(.+)", rest)
-        how, *more = split_top(m.group(2))
-        out = ["take", self.event(m.group(1))] + how.split()
+        event, does = self.groups(word, rest, where)
+        how, *more = split_top(does)
+        out = ["take", self.event(event)] + how.split()
         if "draw" in out[3:]:
             out[3] = "-draw"
         for part in more:
@@ -760,7 +871,7 @@ class Translator:
 
         def pair(text):
             """The two operands of a statement, by a comma when there is one."""
-            return split_top(text) if "," in text else text.split()
+            return self.parts(text, (2,), where, spaces=True)
 
         if word in ("branch", "flip", "hold", "vanish"):
             return [word]
@@ -775,38 +886,39 @@ class Translator:
             to = f"::game({name[9:]})" if name.startswith("game_var.") else self.params.get(name, name)
             return [f"{'set' if word == 'set' else 'incr'} {to} {w(text, True)}"]
         if word == "goto":
-            m = re.fullmatch(r"(\w+)\s+if\s+(.+)", rest)
-            if m:
-                return [f"if {{{self.value(m.group(2), where).text}}} {{goto {self.names.get(m.group(1), m.group(1))}}}"]
-            return [f"goto {self.names.get(rest, rest)}"]
+            target, condition = self.groups(word, rest, where)
+            went = f"goto {self.names.get(target, target)}"
+            return [f"if {{{self.value(condition, where).text}}} {{{went}}}" if condition else went]
         if word in ("velocity", "accel"):
             return [f"{word} {self.words(pair(rest), where)}"]
         if word == "rotate":
             m = re.fullmatch(r"(to\s+)?(.+)", rest)
             return [f"rotate {w(m.group(2))}" + (" -to" if m.group(1) else "")]
         if word == "path":
-            m = re.fullmatch(r"x\s*:\s*(.+)", rest)
-            x, y = split_top(m.group(1))
+            x, y = self.parts(self.groups(word, rest, where)[0], (2,), where)
             made = [self.helper(f"{block.name}_{axis}", "t", [f"expr {{{self.value(text, where, path=True).text}}}"])
                     for axis, text in (("x", x), ("y", re.sub(r"^y\s*:\s*", "", y)))]
             return [f"path {' '.join(made)}"]
         if word == "steer":
-            way, tail = rest.split(None, 1)
-            m = re.fullmatch(rf"(.+?)\s+{STEER[way][2]}\s+(.+)", tail)
-            numbers = self.words(split_top(m.group(1)), where)
+            way, tail = self.groups(word, rest, where)
+            _, before, link, after = STEER[way]
+            m = re.fullmatch(rf"(.+?)\s+{link}\s+(.+)", tail)
+            if not m:
+                raise self.wrong(where)
+            numbers = self.words(self.parts(m.group(1), (before,), where), where)
             if way == "wander":
                 angle = self.params.get(m.group(2), m.group(2))
                 return [f"set {angle} [steer wander {numbers} ${angle}]"]
-            return [f"steer {way} {numbers} {self.words(split_top(m.group(2)), where)}"]
+            return [f"steer {way} {numbers} {self.words(self.parts(m.group(2), (after,), where), where)}"]
         if word == "masks":
-            return [" ".join(["masks"] + [self.mask(a) for a in args])]
+            return [" ".join(["masks"] + [self.mask(a, where, word) for a in args])]
         if word == "contact":
             return [self.contact(rest.split(), where)]
         if word == "hit":
-            m = re.fullmatch(r"(\S+)\s+on\s+(.+?)((?:\s+(?:damage|event|recoil)\s+\S+)*)", rest)
-            options = m.group(3).split()
+            mask, on, options = self.groups(word, rest, where)
+            options = options.split()
             said = [f"-{what} {w(value, True) if what == 'damage' else self.event(value)}" for what, value in zip(options[::2], options[1::2])]
-            return [" ".join(["hit", self.mask(m.group(1))] + said + [self.mask(a) for a in m.group(2).split()])]
+            return [" ".join(["hit", self.mask(mask, where, word)] + said + [self.mask(a, where, word) for a in on.split()])]
         if word == "carry":
             return [f"carry {args[0]} {args[1]}"]
         if word in ("release", "shoot"):
@@ -821,9 +933,9 @@ class Translator:
         if word == "music":
             return [self.music(args)]
         if word == "tint":
-            return [f"tint {' '.join(w(v, True) for v in split_top(rest))}"]
+            return [f"tint {' '.join(w(v, True) for v in self.parts(rest, (3,), where))}"]
         if word == "tell" and args[0] == "cell":
-            cell, event, *value = split_top(rest[4:].strip())
+            cell, event, *value = self.parts(rest[4:].strip(), (2, 3), where)
             return [" ".join(["cell tell", w(cell, True), self.event(event)] + [w(v, True) for v in value])]
         if word == "tell":
             return [f"tell holder {self.event(args[1])}"]
@@ -842,11 +954,16 @@ class Translator:
                 depth += (c == "(") - (c == ")")
                 if depth == 0:
                     break
-            return f"frame {self.word(rest[1:end], where, True)} {self.word(without_ms(rest[end + 1:]), where, True)}"
+            if depth:
+                raise self.wrong(where)
+            formula = Formula(rest[1:end], self, where)
+            for name, what in formula.named.items():
+                self.note(f"frame takes {name} for the {what}: a picture of that name came first in .anim", where)
+            return f"frame {Formulas.word(Formulas(self, where).of(formula.tree), True)} {self.word(without_ms(rest[end + 1:]), where, True)}"
         m = re.fullmatch(r"(\w+)\s+(.+?)(?:\s+at\s+(.+))?", rest)
         out = f"frame {m.group(1)} {self.word(without_ms(m.group(2)), where, True)}"
         if m.group(3):
-            at, numbers = given(split_top(m.group(3)), True)
+            at, numbers = given(self.parts(m.group(3), (2,), where), True)
             out += f" -at {{{' '.join(at)}}}" if numbers else f" -at [list {' '.join(at)}]"
         return out
 
@@ -854,8 +971,8 @@ class Translator:
         if words[0] in ("on", "off"):
             return " ".join(["contact", words[0]] + [self.event(e) for e in words[1:]])
         if words[1] == "off":
-            return f"contact unwatch {self.mask(words[0])}"
-        out = ["contact watch", self.mask(words[0]), words[1]]
+            return f"contact unwatch {self.mask(words[0], where, 'contact')}"
+        out = ["contact watch", self.mask(words[0], where, "contact"), words[1]]
         first = words[-1] if words[-3:-1] == ["first", "within"] else None
         for what, value in zip(words[2::2], words[3::2]):
             if what in ("on", "off"):
@@ -876,11 +993,16 @@ class Translator:
 
     def appear(self, rest, where, given):
         body, *pairs = re.split(r"\s+with\s+", rest, maxsplit=1)
-        kind, event, x, y, *left = split_top(body)
+        kind, event, x, y, *left = self.parts(body, (4, 5), where)
+        if left not in ([], ["left"]):
+            raise self.wrong(where)
         out = f"appear {kind} {self.event(event)} {self.word(x, where)} {self.word(y, where)}" + (" -left" if left else "")
         if not pairs:
             return out
-        names, values = zip(*(re.split(r"\s*=\s*", item, maxsplit=1) for item in split_top(pairs[0])))
+        given_to = [re.split(r"\s*=\s*", item, maxsplit=1) for item in split_top(pairs[0])]
+        if not all(len(pair) == 2 and all(pair) for pair in given_to):
+            raise self.wrong(where)
+        names, values = zip(*given_to)
         self.other = kind
         names = [self.its_name(n, where) for n in names]
         values, numbers = given(values, True)
@@ -888,14 +1010,15 @@ class Translator:
         return out + (f" -with {{{listed}}}" if numbers else f" -with [list {listed}]")
 
     def sense(self, rest, where, block):
-        m = re.fullmatch(r"(\w+)\s+within\s+(.+?)(\s+seen)?(?:\s+where\s+(.+?))?\s+into\s+(.+)", rest)
-        kind, radius, seen, condition, into = m.groups()
+        kind, radius, seen, condition, into = self.groups("sense", rest, where)
         self.other = kind
         arguments = [self.argument(a) for a in ("found", "dx", "dy")]
         outs, copies = [], []
         for item in split_top(into):
             name, is_copy, text = (t.strip() for t in item.partition("="))
             to = self.params.get(name, name)
+            if not name or is_copy and (name == "_" or not text) or not is_copy and (copies or len(outs) == 3):
+                raise self.wrong(where)
             if is_copy:
                 copies.append(f"    set {to} {self.word(text, where, True)}")
             elif name != "_":
@@ -921,6 +1044,8 @@ class Translator:
         m = re.fullmatch(r"(.*?)\s+if\s+(.+)", line)
         done = []
         for part in split_top(m.group(1) if m else line):
+            if not re.fullmatch(KEYS_ACTION, part):
+                raise self.wrong(where)
             what, _, operand = part.partition(" ")
             done.append(None if what == "stop" else f"send {self.event(operand.strip())}" if what == "event"
                         else f"signal {self.word(operand, where, True)}" if what == "signal" else "key use " + " ".join(operand.replace(",", " ").split()))
@@ -992,11 +1117,11 @@ class Translator:
                 b.lines[at:at + 1] = [f"# {c}" for c in b.lines[at].split("  ;# ")[1:]]
             elif not last and k + 1 < len(self.blocks):
                 b.lines.append(f"tailcall my {self.names[self.blocks[k + 1].name]}")
-            elif not last:  # past the end of its code an actor of .anim holds, unless the code of keys or take rules lies there
-                if self.keys or any(what == "take" for what, _ in self.declared):
-                    self.note(f"TODO: the script {b.name}, the last, ends with no goto and no hold: see where it is to go")
-                    b.lines.append("# TODO: the script ended with no goto and no hold: see where it is to go")
-                b.lines.append("hold")
+            elif not last:
+                # past the end of its code an actor of .anim runs into the code of keys and take, or stands there and takes no
+                # transition that waits for an end
+                self.note(f"TODO: the script {b.name}, the last, ends with no goto and no hold: see where it is to go")
+                b.lines += ["# TODO: the script ended with no goto and no hold: see where it is to go", "hold"]
 
     def hits_together(self):
         """Hits said apart in one step: in .anim the later took the place of the earlier, in Tcl all of a step go together."""
@@ -1093,7 +1218,7 @@ def main():
         text = f.read()
     try:
         made, notes = translate(text, a.cls or re.sub(r"\W", "_", source.rsplit(".", 1)[0]).upper(), source)
-    except AnimError as e:
+    except (AnimError, RuntimeError) as e:
         sys.exit(str(e))
     for note in notes:
         print(note, file=sys.stderr)

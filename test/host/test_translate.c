@@ -1,9 +1,10 @@
 /*
  * Scripts of .anim beside their translation into Tcl (tools/dgx_ge_anim_tcl.py), as test_translate.py puts them into two
  * packs of the same names and numbers: was.pack has the kinds in .anim, now.pack the same kinds translated. Every script of
- * every kind is played for five seconds, alone and then with each event of the pack sent to it again and again, by 5 ms at
- * a time, a player pressing buttons all the while: the two actors are the same in all a game sees of them at every moment,
- * with the dice, the variables of the game and the pockets of their machines, and they tell the game the same.
+ * every kind is played for five seconds, alone and then with each event of the pack sent to it again and again (kinds.txt
+ * says how many of them: a kind that has none of its own is played alone), by 5 ms at a time, a player pressing buttons all
+ * the while: the two actors are the same in all a game sees of them at every moment, with the dice, the variables of the
+ * game and the pockets of their machines, and they tell the game the same.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -261,14 +262,14 @@ int main(int argc, char **argv)
     }
     snprintf(path, sizeof path, "%s/kinds.txt", argv[1]);
     list = fopen(path, "r");
-    CHECK(list && fscanf(list, "%d %d %d %d", &scripts_blob, &vars_blob, &events, &timer_names) == 4);
+    CHECK(list && fscanf(list, "%d %d %d", &scripts_blob, &vars_blob, &timer_names) == 3);
     if (!list || !opened(&was, argv[1], "was", timer_names) || !opened(&now, argv[1], "now", timer_names)) return EXIT_FAILURE;
     CHECK(dgx_tcl_init(&tcl, &config) == DGX_TCL_OK);
     CHECK(dgx_ge_scripts_load(&now.scripts, &tcl, &now.pack, scripts_blob, vars_blob >= 0 ? &now.vars : NULL));
     now.kinds.scripts = &now.scripts;
     dgx_ge_expr_ask   = answer_to;
 
-    while (fscanf(list, "%63s %d %d", kind, &blob, &scripts) == 3) {
+    while (fscanf(list, "%63s %d %d %d", kind, &blob, &scripts, &events) == 4) {
         kinds++;
         for (int script = 0; script < scripts; script++)
             for (int event = -1; event < events; event++, runs++)
