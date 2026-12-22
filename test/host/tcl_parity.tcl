@@ -1,6 +1,8 @@
 # The scripts of parity.anim as the methods of a class, each to do the same: the end of a method is the end of its
 # script, which begins again. The events are in another order than there, so their numbers here are not the pack's.
 enum event go stop hit
+# the questions to the game, in the order of parity.anim
+enum game strength depth far low
 
 oo::class create PARITY {
     variable steps hurts x y
@@ -111,6 +113,50 @@ oo::class create PARITY {
     }
 
     method leaves {} {go lift; frame STAND 50; go door; frame WALK_1 50}
+
+    method dice {} {set steps [rnd 100]; set hurts [rnd $steps]; frame STAND 10}
+
+    method edges {} {set steps [rnd 0]; set hurts [rnd -3]; frame STAND 10; set steps [rnd 100000]; frame WALK_1 10}
+
+    method asks {} {
+        set hurts [expr {round([game depth] * 100)}]
+        set steps [game strength]
+        frame STAND 7
+        set steps [expr {round([game far] / 1000000)}]
+        set hurts [game low]
+        frame WALK_1 7
+        set hurts 0
+    }
+
+    method keys {} {
+        set steps [expr {[key held a] + [key held fwd] * 2 + [key held back] * 4 + [key held tap] * 8 + [key held r3] * 16}]
+        set hurts [expr {[key fresh a] + [key fresh fwd] * 2 + [key pressed b] * 4 + [key pressed tap] * 8 + [key pressed back] * 16}]
+        flip
+        frame STAND 7
+        set steps [expr {round([key axis lx] * 1000)}]
+        set hurts [expr {round([key axis rt] * 1000 + [key axis ry] * 100000)}]
+        rotate 90
+        frame WALK_1 7
+    }
+
+    method waits {} {set steps [timer ms clock]; set hurts [expr {[timer ms bomb] * 10 + [music playing]}]; frame STAND 7}
+
+    method bag {} {set steps [pocket count WALKER]; set hurts [pocket count 8]; frame STAND 7}
+
+    method scores {} {
+        set ::game(score) 5
+        signal 1
+        incr ::game(lives)
+        incr steps
+        incr ::game(score) $steps
+        incr ::game(score)
+        frame STAND 50
+        set hurts [expr {$::game(score) + $::game(lives)}]
+        set ::game(light) [expr {$::game(lives) % 3}]
+        set ::game(light) $::game(light)
+        frame WALK_1 50
+        incr ::game(lives)
+    }
 }
 
 # messages for the tests that listen to one of them closely: an event of the file, others appearing with params, one
@@ -147,4 +193,15 @@ oo::class create WRONG {
     method level_past {} {music volume 101; frame STAND 100}
     method level_below {} {music volume -1; frame STAND 100}
     method level_fade {} {music volume 50 -fade 65536; frame STAND 100}
+    method held_arrows {} {key held arrows; frame STAND 100}
+    method fresh_arrows {} {key fresh arrows; frame STAND 100}
+    method pressed_arrows {} {key pressed arrows; frame STAND 100}
+    method held_past {} {key held 64; frame STAND 100}
+    method held_below {} {key held -1; frame STAND 100}
+    method game_past {} {game 256; frame STAND 100}
+    method game_below {} {game -1; frame STAND 100}
+    method count_past {} {pocket count 65535; frame STAND 100}
+    method count_below {} {pocket count -1; frame STAND 100}
+    method ms_past {} {timer ms 255; frame STAND 100}
+    method ms_below {} {timer ms -1; frame STAND 100}
 }

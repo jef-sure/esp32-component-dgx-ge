@@ -1,0 +1,3 @@
+# The variables of the game of the tests, by their numbers: the structure the scripts see as ::game.
+include tcl_game.h
+struct game tcl_game_t {score int32} {lives int32} {light int32}

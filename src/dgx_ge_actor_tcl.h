@@ -76,9 +76,20 @@ bool dgx_ge_actor_tcl_appear(dgx_ge_actor_t *a, uint16_t kind, uint8_t event, fl
 /*
  * A param of the actor set at the moment of the step: the game told of a change, unless the step is a rehearsal; told
  * at the next command, or as the light context stops, since the write runs inside the interpreter, where the game may
- * not step an actor of Tcl. Each of the functions above, and the say, tells those first.
+ * not step an actor of Tcl. Each of the functions above, and the say, tells those first, and after them the variables
+ * of the game changed (dgx_ge_actor_tcl_var_set).
  */
 void dgx_ge_actor_tcl_param_set(dgx_ge_actor_t *a, int param, int32_t value);
+
+/*
+ * May a script write a variable of the game now, whose owner (of the light context, or of the call from C) is given;
+ * changes: the value is another than it has. False in a rehearsal of that actor. In a step the game hears, a change is
+ * marked, to be told as the params are, after them. Of no actor that steps, NULL too: true, and nobody is told.
+ */
+bool dgx_ge_actor_tcl_var_set(const void *owner, int var, bool changes);
+
+/* How many of a kind the actor has in its pockets, 0 with none; kind 0xFFFF: how many it is itself. */
+int dgx_ge_actor_tcl_count(const dgx_ge_actor_t *a, uint16_t kind);
 
 /* Turned by so many degrees (to the nearest multiple of 90, a half away from zero), from where it faces, or with `to` from none. */
 void dgx_ge_actor_tcl_rotate(dgx_ge_actor_t *a, float degrees, bool to);

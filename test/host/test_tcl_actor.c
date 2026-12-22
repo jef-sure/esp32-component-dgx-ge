@@ -3,6 +3,7 @@
  * the actor, its music and its timers, loads a module whose class HOP has a method that pauses on a frame, and finds
  * the class. The module is build/tcl_hop.dgxt, which the Makefile compiles from tcl_hop.tcl. Then actors of the class
  * STEP step by their light contexts: a frame pauses one for its time, the end of a method is the end of its script.
+ * The variables of a game are linked to the scripts as ::game (tcl_game.tcmd names the first of them).
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,6 +15,8 @@
 #include "dgx_ge_actor_cmds.h"
 #include "dgx_ge_music_cmds.h"
 #include "dgx_ge_timer_cmds.h"
+#include "dgx_ge_game.h"
+#include "tcl_game_desc.h"
 #include "hello_bot.h"
 
 typedef struct {
@@ -887,6 +890,178 @@ static void world_replay(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char 
     CHECK(errors == 0);
 }
 
+/* the variables of a game, as many as a pack may have: score, lives, light, v3 to v254 */
+enum { GAME_VARS = 255 };
+static int32_t       game_values[GAME_VARS];
+static dgx_ge_vars_t game_store = {.values = game_values, .count = GAME_VARS};
+
+/* linked once the game has given its store, by a description of its int32_t variables and no other, once */
+static void game_linked(dgx_tcl_t *tcl)
+{
+    static char             names[GAME_VARS][8];
+    static dgx_tcl_field_t  fields[GAME_VARS];
+    static dgx_tcl_struct_t desc = {"game", fields, GAME_VARS};
+
+    for (int i = 0; i < GAME_VARS; i++) {
+        snprintf(names[i], sizeof names[i], "v%d", i);
+        fields[i] = i < game_desc.count ? game_desc.fields[i] : (dgx_tcl_field_t){names[i], (uint32_t)i * 4, 4, DGX_TCL_FIELD_INT32};
+    }
+    errors = 0;
+    CHECK(dgx_ge_game_vars == NULL && !dgx_ge_game_vars_link(tcl, &desc));
+    dgx_ge_game_vars = &game_store;
+    CHECK(!dgx_ge_game_vars_link(tcl, NULL));
+    CHECK(!dgx_ge_game_vars_link(tcl, &game_desc)); /* of another count */
+    fields[7].kind = DGX_TCL_FIELD_FLOAT;
+    CHECK(!dgx_ge_game_vars_link(tcl, &desc));
+    fields[7].kind   = DGX_TCL_FIELD_INT32;
+    fields[7].offset = 32;
+    CHECK(!dgx_ge_game_vars_link(tcl, &desc));
+    fields[7].offset = 28;
+    CHECK(errors == 0);
+    CHECK(dgx_ge_game_vars_link(tcl, &desc));
+    CHECK(errors == 0);
+    CHECK(!dgx_ge_game_vars_link(tcl, &desc)); /* the name is taken: the interpreter says so */
+    CHECK(errors == 1);
+    errors = 0;
+}
+
+/* what the game was told, by whom, and what it does inside the first message of a kind */
+typedef struct {
+    struct {
+        const dgx_ge_actor_t *who;
+        int                   what, value;
+    } said[2 * GAME_VARS];
+    int             count;
+    int             on; /* the kind of message answered once, -1 none */
+    bool            hit;
+    dgx_ge_actor_t *stepped, *rehearsed;
+    dgx_tcl_t      *tcl;
+    dgx_tcl_proc_t  called;
+} game_log_t;
+
+static void hear_game(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
+{
+    game_log_t *l = ctx;
+    CHECK(l->count < 2 * GAME_VARS);
+    if (l->count >= 2 * GAME_VARS) return;
+    l->said[l->count].who     = actor;
+    l->said[l->count].what    = what;
+    l->said[l->count++].value = value;
+    if (l->on != (int)what) return;
+    l->on = -1;
+    if (l->hit) CHECK(dgx_ge_actor_event(actor, 0, at_ms, hear_game, ctx));
+    if (l->stepped) dgx_ge_actor_advance(l->stepped, at_ms, hear_game, ctx);
+    if (l->rehearsed) dgx_ge_actor_rehearse(l->rehearsed, at_ms + 1000);
+    if (l->tcl) CHECK(dgx_tcl_proc_call(l->tcl, l->called, NULL, NULL, 0, 100, NULL) == DGX_TCL_CALLED_NUMBER);
+}
+
+static bool said_is(const game_log_t *l, int i, const dgx_ge_actor_t *who, dgx_ge_anim_say_t what, int value)
+{
+    return i < l->count && l->said[i].who == who && l->said[i].what == (int)what && l->said[i].value == value;
+}
+
+/*
+ * The variables of the game written by scripts: the game told of each that changed before the next thing the script
+ * says or as its step stops, once, the params first; a rehearsal writes none and is not heard, whoever speaks around it;
+ * a script of no actor writes them and tells nobody.
+ */
+static void game_vars(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
+{
+    enum { SCORES, ORDER, MANY, WHOLE, LAST, LED, SCRIPTS };
+    static const char *const names[SCRIPTS] = {"scores", "order", "many", "whole", "last", "led"};
+    static const uint8_t     rules[]        = {0, SCORES, LED + 1, DGX_GE_WHEN_NOW, 0, LAST, LED + 1, DGX_GE_WHEN_NOW};
+    static game_log_t        l;
+    dgx_tcl_proc_t           methods[SCRIPTS];
+    const dgx_tcl_proc_t     bonus = dgx_tcl_proc_find(tcl, unit, "bonus", 5);
+    dgx_ge_anim_t            kind;
+    dgx_ge_actor_t           a, b;
+
+    kind_of(&kind, tcl, unit, procs, "GAME", methods, names, SCRIPTS,
+            (dgx_ge_kind_parts_t){.params = 1, .rules = rules, .rule_count = 2, .events = 1});
+    errors = 0;
+#define BEGIN(...) (memset(game_values, 0, sizeof game_values), l = (game_log_t){__VA_ARGS__})
+#define START(actor, script) dgx_ge_actor_start(&actor, &kind, script, 0, 0, 0)
+
+    BEGIN(.on = -1);
+    START(a, SCORES);
+    dgx_ge_actor_advance(&a, 0, hear_game, &l);
+    CHECK(game_values[0] == 6 && l.count == 3);
+    CHECK(said_is(&l, 0, &a, DGX_GE_ANIM_VAR, 0) && said_is(&l, 1, &a, DGX_GE_ANIM_SIGNAL, 1) && said_is(&l, 2, &a, DGX_GE_ANIM_VAR, 0));
+    /* the one written after the last command, told as the method ends; then the next round */
+    dgx_ge_actor_advance(&a, 100, hear_game, &l);
+    CHECK(game_values[0] == 6 && l.count == 7);
+    CHECK(said_is(&l, 3, &a, DGX_GE_ANIM_VAR, 0) && said_is(&l, 4, &a, DGX_GE_ANIM_VAR, 0) && said_is(&l, 5, &a, DGX_GE_ANIM_SIGNAL, 1));
+    /* unheard it writes, and nothing is left to tell the one who listens later */
+    dgx_ge_actor_advance(&a, 200, NULL, NULL);
+    CHECK(game_values[0] == 6 && l.count == 7);
+
+    /* the param first, then the variables by their numbers, each once; one given what it has, not at all */
+    BEGIN(.on = -1);
+    START(a, ORDER);
+    dgx_ge_actor_advance(&a, 0, hear_game, &l);
+    CHECK(l.count == 4 && said_is(&l, 0, &a, DGX_GE_ANIM_PARAM, 0) && said_is(&l, 1, &a, DGX_GE_ANIM_VAR, 0));
+    CHECK(said_is(&l, 2, &a, DGX_GE_ANIM_VAR, 2) && said_is(&l, 3, &a, DGX_GE_ANIM_SOUND, 3));
+    CHECK(game_values[0] == 9 && game_values[1] == 0 && game_values[2] == 2);
+
+    /* every variable a pack may have, at once */
+    BEGIN(.on = -1);
+    START(a, MANY);
+    dgx_ge_actor_advance(&a, 0, hear_game, &l);
+    CHECK(l.count == GAME_VARS + 1 && said_is(&l, GAME_VARS, &a, DGX_GE_ANIM_SIGNAL, 2));
+    for (int i = 0; i < GAME_VARS; i++) CHECK(said_is(&l, i, &a, DGX_GE_ANIM_VAR, i));
+    CHECK(game_values[0] == 1 && game_values[254] == 254);
+
+    /* the structure written whole, one variable of it changed */
+    BEGIN(.on = -1);
+    START(a, WHOLE);
+    dgx_ge_actor_advance(&a, 0, hear_game, &l);
+    CHECK(l.count == 1 && said_is(&l, 0, &a, DGX_GE_ANIM_VAR, 2) && game_values[2] == 8);
+
+    /* answered with an event at once: the new script instead of the rest of the step, or after its end */
+    BEGIN(.on = DGX_GE_ANIM_VAR, .hit = true);
+    START(a, SCORES);
+    dgx_ge_actor_advance(&a, 0, hear_game, &l);
+    CHECK(l.count == 1 && a.script == LED && a.image == 2 && a.due_ms == 100 && game_values[0] == 5);
+    BEGIN(.on = DGX_GE_ANIM_VAR, .hit = true);
+    START(a, LAST);
+    advance_to(&a, 0, 100, 50, hear_game, &l);
+    CHECK(l.count == 1 && a.script == LED && a.image == 2 && a.due_ms == 200 && game_values[2] == 1);
+
+    /* another steps inside what the first tells: each tells its own changes, those of the first not lost */
+    BEGIN(.on = DGX_GE_ANIM_VAR, .stepped = &b);
+    START(a, ORDER);
+    START(b, WHOLE);
+    dgx_ge_actor_advance(&a, 0, hear_game, &l);
+    CHECK(l.count == 5 && said_is(&l, 1, &a, DGX_GE_ANIM_VAR, 0) && said_is(&l, 2, &b, DGX_GE_ANIM_VAR, 2));
+    CHECK(said_is(&l, 3, &a, DGX_GE_ANIM_VAR, 2) && said_is(&l, 4, &a, DGX_GE_ANIM_SOUND, 3));
+
+    /* a rehearsal, by itself and inside what another says, whose own writes go on */
+    BEGIN(.on = -1);
+    START(b, SCORES);
+    dgx_ge_actor_rehearse(&b, 1000);
+    CHECK(game_values[0] == 0 && b.due_ms == 1100 && l.count == 0);
+    START(b, MANY);
+    dgx_ge_actor_rehearse(&b, 0);
+    for (int i = 0; i < GAME_VARS; i++) CHECK(game_values[i] == 0);
+    BEGIN(.on = DGX_GE_ANIM_SIGNAL, .rehearsed = &b);
+    START(a, SCORES);
+    START(b, WHOLE);
+    dgx_ge_actor_advance(&a, 0, hear_game, &l);
+    CHECK(game_values[0] == 6 && game_values[2] == 0 && b.due_ms == 1100);
+    CHECK(l.count == 3 && said_is(&l, 2, &a, DGX_GE_ANIM_VAR, 0));
+
+    /* a script of no actor, by itself and inside what an actor says */
+    BEGIN(.on = DGX_GE_ANIM_SIGNAL, .tcl = tcl, .called = bonus);
+    CHECK(dgx_tcl_proc_call(tcl, bonus, NULL, NULL, 0, 100, NULL) == DGX_TCL_CALLED_NUMBER);
+    CHECK(game_values[0] == 10 && l.count == 0);
+    START(a, MANY);
+    dgx_ge_actor_advance(&a, 0, hear_game, &l);
+    CHECK(game_values[0] == 21 && l.count == GAME_VARS + 1);
+    CHECK(errors == 0);
+#undef START
+#undef BEGIN
+}
+
 /* a class with more variables than an actor holds is refused when the module is loaded, so its code never runs */
 static void too_many_variables(dgx_tcl_t *tcl, const char *path)
 {
@@ -920,6 +1095,7 @@ static void link_and_load(const char *path, const char *procs, const char *big)
     CHECK(dgx_tcl_add_commands(&tcl, &dgx_ge_tcl_commands, NULL) == DGX_TCL_OK);
     CHECK(dgx_tcl_add_commands(&tcl, &dgx_ge_tcl_music_commands, NULL) == DGX_TCL_OK);
     CHECK(dgx_tcl_add_commands(&tcl, &dgx_ge_tcl_timer_commands, NULL) == DGX_TCL_OK);
+    game_linked(&tcl);
     CHECK(dgx_tcl_load(&tcl, module, size, &unit) == DGX_TCL_OK);
     CHECK(dgx_tcl_class_find(&tcl, &unit, "HOP", 3).id != 0);
     CHECK(dgx_tcl_class_find(&tcl, &unit, "NONE", 4).id == 0);
@@ -959,6 +1135,7 @@ static void link_and_load(const char *path, const char *procs, const char *big)
     rehearse_silent(&tcl, &unit, procs);
     world_replay(&tcl, &unit, procs);
     hello_trace_equal(&tcl, &unit, procs);
+    game_vars(&tcl, &unit, procs);
     too_many_variables(&tcl, big);
     dgx_tcl_deinit(&tcl);
     free(module);

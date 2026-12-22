@@ -16,6 +16,7 @@ MASKS = {"BODY": 0, "FEET": 1, "TIP": 2}
 KIND = ("WALKER", 7)  # the animation itself as a kind of the pack: its scripts make more of it appear
 TIMERS = ["clock", "bomb"]
 MUSICS = ["theme", "boss"]
+GAME_VARS = ["score", "lives", "light"]  # as tcl_game.tcmd has them
 EXITS = {"door": 3, "lift": 4}  # go <exit> of tcl_parity.tcl; in parity.anim the signal it is
 
 
@@ -30,7 +31,7 @@ def names(name, items):
 
 source, out = sys.argv[1], sys.argv[2]
 with open(source, encoding="utf-8") as f:
-    made = assemble(f.read(), images=IMAGES, masks=MASKS, own=KIND, timers=TIMERS, musics=MUSICS)
+    made = assemble(f.read(), images=IMAGES, masks=MASKS, own=KIND, timers=TIMERS, musics=MUSICS, game_vars=GAME_VARS)
 
 blob = made.blob
 scripts, events, params, _, rules, pockets, stack = struct.unpack_from("<HHHHHBB", blob, 6)

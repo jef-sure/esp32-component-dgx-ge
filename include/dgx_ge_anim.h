@@ -511,7 +511,7 @@ typedef enum {
      */
     DGX_GE_ANIM_MUSIC       = 15,
     DGX_GE_ANIM_MUSIC_LEVEL = 16,
-    DGX_GE_ANIM_VAR         = 17, /* a variable of the game (the value: its number) has changed by the script (set, add game_var.<name>) */
+    DGX_GE_ANIM_VAR         = 17, /* a variable of the game (the value: its number) has changed by the script (set, add game_var.<name>; of Tcl ::game(<name>)) */
     /*
      * a tint of the frame (tint): the value its layer, dgx_ge_anim_said 0 the color (RGB888), 1 how much of it (0..255,
      * 0 none); the game's frame takes it (dgx_ge_frame_said)
@@ -521,7 +521,8 @@ typedef enum {
 
 /*
  * The numbers of the step being said (tell cell: 0 the cell, 1 the value; press, clear: 0 the cell; appear: x, y,
- * kind, left; music, its level: 0 the ms), worked out as it is made; good only in the say of it.
+ * kind, left; music, its level: 0 the ms), worked out as it is made; good only in the say of it, and there to be read
+ * before the game steps another actor (dgx_ge_actor_advance, dgx_ge_actor_event): the step of that one may write its own.
  */
 int32_t dgx_ge_anim_said(int i);
 

@@ -2,6 +2,8 @@
 # class. One more script is a script here, a method of the same name there, and a tape of events in the test. The
 # names of pictures, masks, timers, musics and of the kind are given by make_parity.py, to both.
 event stop, hit, go
+# questions to the game, in the order test_tcl_parity.c answers them
+game strength depth far low
 
 param steps 2
 param hurts 0
@@ -139,7 +141,75 @@ script leaves
     frame WALK_1 50ms
     goto leaves
 
-group up: stand, walk, turned, tints, tells, cells, appears, gifts, kept, timers, musics, leaves
+# two hundred throws of the dice in a second, the second of each two up to what the first gave
+script dice
+    set steps rnd(100)
+    set hurts rnd(steps)
+    frame STAND 10ms
+    goto dice
+
+# the dice cast at 0, not below it; past the numbers they have
+script edges
+    set steps rnd(0)
+    set hurts rnd(0 - 3)
+    frame STAND 10ms
+    set steps rnd(100000)
+    frame WALK_1 10ms
+    goto edges
+
+# whole answers and a fraction, one past 32 bits and the least of them, one by who asks
+script asks
+    set hurts game.depth * 100
+    set steps game.strength
+    frame STAND 7ms
+    set steps game.far / 1000000
+    set hurts game.low
+    frame WALK_1 7ms
+    set hurts 0
+    goto asks
+
+# the buttons, the arrows by the way it faces, the pointer; then the axes
+script keys
+    set steps key(a) + key(fwd) * 2 + key(back) * 4 + key(tap) * 8 + key(r3) * 16
+    set hurts fresh(a) + fresh(fwd) * 2 + pressed(b) * 4 + pressed(tap) * 8 + pressed(back) * 16
+    flip
+    frame STAND 7ms
+    set steps axis(lx) * 1000
+    set hurts axis(rt) * 1000 + axis(ry) * 100000
+    rotate 90
+    frame WALK_1 7ms
+    goto keys
+
+# a timer that goes, is held and goes no more, one that never does; the music
+script waits
+    set steps timer(clock)
+    set hurts timer(bomb) * 10 + music
+    frame STAND 7ms
+    goto waits
+
+script bag
+    set steps count(WALKER)
+    set hurts count(8)
+    frame STAND 7ms
+    goto bag
+
+# variables of the game written before what is said, among params, twice, and at the end of the script
+script scores
+    set game_var.score 5
+    signal 1
+    add game_var.lives 1
+    add steps 1
+    add game_var.score steps
+    add game_var.score 1
+    frame STAND 50ms
+    set hurts game_var.score + game_var.lives
+    set game_var.light game_var.lives % 3
+    set game_var.light game_var.light
+    frame WALK_1 50ms
+    add game_var.lives 1
+    goto scores
+
+group up: stand, walk, turned, tints, tells, cells, appears, gifts, kept, timers, musics, leaves, dice, edges, asks, keys, waits, bag, scores
 
 on stop: walk -> stand branch
 on stop: turned -> stand end

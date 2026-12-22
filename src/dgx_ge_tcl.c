@@ -2,8 +2,9 @@
  * The commands in C of an actor of Tcl (src/tcl/dgx_ge_actor.tcmd, dgx_ge_music.tcmd, dgx_ge_timer.tcmd): the functions
  * dgx_tclc -H declares for them. The owner of each is the actor whose light context runs the method of its script
  * (dgx_ge_anim.c, tcl_steps). A frame, the moves between frames, what a script tells the game (signals, sounds, music,
- * tints, timers, cells, its holder, others that appear), and the transitions do what the steps of the code do, with the
- * params, the fields, the turns and the velocities; the other commands do nothing yet and answer OK.
+ * tints, timers, cells, its holder, others that appear), the transitions, and what it asks (the game, its dice, keys,
+ * timers, music, how many of a kind it has) do what the steps and the expressions of the code do, with the params, the
+ * variables of the game, the fields, the turns and the velocities; the other commands do nothing yet and answer OK.
  * Copyright (c) 2026 Anton Petrusevich
  *     Author: Anton Petrusevich
  */
@@ -13,7 +14,9 @@
 
 #include "dgx_ge_actor_cmds.h"
 #include "dgx_ge_actor_tcl.h"
+#include "dgx_ge_expr.h"
 #include "dgx_ge_frame.h"
+#include "dgx_ge_game.h"
 #include "dgx_ge_music_cmds.h"
 #include "dgx_ge_timer_cmds.h"
 
@@ -284,8 +287,8 @@ dgx_tcl_status_t dgx_ge_tcl_stow(dgx_tcl_call_t *call, int32_t p)
 
 dgx_tcl_status_t dgx_ge_tcl_count(dgx_tcl_call_t *call, int32_t k)
 {
-    (void)call;
-    return DGX_TCL_OK;
+    if (!within(call, "pocket count", k, 0, UINT16_MAX - 1)) return DGX_TCL_ERROR; /* the last is no kind: how many the actor itself is */
+    return dgx_tcl_return_int(call, dgx_ge_actor_tcl_count(call->owner, (uint16_t)k));
 }
 
 dgx_tcl_status_t dgx_ge_tcl_keep(dgx_tcl_call_t *call)
@@ -446,40 +449,45 @@ dgx_tcl_status_t dgx_ge_tcl_go(dgx_tcl_call_t *call, int32_t e)
     return say(call, "go", DGX_GE_ANIM_SIGNAL, e);
 }
 
+/* the answer of the game: an integer when it is whole and within 32 bits, else a float */
 dgx_tcl_status_t dgx_ge_tcl_game(dgx_tcl_call_t *call, int32_t q)
 {
-    (void)call;
-    return DGX_TCL_OK;
+    if (!within(call, "game", q, 0, 255)) return DGX_TCL_ERROR;
+    const float v = dgx_ge_expr_ask ? dgx_ge_expr_ask(q, call->owner, dgx_ge_expr_ask_ctx) : 0;
+    return v >= -2147483648.0f && v < 2147483648.0f && v == truncf(v) ? dgx_tcl_return_int(call, (int32_t)v) : dgx_tcl_return_float(call, v);
 }
 
 dgx_tcl_status_t dgx_ge_tcl_rnd(dgx_tcl_call_t *call, int32_t n)
 {
-    (void)call;
-    return DGX_TCL_OK;
+    return dgx_tcl_return_int(call, dgx_ge_expr_rnd(n));
+}
+
+/* a button read one of the ways KEY_*: one of a pad, the pointer, or an arrow by the way it faces; the four arrows (32) are no one button */
+static dgx_tcl_status_t key(dgx_tcl_call_t *call, const char *name, int32_t b, unsigned how)
+{
+    if (!within(call, name, b, 0, 31)) return DGX_TCL_ERROR;
+    return dgx_tcl_return_bool(call, dgx_ge_expr_key((unsigned)b | how << 5, call->owner) != 0);
 }
 
 dgx_tcl_status_t dgx_ge_tcl_held(dgx_tcl_call_t *call, int32_t b)
 {
-    (void)call;
-    return DGX_TCL_OK;
+    return key(call, "key held", b, KEY_HELD);
 }
 
 dgx_tcl_status_t dgx_ge_tcl_fresh(dgx_tcl_call_t *call, int32_t b)
 {
-    (void)call;
-    return DGX_TCL_OK;
+    return key(call, "key fresh", b, KEY_FRESH);
 }
 
 dgx_tcl_status_t dgx_ge_tcl_pressed(dgx_tcl_call_t *call, int32_t b)
 {
-    (void)call;
-    return DGX_TCL_OK;
+    return key(call, "key pressed", b, KEY_PRESSED);
 }
 
+_Static_assert(DGX_GE_TCL_A_LX == (int)DGX_GE_AXIS_LX && DGX_GE_TCL_A_RT == (int)DGX_GE_AXIS_RT, "the axes of key axis in the order of the input's");
 dgx_tcl_status_t dgx_ge_tcl_axis(dgx_tcl_call_t *call, dgx_ge_tcl_a_t a)
 {
-    (void)call;
-    return DGX_TCL_OK;
+    return dgx_tcl_return_float(call, dgx_ge_expr_axis(a));
 }
 
 dgx_tcl_status_t dgx_ge_tcl_use(dgx_tcl_call_t *call, dgx_tcl_ints_t keys)
@@ -521,8 +529,7 @@ dgx_tcl_status_t dgx_ge_tcl_music_volume(dgx_tcl_call_t *call, int32_t percent, 
 
 dgx_tcl_status_t dgx_ge_tcl_music_playing(dgx_tcl_call_t *call)
 {
-    (void)call;
-    return DGX_TCL_OK;
+    return dgx_tcl_return_int(call, dgx_ge_expr_music());
 }
 
 /* a message of a timer of the pack, one of its 255 at most */
@@ -552,10 +559,29 @@ dgx_tcl_status_t dgx_ge_tcl_timer_go(dgx_tcl_call_t *call, int32_t t)
     return timer(call, "timer go", DGX_GE_ANIM_TIMER_GO, t);
 }
 
+/* at the moment of the step, as a timer of an expression is read */
 dgx_tcl_status_t dgx_ge_tcl_timer_ms(dgx_tcl_call_t *call, int32_t t)
 {
-    (void)call;
-    return DGX_TCL_OK;
+    if (!within(call, "timer ms", t, 0, 254)) return DGX_TCL_ERROR;
+    return dgx_tcl_return_int(call, dgx_ge_expr_timer((unsigned)t, ((const dgx_ge_actor_t *)call->owner)->due_ms));
+}
+
+/* before a script writes a variable of the game: a rehearsal leaves it as it is; ctx, the values */
+static dgx_tcl_write_t var_write(void *ctx, void *owner, int field, const dgx_tcl_field_value_t *value)
+{
+    const int32_t *values = ctx;
+    return dgx_ge_actor_tcl_var_set(owner, field, value->number.i != values[field]) ? DGX_TCL_WRITE_IT : DGX_TCL_WRITE_SKIP;
+}
+
+bool dgx_ge_game_vars_link(struct dgx_tcl_t *tcl, const dgx_tcl_struct_t *desc)
+{
+    const dgx_ge_vars_t *vars = dgx_ge_game_vars;
+
+    if (!vars || !desc || desc->count != vars->count) return false;
+    for (int i = 0; i < desc->count; ++i)
+        if (desc->fields[i].kind != DGX_TCL_FIELD_INT32 || desc->fields[i].offset != (uint32_t)i * sizeof vars->values[0]) return false;
+    return dgx_tcl_link_struct(tcl, "game", vars->values, desc, NULL, vars->values) == DGX_TCL_OK &&
+           dgx_tcl_link_before(tcl, "game", var_write) == DGX_TCL_OK;
 }
 
 #endif /* DGX_GE_TCL */

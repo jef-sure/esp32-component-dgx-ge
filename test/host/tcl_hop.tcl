@@ -84,3 +84,24 @@ oo::class create HELPER {
     method inner {} {signal 1}
     method other {} {frame 2 100}
 }
+
+# a kind that writes the variables of the game, ::game: each before what the script says, and after all it says
+oo::class create GAME {
+    variable n
+    method scores {} {set ::game(score) 5; signal 1; incr ::game(score); frame 1 100; incr ::game(score)}
+    method order {} {set ::game(light) 1; set ::game(score) 9; set n 4; incr ::game(light); set ::game(lives) $::game(lives); sound 3; frame 1 100}
+    method many {} {
+        for {set i 254} {$i > 2} {incr i -1} {set ::game(v$i) $i}
+        set ::game(light) 2
+        set ::game(lives) 1
+        incr ::game(score)
+        signal 2
+        frame 1 100
+    }
+    method whole {} {dict set ::game light 8; frame 1 100}
+    method last {} {frame 1 100; incr ::game(light)}
+    method led {} {frame 2 100}
+}
+
+# a script of no actor
+proc bonus {} {incr ::game(score) 10}

@@ -102,5 +102,23 @@ typedef struct {
 /* The arrow forward of an actor as it faces now in the scene (DGX_GE_KEY_*), or back; NULL: 0. */
 uint32_t dgx_ge_expr_arrow(const dgx_ge_actor_t *who, bool back);
 
+/*
+ * What the steps RND, KEY, AXIS, TIMER and MUSIC answer, for the commands of Tcl too. The next number of the dice of the
+ * game, 0..n; n 0 casts them as any other, below 0 (or with no dice given) they stay, and the answer is 0.
+ */
+int32_t dgx_ge_expr_rnd(int32_t n);
+
+/* A button by the code of KEY (0..31, how in bits 5-6), fwd and back by the way who faces: 1 or 0. */
+float dgx_ge_expr_key(unsigned code, const dgx_ge_actor_t *who);
+
+/* An axis of the pad, DGX_GE_AXIS_*: -1..1, a trigger 0..1. */
+float dgx_ge_expr_axis(unsigned axis);
+
+/* Milliseconds from the start of a timer of the game to a moment, that of the step which asks; -1 when none such goes. */
+int32_t dgx_ge_expr_timer(unsigned name, uint32_t at_ms);
+
+/* The music playing, -1 none. */
+int32_t dgx_ge_expr_music(void);
+
 /* The value of an expression at p, of what c gives; 0 when it is broken. */
 float dgx_ge_expr_eval(const uint8_t *p, const dgx_ge_expr_ctx_t *c);

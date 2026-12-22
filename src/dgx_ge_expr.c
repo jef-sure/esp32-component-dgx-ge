@@ -43,8 +43,7 @@ uint32_t dgx_ge_expr_arrow(const dgx_ge_actor_t *who, bool back)
     return x > 0 ? DGX_GE_KEY_RIGHT : x < 0 ? DGX_GE_KEY_LEFT : y > 0 ? DGX_GE_KEY_DOWN : DGX_GE_KEY_UP;
 }
 
-/* key(), fresh(), pressed() of a button of the input the game gave: 1 or 0. */
-static float key_value(unsigned code, const dgx_ge_actor_t *who)
+float dgx_ge_expr_key(unsigned code, const dgx_ge_actor_t *who)
 {
     const dgx_ge_input_t *in = dgx_ge_expr_input;
     const unsigned        k = code & 31u, how = code >> 5 & 3u;
@@ -53,6 +52,28 @@ static float key_value(unsigned code, const dgx_ge_actor_t *who)
     if (k == KEY_TAP) return (how == KEY_PRESSED ? in->pointer.pressed : in->pointer.down) ? 1.0f : 0.0f; /* the pointer: used by none */
     const uint32_t keys = how == KEY_HELD ? in->held : how == KEY_FRESH ? in->held & ~in->used : how == KEY_PRESSED ? in->pressed : 0;
     return (keys & key) ? 1.0f : 0.0f;
+}
+
+float dgx_ge_expr_axis(unsigned axis)
+{
+    return dgx_ge_expr_input && axis < DGX_GE_AXES ? dgx_ge_expr_input->axes[axis] * (1.0f / DGX_GE_AXIS_MAX) : 0;
+}
+
+int32_t dgx_ge_expr_rnd(int32_t n)
+{
+    if (!dgx_ge_dice || n < 0) return 0;
+    *dgx_ge_dice = *dgx_ge_dice * 214013u + 2531011u;
+    return (int32_t)((*dgx_ge_dice >> 16) % ((uint32_t)n + 1));
+}
+
+int32_t dgx_ge_expr_timer(unsigned name, uint32_t at_ms)
+{
+    return dgx_ge_timers_elapsed(dgx_ge_timers_seen, (int)name, at_ms);
+}
+
+int32_t dgx_ge_expr_music(void)
+{
+    return dgx_ge_sound_music_now(dgx_ge_expr_sound);
 }
 
 /*
@@ -115,7 +136,7 @@ float dgx_ge_expr_eval(const uint8_t *p, const dgx_ge_expr_ctx_t *c)
         case E_AMOUNT: PUSHES(0); stack[depth++] = c->count ? (float)c->count(c->who, 0xFFFF) : 1; break;
         case E_TIMER:
             PUSHES(1);
-            stack[depth++] = (float)dgx_ge_timers_elapsed(dgx_ge_timers_seen, p[i++], c->now_ms);
+            stack[depth++] = (float)dgx_ge_expr_timer(p[i++], c->now_ms);
             break;
         case E_ITS:
             PUSHES(1);
@@ -128,14 +149,13 @@ float dgx_ge_expr_eval(const uint8_t *p, const dgx_ge_expr_ctx_t *c)
             break;
         case E_AXIS:
             PUSHES(1);
-            stack[depth++] = dgx_ge_expr_input && p[i] < DGX_GE_AXES ? dgx_ge_expr_input->axes[p[i]] * (1.0f / DGX_GE_AXIS_MAX) : 0;
-            ++i;
+            stack[depth++] = dgx_ge_expr_axis(p[i++]);
             break;
-        case E_MUSIC: PUSHES(0); stack[depth++] = (float)dgx_ge_sound_music_now(dgx_ge_expr_sound); break;
+        case E_MUSIC: PUSHES(0); stack[depth++] = (float)dgx_ge_expr_music(); break;
         case E_ROTATION: PUSHES(0); stack[depth++] = c->who ? (float)dgx_ge_actor_rotation(c->who) : 0; break;
         case E_KEY:
             PUSHES(1);
-            stack[depth++] = key_value(p[i++], c->who);
+            stack[depth++] = dgx_ge_expr_key(p[i++], c->who);
             break;
         case E_IMAGE: PUSHES(0); stack[depth++] = c->who ? (float)c->who->image : -1; break;
         case E_IN: {
@@ -204,15 +224,10 @@ float dgx_ge_expr_eval(const uint8_t *p, const dgx_ge_expr_ctx_t *c)
             break;
         }
         case E_RND: {
-            /* the dice of the game: the next of its numbers, 0..n */
+            /* of the whole part of n: any below 0 is none, though it be a fraction (-0.5); past 32 bits, the most there is */
             TAKES(1);
             float *x = &stack[depth - 1];
-            if (!dgx_ge_dice || *x < 0) {
-                *x = 0;
-                break;
-            }
-            *dgx_ge_dice = *dgx_ge_dice * 214013u + 2531011u;
-            *x           = (float)((*dgx_ge_dice >> 16) % ((uint32_t)*x + 1));
+            *x       = (float)dgx_ge_expr_rnd(*x < 0 ? -1 : *x >= 2147483648.0f ? INT32_MAX : *x == *x ? (int32_t)*x : 0);
             break;
         }
         case E_JUMP:

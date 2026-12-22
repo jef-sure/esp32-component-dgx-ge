@@ -2,8 +2,9 @@
  * The two machines of actors side by side: the scripts of parity.anim, assembled into a blob of DGAN, and the class
  * PARITY of tcl_parity.tcl, whose methods are the same scripts, on the same tapes of events. Every 5 ms the two actors
  * must be the same in all a game sees of them, and what they have told the game must be the same, with the params the
- * actors they make appear are given. Then what the logs do not show: messages said one inside another, words that are
- * wrong.
+ * actors they make appear are given. Each machine has dice and variables of the game of its own, the same too; the
+ * buttons, the timers, the music and the answers of the game are one for both. Then what the logs do not show: messages
+ * said one inside another, words that are wrong, rehearsals.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,6 +14,10 @@
 #include "dgx_ge_actor_cmds.h"
 #include "dgx_ge_music_cmds.h"
 #include "dgx_ge_timer_cmds.h"
+#include "dgx_ge_game.h"
+#include "dgx_ge_pockets.h"
+#include "dgx_ge_timers.h"
+#include "tcl_game_desc.h"
 #include "parity_anim.h"
 
 #define EVERY_MS  5
@@ -41,6 +46,72 @@ typedef struct {
 
 static dgx_ge_anim_t code, tcl_kind; /* the kind of DGAN and the same of Tcl */
 static bool          visited[PARITY_SCRIPTS];
+static int           changes[PARITY_PARAMS]; /* the moments of the last run at which a param was another than before */
+
+/* what a machine changes of the game: its dice and its variables */
+enum { VARS = sizeof(tcl_game_t) / sizeof(int32_t) };
+typedef struct {
+    uint32_t      dice;
+    int32_t       values[VARS];
+    dgx_ge_vars_t vars;
+} store_t;
+static store_t store = {.vars = {.values = store.values, .count = VARS}}, store_tcl = {.vars = {.values = store_tcl.values, .count = VARS}};
+
+/* the machine that plays now has the game of its own */
+static void play_in(store_t *s)
+{
+    dgx_ge_dice      = &s->dice;
+    dgx_ge_game_vars = &s->vars;
+}
+
+/* both games as they begin */
+static void stores_begin(void)
+{
+    static const int32_t begin[VARS] = {30, 40, 50};
+    store.dice = store_tcl.dice = 20261222;
+    memcpy(store.values, begin, sizeof begin);
+    memcpy(store_tcl.values, begin, sizeof begin);
+}
+
+/* the rest of the game, which the scripts only ask, the same for both machines at a moment */
+static dgx_ge_input_t  input;
+static dgx_ge_timers_t timers;
+static int             music_playing;
+static dgx_ge_pocket_t places[] = {{.kind = PARITY_KIND, .count = 3}, {.kind = PARITY_KIND, .count = 2}, {.kind = 8, .count = 1}};
+static dgx_ge_pockets_t bag     = {.places = places, .capacity = 3};
+
+static int music_now(void *ctx)
+{
+    return *(int *)ctx;
+}
+
+/* the answers of the game, by the questions of parity.anim; strength is of the one who asks */
+static float answer_to(int what, const dgx_ge_actor_t *who, void *ctx)
+{
+    CHECK(ctx == &input);
+    switch (what) {
+    case 0: return (float)(who->image + 10);
+    case 1: return 0.25f;
+    case 2: return 3e12f;
+    case 3: return -2147483648.0f;
+    default: CHECK(!"a question of the game"); return 0;
+    }
+}
+
+/* the buttons, the axes and the music of a moment, by its number; the clock goes from 100 ms, is held from 200 to 300, stops at 400 */
+static void world_at(uint32_t t)
+{
+    const uint32_t mix = (t / EVERY_MS + 1) * 2654435761u;
+    input = (dgx_ge_input_t){.held = mix >> 8 & 0x1FFFF, .pressed = mix >> 11 & 0x1FFFF, .used = mix >> 14 & 0x1FFFF};
+    input.pointer.down    = mix >> 20 & 1;
+    input.pointer.pressed = mix >> 21 & 1;
+    for (int i = 0; i < DGX_GE_AXES; i++) input.axes[i] = (int16_t)(mix >> (2 * i));
+    music_playing = (int)(t / 70 % 3) - 1;
+    if (t == 0) dgx_ge_timers_stop(&timers, 0, DGX_GE_OWNER_GAME, 0);
+    if (t == 100) dgx_ge_timers_start(&timers, &(dgx_ge_timer_t){.kind = DGX_GE_TIMER_EVERY, .period_ms = 100000}, t);
+    if (t == 200 || t == 300) dgx_ge_timers_hold(&timers, 0, DGX_GE_OWNER_GAME, 0, t == 200, t);
+    if (t == 400) dgx_ge_timers_stop(&timers, 0, DGX_GE_OWNER_GAME, 0);
+}
 
 /* how many numbers dgx_ge_anim_said has for a message; past them it answers what an earlier message left there */
 static int numbers_of(dgx_ge_anim_say_t what)
@@ -128,26 +199,31 @@ static void write_down(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t va
     if (log->answered == (int)what + 1) dgx_ge_actor_event(actor, PARITY_EV_HIT, at_ms, write_down, log);
 }
 
+static bool of_change(const message_t *m)
+{
+    return m->what == DGX_GE_ANIM_PARAM || m->what == DGX_GE_ANIM_VAR;
+}
+
 static int message_order(const void *x, const void *y)
 {
     const message_t *a = x, *b = y;
     if (a->at_ms != b->at_ms) return a->at_ms < b->at_ms ? -1 : 1;
-    return a->value - b->value;
+    return a->what != b->what ? a->what - b->what : a->value - b->value;
 }
 
 /*
- * The log as the two machines must agree on it. DGAN tells of a param at once, at every write; Tcl at the next command
- * that speaks or as the step stops, by the numbers of the params, each once however often it was written. So where
- * params are told one after another, with no other message between them, those of one moment may come in any order
- * and any number of times: they are put in order, each kept once. Nothing else is allowed for: a param told on the
- * other side of another message, at another moment, or by one machine alone, and any other message out of its place,
- * is a difference.
+ * The log as the two machines must agree on it. DGAN tells of a param or a variable of the game at once, at every
+ * write; Tcl at the next command that speaks or as the step stops, the params by their numbers, then the variables by
+ * theirs, each once however often it was written. So where changes of these are told one after another, with no other
+ * message between them, those of one moment may come in any order and any number of times: they are put in order, each
+ * kept once. Nothing else is allowed for: a change told on the other side of another message, at another moment, or by
+ * one machine alone, and any other message out of its place, is a difference.
  */
 static void settle(log_t *log)
 {
     int kept = 0;
     for (int i = 0, end; i < log->count; i = end) {
-        for (end = i + 1; log->messages[i].what == DGX_GE_ANIM_PARAM && end < log->count && log->messages[end].what == DGX_GE_ANIM_PARAM;) ++end;
+        for (end = i + 1; of_change(&log->messages[i]) && end < log->count && of_change(&log->messages[end]);) ++end;
         qsort(log->messages + i, (size_t)(end - i), sizeof log->messages[0], message_order);
         for (int k = i; k < end; k++)
             if (k == i || message_order(&log->messages[k], &log->messages[kept - 1])) log->messages[kept++] = log->messages[k];
@@ -213,10 +289,20 @@ static int actors_differ(const char *script, uint32_t t, const dgx_ge_actor_t *a
     return n;
 }
 
+/* how many of the things a script changes of the game differ */
+static int stores_differ(const char *script, uint32_t t, bool print)
+{
+    static const char *const names[] = {"score", "lives", "light"};
+    int                      n       = field_differs(script, t, "the dice", store.dice, store_tcl.dice, print);
+    for (int i = 0; i < VARS; i++) n += field_differs(script, t, names[i], store.values[i], store_tcl.values[i], print);
+    return n;
+}
+
 /*
  * Two actors, one of each machine, from the start of the script on: both sent the events of the tape at their moments
- * and moved on by 5 ms at a time to until_ms, the same at each of those moments and by what they have told the game,
- * which answers the messages of a kind (answered: what + 1, 0 none) with a hit at once.
+ * and moved on by 5 ms at a time to until_ms, the same at each of those moments, with the dice and the variables of
+ * their games, and by what they have told the game, which answers the messages of a kind (answered: what + 1, 0 none)
+ * with a hit at once. Both have pockets from 100 ms on.
  */
 static void same(const char *script, const step_t *tape, int n, uint32_t until_ms, int answered)
 {
@@ -231,16 +317,27 @@ static void same(const char *script, const step_t *tape, int n, uint32_t until_m
     errors = heard.count = heard_tcl.count = 0;
     heard.answered = heard_tcl.answered = answered;
     spoil_numbers();
+    stores_begin();
+    memset(changes, 0, sizeof changes);
     dgx_ge_actor_start(&a, &code, first, 160, 100, 0);
     dgx_ge_actor_start(&b, &tcl_kind, first, 160, 100, 0);
     for (uint32_t t = 0; t <= until_ms; t += EVERY_MS) {
+        int32_t was[PARITY_PARAMS];
+        memcpy(was, a.params, sizeof was);
+        world_at(t);
+        if (t == 100) a.pockets = b.pockets = &bag;
         for (; sent < n && tape[sent].ms == t; sent++) {
+            play_in(&store);
             const bool taken = dgx_ge_actor_event(&a, tape[sent].event, t, write_down, &heard);
+            play_in(&store_tcl);
             CHECK(dgx_ge_actor_event(&b, tape[sent].event, t, write_down, &heard_tcl) == taken);
         }
+        play_in(&store);
         dgx_ge_actor_advance(&a, t, write_down, &heard);
+        play_in(&store_tcl);
         dgx_ge_actor_advance(&b, t, write_down, &heard_tcl);
-        if (actors_differ(script, t, &a, &b, differ < 3)) differ++;
+        if (actors_differ(script, t, &a, &b, differ < 3) + stores_differ(script, t, differ < 3)) differ++;
+        for (int i = 0; i < PARITY_PARAMS; i++) changes[i] += a.params[i] != was[i];
         visited[a.script] = true;
     }
     CHECK(differ == 0);
@@ -271,6 +368,34 @@ static void same_answered(const char *script, int n, const dgx_ge_anim_say_t *ki
 #define ANSWERED_ON(script, ...) \
     same_answered(script, (int)(sizeof((dgx_ge_anim_say_t[]){__VA_ARGS__}) / sizeof(dgx_ge_anim_say_t)), (dgx_ge_anim_say_t[]){__VA_ARGS__})
 
+/*
+ * Every script rehearsed by both machines, by 5 ms at a time: the same actors and dice at each moment, and the variables
+ * of the game as they were.
+ */
+static void rehearsed(void)
+{
+    errors = 0;
+    for (int i = 0; i < PARITY_SCRIPTS; i++) {
+        dgx_ge_actor_t a, b;
+        int            differ = 0;
+
+        stores_begin();
+        dgx_ge_actor_start(&a, &code, i, 160, 100, 0);
+        dgx_ge_actor_start(&b, &tcl_kind, i, 160, 100, 0);
+        for (uint32_t t = 0; t <= 400; t += EVERY_MS) {
+            world_at(t);
+            play_in(&store);
+            dgx_ge_actor_rehearse(&a, t);
+            play_in(&store_tcl);
+            dgx_ge_actor_rehearse(&b, t);
+            if (actors_differ(parity_scripts[i], t, &a, &b, differ < 3) + stores_differ(parity_scripts[i], t, differ < 3)) differ++;
+            CHECK(store_tcl.values[0] == 30 && store_tcl.values[1] == 40 && store_tcl.values[2] == 50);
+        }
+        CHECK(differ == 0);
+    }
+    CHECK(errors == 0);
+}
+
 static log_t log_of(int n, const message_t *messages)
 {
     log_t log = {.count = n};
@@ -280,6 +405,7 @@ static log_t log_of(int n, const message_t *messages)
 }
 #define LOG(...) log_of((int)(sizeof((message_t[]){__VA_ARGS__}) / sizeof(message_t)), (message_t[]){__VA_ARGS__})
 #define PARAM(number, ms) {.what = DGX_GE_ANIM_PARAM, .value = number, .at_ms = ms}
+#define VAR(number, ms) {.what = DGX_GE_ANIM_VAR, .value = number, .at_ms = ms}
 #define SIGNAL(number, ms) {.what = DGX_GE_ANIM_SIGNAL, .value = number, .at_ms = ms}
 
 /* what the comparison of the logs lets pass, and what it does not */
@@ -298,6 +424,17 @@ static void logs_compared(void)
     CHECK(logs_differ(&log, &signals_turned) == 4);
     const log_t shorter = LOG(PARAM(0, 0), PARAM(1, 0), SIGNAL(4, 0), PARAM(0, 100), SIGNAL(4, 100));
     CHECK(logs_differ(&log, &shorter) == 5 && logs_differ(&shorter, &log) == 5);
+    const log_t vars = LOG(VAR(1, 0), PARAM(1, 0), VAR(0, 0), VAR(1, 0), SIGNAL(4, 0), VAR(1, 100));
+    const log_t vars_by_number = LOG(PARAM(1, 0), VAR(0, 0), VAR(1, 0), SIGNAL(4, 0), VAR(1, 100));
+    CHECK(logs_differ(&vars, &vars_by_number) == -1);
+    const log_t var_past_signal = LOG(PARAM(1, 0), VAR(0, 0), SIGNAL(4, 0), VAR(1, 0), VAR(1, 100));
+    CHECK(logs_differ(&vars, &var_past_signal) == 2);
+    const log_t var_not_told = LOG(PARAM(1, 0), VAR(1, 0), SIGNAL(4, 0), VAR(1, 100));
+    CHECK(logs_differ(&vars, &var_not_told) == 1);
+    const log_t var_for_param = LOG(VAR(0, 0), VAR(1, 0), SIGNAL(4, 0), VAR(1, 100));
+    CHECK(logs_differ(&vars, &var_for_param) == 0);
+    const log_t var_later = LOG(PARAM(1, 0), VAR(0, 0), VAR(1, 0), SIGNAL(4, 0), VAR(1, 105));
+    CHECK(logs_differ(&vars, &var_later) == 4);
     const message_t appear = {.what = DGX_GE_ANIM_APPEAR, .given = 1, .params = {3}, .entered = {3}};
     message_t       other[3] = {appear, appear, appear};
     other[0].given = 0, other[1].params[1] = 1, other[2].entered[0] = 2;
@@ -334,6 +471,33 @@ static void stale_numbers(void)
     CHECK(logs_differ(&set, &stale) == -1);
 }
 
+/* a game that has given nothing to ask: no function, dice, buttons, timers, music */
+static void nothing_to_ask(void)
+{
+    const dgx_ge_timers_t *const seen  = dgx_ge_timers_seen;
+    const dgx_ge_sound_t *const  sound = dgx_ge_expr_sound;
+    static const char *const     asking[] = {"dice", "edges", "asks", "keys", "waits", "bag"};
+
+    dgx_ge_timers_seen = NULL, dgx_ge_expr_sound = NULL, dgx_ge_expr_input = NULL, dgx_ge_expr_ask = NULL;
+    errors = 0;
+    for (int i = 0; i < (int)(sizeof asking / sizeof asking[0]); i++) {
+        dgx_ge_actor_t a, b;
+        int            script = 0, differ = 0;
+        while (strcmp(parity_scripts[script], asking[i])) script++;
+        dgx_ge_actor_start(&a, &code, script, 0, 0, 0);
+        dgx_ge_actor_start(&b, &tcl_kind, script, 0, 0, 0);
+        dgx_ge_dice = NULL;
+        for (uint32_t t = 0; t <= 100; t += EVERY_MS) {
+            dgx_ge_actor_advance(&a, t, NULL, NULL);
+            dgx_ge_actor_advance(&b, t, NULL, NULL);
+            differ += actors_differ(asking[i], t, &a, &b, !differ);
+        }
+        CHECK(differ == 0);
+    }
+    CHECK(errors == 0);
+    dgx_ge_timers_seen = seen, dgx_ge_expr_sound = sound, dgx_ge_expr_input = &input, dgx_ge_expr_ask = answer_to;
+}
+
 /* the scripts of the class SAYS by their numbers */
 enum { SAYS_TOLD, SAYS_BEARS, SAYS_BEARS_OTHER, SAYS_BEARS_STRANGE, SAYS_DYES, SAYS_SCRIPTS };
 static dgx_ge_anim_t says_kind;
@@ -358,11 +522,15 @@ static void out_of_range(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char 
     static const char *const names[] = {"layer_past", "layer_below", "holder_past", "holder_none", "cell_past",  "cell_none",
                                         "appear_past", "appear_none", "kind_past",  "kind_below",  "place_past", "with_odd",
                                         "with_word",  "exit_past",   "timer_past",  "timer_below", "music_past", "play_fade",
-                                        "stop_fade",  "level_past",  "level_below", "level_fade"};
+                                        "stop_fade",  "level_past",  "level_below", "level_fade",
+                                        "held_arrows", "fresh_arrows", "pressed_arrows", "held_past", "held_below",
+                                        "game_past",  "game_below",  "count_past",  "count_below", "ms_past",    "ms_below"};
     static const char *const commands[] = {"tint:",   "tint:",   "tell holder:", "tell holder:", "cell tell:",   "cell tell:",
                                            "appear:", "appear:", "appear:",      "appear:",      "appear:",      "appear -with:",
                                            "appear -with:", "go:", "timer start:", "timer go:",  "music play:",  "music play:",
-                                           "music stop:", "music volume:", "music volume:", "music volume:"};
+                                           "music stop:", "music volume:", "music volume:", "music volume:",
+                                           "key held:", "key fresh:", "key pressed:", "key held:", "key held:",
+                                           "game:",   "game:",   "pocket count:", "pocket count:", "timer ms:", "timer ms:"};
     enum { WORDS = sizeof names / sizeof names[0] };
     _Static_assert(WORDS == sizeof commands / sizeof commands[0], "a command for every script");
     static dgx_tcl_proc_t methods[WORDS];
@@ -565,7 +733,17 @@ int main(int argc, char **argv)
     CHECK(dgx_tcl_add_commands(&tcl, &dgx_ge_tcl_commands, NULL) == DGX_TCL_OK);
     CHECK(dgx_tcl_add_commands(&tcl, &dgx_ge_tcl_music_commands, NULL) == DGX_TCL_OK);
     CHECK(dgx_tcl_add_commands(&tcl, &dgx_ge_tcl_timer_commands, NULL) == DGX_TCL_OK);
+    dgx_ge_game_vars = &store_tcl.vars;
+    CHECK(dgx_ge_game_vars_link(&tcl, &game_desc));
     CHECK(dgx_tcl_load(&tcl, module, size, &unit) == DGX_TCL_OK);
+
+    const dgx_ge_sound_t sound = {.ctx = &music_playing, .music_now = music_now};
+    CHECK(dgx_ge_timers_init(&timers, 1, NULL, NULL));
+    dgx_ge_timers_seen  = &timers;
+    dgx_ge_expr_sound   = &sound;
+    dgx_ge_expr_input   = &input;
+    dgx_ge_expr_ask     = answer_to;
+    dgx_ge_expr_ask_ctx = &input;
 
     CHECK(dgx_ge_anim_open(&code, parity_blob, sizeof parity_blob));
     const uint16_t event_names = events_of_file(argv[2], event_of);
@@ -615,6 +793,24 @@ int main(int argc, char **argv)
     ANSWERED_ON("musics", DGX_GE_ANIM_MUSIC, DGX_GE_ANIM_MUSIC_LEVEL);
     ANSWERED_ON("leaves", DGX_GE_ANIM_SIGNAL);
 
+    /* what the scripts ask: each answer another one from moment to moment */
+    SAME_ON("dice", 1100, {1090, PARITY_EV_HIT});
+    CHECK(changes[0] > 90 && changes[1] > 80);
+    SAME_ON("edges", 200);
+    CHECK(changes[0] == 21 && changes[1] == 0); /* the second cast is below 0, always 0 */
+    SAME_ON("asks", 500);
+    CHECK(changes[0] > 50 && changes[1] > 50);
+    SAME_ON("keys", 1000);
+    CHECK(changes[0] > 100 && changes[1] > 100);
+    SAME_ON("waits", 500);
+    CHECK(changes[0] > 25 && changes[1] > 5);
+    SAME_ON("bag", 200);
+    CHECK(changes[0] == 2 && changes[1] == 1);
+    SAME_ON("scores", 1000, {530, PARITY_EV_HIT});
+    ANSWERED_ON("scores", DGX_GE_ANIM_SIGNAL, DGX_GE_ANIM_VAR);
+    rehearsed();
+    nothing_to_ask();
+
     static const char *const says[] = {"told", "bears", "bears_other", "bears_strange", "dyes"};
     static dgx_tcl_proc_t    says_methods[SAYS_SCRIPTS];
     kind_of(&says_kind, &tcl, &unit, argv[2], "SAYS", says_methods, says, SAYS_SCRIPTS,
@@ -635,6 +831,7 @@ int main(int argc, char **argv)
         CHECK(visited[i]);
     }
     dgx_tcl_deinit(&tcl);
+    dgx_ge_timers_free(&timers);
     free(module);
     CHECK_DONE();
 }
