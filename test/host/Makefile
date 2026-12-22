@@ -54,7 +54,7 @@ UI_LIB  := $(BUILD)/libdgx_ui.a
 ENGINE_SRCS := $(addprefix $(ROOT)/src/, dgx_ge_image.c dgx_ge_frame.c dgx_ge_scene.c) $(UI_LIB)
 HEADERS := $(wildcard $(ROOT)/include/*.h) $(wildcard $(ROOT)/src/*.h) check.h
 
-all: $(addprefix run-, $(TESTS)) run-rules run-sprites run-scenes run-explain run-dialog-rules run-text-layout run-pack-rules run-palettes run-music-rules run-now-rules run-game-vars run-orient-rules run-keys-rules run-going-rules run-take-rules run-kinds run-new run-log-statement
+all: $(addprefix run-, $(TESTS)) run-rules run-sprites run-scenes run-explain run-dialog-rules run-text-layout run-pack-rules run-palettes run-music-rules run-now-rules run-game-vars run-orient-rules run-keys-rules run-going-rules run-take-rules run-kinds run-new run-build-of-game run-log-statement
 
 $(BUILD)/dgx_ui/%.o: $(DGX_UI_ROOT)/src/%.c | $(BUILD)
 	@mkdir -p $(dir $@)
@@ -252,7 +252,7 @@ $(BUILD):
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all clean run-log-statement run-rules run-explain run-dialog-rules run-text-layout run-pack-rules run-music-rules run-now-rules run-game-vars run-palettes run-orient-rules
+.PHONY: all clean run-log-statement run-rules run-explain run-dialog-rules run-text-layout run-pack-rules run-music-rules run-now-rules run-game-vars run-palettes run-orient-rules run-build-of-game
 
 # dgx_ge_now_events of project_include.cmake, by cmake -P
 run-now-rules:
@@ -301,6 +301,10 @@ run-kinds: | $(BUILD)
 # a new game made from an example (tools/dgx_ge_new.py)
 run-new:
 	$(PYTHON) -I test_new.py
+
+# what the engine gives the build of a game (project_include.cmake), by real configurations of cmake
+run-build-of-game:
+	CC=$(CC) $(PYTHON) -I test_build.py
 
 run-sprites: | $(BUILD)
 	$(PYTHON) -I test_sprites.py

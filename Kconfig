@@ -5,3 +5,20 @@ config DGX_GE_DGX_PARTS
     bool
     default y
     select DGX_ENABLE_VSCREEN
+
+menu "DGX-GE, the game engine"
+
+config DGX_GE_TCL
+    bool "Scripts of actors in Tcl"
+    default n
+    select DGX_ENABLE_TCL
+    help
+        The scripts of a kind of actors in Tcl, <KIND>.tcl of the game's data,
+        which the packer compiles into the pack and the interpreter of DGX
+        runs from flash. A pack that has such scripts does not build without
+        it.
+
+        Takes the interpreter of DGX and those of its commands the scripts
+        call.
+
+endmenu

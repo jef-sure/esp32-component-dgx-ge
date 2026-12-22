@@ -44,6 +44,9 @@ files:
     - "dgx_ge_di.cmake"
     - "src/**/*.c"
     - "src/**/*.h"
+    # the commands of the scripts in Tcl, and the module that stands for them in a build
+    - "src/tcl/*.tcmd"
+    - "src/tcl/*.tcl"
     - "include/**/*.h"
     # the example, its sources and its data, the folder the sprite editor keeps (not what a build of it leaves: the
     # pack is made by the build)
@@ -59,6 +62,8 @@ files:
     - "examples/*/main/idf_component.yml"
     - "examples/*/game_data/*.json"
     - "examples/*/game_data/*.anim"
+    - "examples/*/game_data/*.tcl"
+    - "examples/*/game_data/scripts/*.tcl"
     - "examples/*/game_data/*/*.png"
     - "examples/*/game_data/dialogs/*.dlg"
     - "examples/*/game_data/sounds/*.wav"
