@@ -20,6 +20,8 @@ from collections import Counter, namedtuple
 
 MAGIC = 0x4E414744  # "DGAN"
 VERSION = 14
+NAMES_MAGIC = 0x4E504744  # "DGPN": the blob PARAM_NAMES (include/dgx_ge_pack.h)
+NAMES_VERSION = 1
 WHEN_GROUP = 0x80  # DGX_GE_ANIM_RULE_GROUP: the source of a rule is a group
 TAKE = {"pockets": 1, "hand": 2, "search": 3}  # DGX_GE_TAKE_*
 SCRIPTS_MAX = 255
@@ -527,6 +529,24 @@ class Scripts:
         """The names of a kind: its scripts, its params, its questions to the game."""
         cls = self.module.procs.classes[kind]
         return [n for n, _ in scripts_of(kind, self.module)], [n for n, _ in cls.variables], names_of(kind, self.module, "game")
+
+    def param_names(self, pack):
+        """
+        The blob PARAM_NAMES: the names of the params of the kinds of .anim, whose own blobs do not have them, for its and
+        appear -with of these scripts; None when none of them has params.
+        """
+        tcl, blobs = {kind for kind, _ in self.kinds}, {n: i for i, (n, _) in enumerate(pack.blobs)}
+        named = sorted((blobs[name], params) for name, _, _, params in pack.anims if params and name not in tcl)
+        if not named:
+            return None
+        rows, names, at = b"", b"", 8 + 4 * len(named)
+        size = at + sum(len(p.encode()) + 1 for _, params in named for p in params)
+        if size > 65535:
+            raise ValueError(f"the names of the params of the kinds of .anim take {size} bytes: 65535 at most in a pack with kinds of Tcl")
+        for number, params in named:
+            rows += struct.pack("<HH", number, at + len(names))
+            names += b"".join(p.encode() + b"\0" for p in params)
+        return struct.pack("<IHH", NAMES_MAGIC, NAMES_VERSION, len(named)) + rows + names
 
     def header(self, prefix):
         """The lines of the header for the build of the game: the cells of a script, the commands the firmware keeps."""

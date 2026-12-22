@@ -149,7 +149,7 @@ def write_files(files):
 
 # the blobs the packer adds itself as it writes the pack (write): no other may take their names
 OWN_BLOBS = ("STRINGS", "GAME", "CHASE", "TIMERS", "STYLES", "SOUNDS", "VARIABLES")
-SCRIPTS = "SCRIPTS"  # one more such blob, only of a pack with kinds of Tcl: any other may have a blob of that name
+TCL_BLOBS = ("PARAM_NAMES", "SCRIPTS")  # more such blobs, only of a pack with kinds of Tcl: any other may have blobs of these names
 VARS_MAGIC = 0x52564744  # "DGVR": the game's variables (dgx_ge_game.h)
 VARS_MAX = 256  # a variable's number is a byte in the steps of scripts and dialogs
 
@@ -1758,7 +1758,7 @@ class Pack:
         return len(self.blobs) - 1
 
     def _new_blob_name(self, name):
-        if name_of(name) in OWN_BLOBS + ((SCRIPTS,) if self.tcl else ()):
+        if name_of(name) in OWN_BLOBS + (TCL_BLOBS if self.tcl else ()):
             raise ValueError(f"a blob named {name}: the packer's own blob {name_of(name)} has that name (an animation, a dialog, a blob)")
         if any(n == name for n, _ in self.blobs):
             raise ValueError(f"a blob named {name} twice (an animation and a dialog of one name?)")
@@ -1916,8 +1916,8 @@ class Pack:
             raise ValueError(f"animations {names}: a name twice")
         if kinds and not self.tcl:
             from dgx_ge_tcl import Scripts
-            if any(name_of(n) == SCRIPTS for n, _ in self.blobs):
-                raise ValueError(f"a blob named {SCRIPTS}: in a pack with kinds of Tcl it is the packer's own, their scripts: the game's needs another name")
+            for name in (n for n, _ in self.blobs if name_of(n) in TCL_BLOBS):
+                raise ValueError(f"a blob named {name}: in a pack with kinds of Tcl {name_of(name)} is the packer's own blob: the game's needs another name")
             self.tcl = Scripts()
         for name in names:
             self._new_blob_name(name)
@@ -1965,7 +1965,8 @@ class Pack:
         They are kinds as those of add_anims are, for all that names one, and the header gets the same names of them; kinds
         of the two languages that name one another are added together (add_both). The pictures they name are those added
         before, a series of them (WALK_1, WALK_2, ... one after another) as WALK. All the scripts of a pack are one module,
-        the blob SCRIPTS, made as the pack is written, when all has its number.
+        the blob SCRIPTS, made as the pack is written, when all has its number. The blob PARAM_NAMES beside it has the
+        names of the params of the kinds of .anim, which the scripts read by their names (its) and give (appear -with).
         """
         return self.add_both((), kinds, bases, commands, later)
 
@@ -2393,7 +2394,10 @@ class Pack:
         if self.tcl:
             # the scripts of all the kinds of Tcl, one module, compiled now that every name has its number
             self.tcl.compile(self, final=True, lines=lines_path)
-            self._own_blob(SCRIPTS, self.tcl.module.bytes)
+            names = self.tcl.param_names(self)
+            if names:
+                self._own_blob("PARAM_NAMES", names)
+            self._own_blob("SCRIPTS", self.tcl.module.bytes)
             self.warnings += self.tcl.module.warnings
             if lines_path:
                 files.append((lines_path, self.tcl.module.lines))

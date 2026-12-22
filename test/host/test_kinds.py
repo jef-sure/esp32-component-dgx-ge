@@ -470,23 +470,72 @@ def together():
     equal(new_pack().add_both([("CAT", "script sit\n    hold\n")]), [0], "the kinds of one language alone")
 
 
-def own_name():
-    """The name SCRIPTS: the packer's in a pack with kinds of Tcl, the game's in any other."""
-    door = files("own", DOOR=ONE % "frame A 1")
-    p = new_pack()
-    p.add_blob("SCRIPTS", b"the game's")
-    p.add_anim("CAT", "script sit\n    hold\n")
-    equal(written(p, "own")["SCRIPTS"], b"the game's", "a blob of the game named SCRIPTS")
-    refused("kinds of Tcl after a blob SCRIPTS", lambda: p.add_kinds(door), ("SCRIPTS",))
-    equal(written(p, "own")["SCRIPTS"], b"the game's", "the blob of the game after the refusal")
+def names_of_params():
+    """The names of the params of the kinds of .anim, for the scripts in Tcl: bytes written by hand."""
+    door = files("params", DOOR=ONE % "frame A 1")
+    still = "script sit\n    hold\n"
+
+    def names(anims, before=()):
+        p = new_pack()
+        for name in before:
+            p.add_blob(name, b"")
+        p.add_both(anims, door)
+        return p, written(p, "params").get("PARAM_NAMES")
+
+    cat = ("CAT", "param naps 2\nparam hp 0\n" + still)
+    want = b"DGPN" + bytes([1, 0, 1, 0]) + bytes([0, 0, 12, 0]) + b"naps\0hp\0"
+    p, got = names([cat])
+    equal(got, want, "the params of the cat")
+    equal([n for n, _ in p.blobs], ["CAT", "DOOR", "PARAM_NAMES", "SCRIPTS"], "their blob before the scripts")
+    pack = p.build()
+    equal((written(p, "params")["PARAM_NAMES"], p.build() == pack), (want, True), "a pack written twice")
+    # a kind of no params is not listed; the numbers are those of the blobs
+    equal(names([("STONE", still), cat, ("DOG", "param bones 1\n" + still)], ("MAP",))[1],
+          b"DGPN" + bytes([1, 0, 2, 0]) + bytes([2, 0, 16, 0, 3, 0, 24, 0]) + b"naps\0hp\0" + b"bones\0", "two kinds of params, one of none")
+    # by the numbers of the kinds, though the one of Tcl was added first
     p = new_pack()
     p.add_kinds(door)
-    for name in ("SCRIPTS", "scripts"):
-        refused("a blob SCRIPTS after kinds of Tcl", lambda: p.add_blob(name, b""), (name, "SCRIPTS"))
-    written(p, "own")
-    refused("a blob SCRIPTS after the pack is written", lambda: p.add_blob("SCRIPTS", b""), ("SCRIPTS",))
-    equal(p.add_kinds([("GATE", files("own", GATE=(ONE % "frame A 1").replace("DOOR", "GATE"))[0][1])]), [2], "more kinds after the pack is written")
-    refused("a kind named SCRIPTS", lambda: new_pack().add_kinds(files("own", SCRIPTS=(ONE % "hold").replace("DOOR", "SCRIPTS"))), ("SCRIPTS",))
+    p.add_anim(*cat)
+    equal(written(p, "params")["PARAM_NAMES"], b"DGPN" + bytes([1, 0, 1, 0]) + bytes([1, 0, 12, 0]) + b"naps\0hp\0", "a kind of .anim added after")
+    # none where nobody asks for them, or there are none
+    equal(names([("STONE", still)])[1], None, "kinds of .anim of no params")
+    p = new_pack()
+    p.add_kinds(files("params", DOOR=(ONE % "hold").replace("    method", "    variable hp\n    constructor {} {set hp 6}\n    method")))
+    check("PARAM_NAMES" not in written(p, "params"), "a pack of Tcl alone")
+    p = new_pack()
+    p.add_anims([cat])
+    check("PARAM_NAMES" not in written(p, "params"), "a pack of .anim alone")
+    # offsets of 16 bits: 65535 bytes at most, in all
+    long = ["p" * 250 + f"{i:04}" for i in range(256)]
+
+    def many(last):
+        """Kinds with 8 params of 255 bytes each, NUL and all, and one more of a name of so many letters."""
+        kinds = [(f"K{i}", "".join(f"param {n} 0\n" for n in long[8 * i:8 * i + 8]) + still) for i in range(32)]
+        return kinds + [("LAST", f"param {'q' * last} 0\n" + still)]
+
+    room = 65535 - 8 - 4 * 33 - 255 * 256
+    equal(len(names(many(room - 1))[1]), 65535, "65535 bytes of names")
+    refused("65536 bytes of names", lambda: names(many(room)), ("params", "65536", "65535"))
+
+
+def own_name():
+    """The names SCRIPTS and PARAM_NAMES: the packer's in a pack with kinds of Tcl, the game's in any other."""
+    door = files("own", DOOR=ONE % "frame A 1")
+    for own in ("SCRIPTS", "PARAM_NAMES"):
+        p = new_pack()
+        p.add_blob(own, b"the game's")
+        p.add_anim("CAT", "param naps 2\nscript sit\n    hold\n")
+        equal(written(p, "own")[own], b"the game's", f"a blob of the game named {own}")
+        refused(f"kinds of Tcl after a blob {own}", lambda: p.add_kinds(door), (own,))
+        equal(written(p, "own")[own], b"the game's", "the blob of the game after the refusal")
+        p = new_pack()
+        p.add_kinds(door)
+        for name in (own, own.lower()):
+            refused(f"a blob {own} after kinds of Tcl", lambda: p.add_blob(name, b""), (name, own))
+        written(p, "own")
+        refused(f"a blob {own} after the pack is written", lambda: p.add_blob(own, b""), (own,))
+        equal(p.add_kinds([("GATE", files("own", GATE=(ONE % "frame A 1").replace("DOOR", "GATE"))[0][1])]), [2], "more kinds after the pack is written")
+        refused(f"a kind named {own}", lambda: new_pack().add_kinds(files("own", **{own: (ONE % "hold").replace("DOOR", own)})), (own,))
 
 
 def names_many():
@@ -680,7 +729,7 @@ def compiler():
     os.environ["DGX_DIR"] = was
 
 
-for test in (procs, methods, events, declared, later, series, refusals, together, own_name, names_many, documents, same_bytes, beside, header, lines, commands, compiler):
+for test in (procs, methods, events, declared, later, series, refusals, together, names_of_params, own_name, names_many, documents, same_bytes, beside, header, lines, commands, compiler):
     test()
 
 print("test_kinds.py: ok" if not failed else "test_kinds.py:\n  " + "\n  ".join(failed))
