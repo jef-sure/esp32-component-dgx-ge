@@ -55,6 +55,9 @@ command signal {n int}
 command sound {n int}
 command tint {layer int} {rgb int} {amount int}
 
+# contacts with the terrain looked for, the event sent at the moment of one; a mask watched for touching anything solid
+# on a side within so many points: the events as it touches and as it lets go, one of them at least; -first: begun with
+# nothing within so many points (1..255), the event -off at once
 command contact on {e event -1}
 command contact off
 command contact watch {m mask} {side enum inside below above left right beside front back any} {-within int 1} \
@@ -62,7 +65,7 @@ command contact watch {m mask} {side enum inside below above left right beside f
 command contact unwatch {m mask}
 
 # what a mask does when it meets these masks of another: hits of one step go together, and hold until the next hit of
-# a later step, masks or another script
+# a later step, masks or another script; one step says DGX_GE_ANIM_HITS of them at most (4 unless a build says another)
 command hit {m mask} {-damage int 0} {-event event -1} {-recoil event -1} {on args mask}
 
 command pocket draw {p point} {k kind}

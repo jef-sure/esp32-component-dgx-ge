@@ -51,6 +51,10 @@ typedef struct {
     int16_t              ay;    /* points a second a second down: it falls */
     uint16_t             masks;
     uint16_t             hits;  /* where its hit lines are in the code + 1 */
+#if DGX_GE_TCL
+    dgx_ge_hit_t         hit[DGX_GE_ANIM_HITS]; /* of a kind of Tcl: its hits themselves */
+    uint8_t              hit_count;
+#endif
 } dgx_ge_shot_kind_t;
 
 typedef struct {

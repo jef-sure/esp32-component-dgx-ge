@@ -503,6 +503,22 @@ static int slot_of(const dgx_ge_actor_t *a, int point)
     return -1;
 }
 
+/* What the masks do when they meet others: nothing, until the script says it. */
+static void no_hits(dgx_ge_actor_t *a)
+{
+    a->hits = 0;
+#if DGX_GE_TCL
+    a->hit_count = 0;
+#endif
+}
+
+/* The masks active from now, a bit each; what those before did goes with them. */
+static void set_masks(dgx_ge_actor_t *a, uint16_t masks)
+{
+    a->masks = masks;
+    no_hits(a);
+}
+
 /* Into a script at the moment due_ms, where it is now. */
 static void enter(dgx_ge_actor_t *a, int script)
 {
@@ -525,7 +541,7 @@ static void enter(dgx_ge_actor_t *a, int script)
     a->pending = 0;
     a->holding = false;
     a->keep    = false; /* kept is a state: a pot lying is, its shards are not */
-    a->hits    = 0;     /* a hit is of the move it was written in */
+    no_hits(a);        /* a hit is of the move it was written in */
 }
 
 /* Has a transition waited for this place? Then the actor is in its script now. */
@@ -853,6 +869,47 @@ static bool nothing_near(dgx_ge_actor_t *a, int i)
 }
 
 /*
+ * A mask watched for touching anything solid on these sides (from: DGX_GE_TOUCH_* bits, 32 front, 64 back; 0: watched
+ * no more) within reach points, the events as it touches and as it lets go (0xFF none); first: begun with nothing within
+ * so many points, it is lost at once (0: no matter). One more mask than an actor watches is passed by, the log told once.
+ */
+static void watch_mask(dgx_ge_actor_t *a, uint8_t mask, uint8_t from, uint8_t reach, uint8_t on, uint8_t off, uint8_t first)
+{
+    int slot = -1, spare = -1;
+    for (int i = 0; i < DGX_GE_ANIM_CONTACTS; ++i) {
+        if (a->contacts[i].mask == mask) slot = i;
+        else if (a->contacts[i].mask == 0xFF && spare < 0) spare = i;
+    }
+    if (!from) {
+        if (slot >= 0) a->contacts[slot].mask = 0xFF;
+        return;
+    }
+    /* the same mask watched on the same sides as before (its events changed, a frame on): what it touched at the last look stands */
+    const bool same = slot >= 0 && a->contacts[slot].from == from && a->contacts[slot].reach == reach;
+    if (slot < 0) slot = spare;
+    if (slot < 0) {
+        static bool told;
+        if (!told) ESP_LOGE("dgx-ge", "contact: a script watches more than %d masks at once", DGX_GE_ANIM_CONTACTS);
+        told = true;
+        return;
+    }
+    a->contacts[slot].mask = mask, a->contacts[slot].from = from, a->contacts[slot].reach = reach;
+    a->contacts[slot].on = on, a->contacts[slot].off = off, a->contacts[slot].first = first;
+    /* begun before the terrain was given (the game gives it after the start): the first look with one is its start, no event */
+    if (!same) a->contacts[slot].was = a->terrain && a->terrain->sides ? sides_now(a, a->x, a->y, slot) : 0xFF;
+    if (!same && first && a->contacts[slot].was == 0 && nothing_near(a, slot)) a->contacts[slot].was = 0x80;
+}
+
+/* Contacts with the terrain looked for from now, or not; the event (0xFF none) sent to the actor at one going in. */
+static void look_for_contacts(dgx_ge_actor_t *a, bool on, uint8_t event)
+{
+    a->contact       = on;
+    a->contact_event = event;
+    a->touching  = a->contact && a->terrain && a->terrain->touches && a->terrain->touches(a, a->x, a->y, &(dgx_ge_contact_t){0}, a->terrain->ctx);
+    a->looked_ms = a->due_ms;
+}
+
+/*
  * The actors whose steps are being made, the latest first: what one says may
  * make another step (an event at once), and that one's say may come back to
  * the first. An event at once for one of them waits in its queue: the first
@@ -968,6 +1025,30 @@ void dgx_ge_actor_tcl_move_by(dgx_ge_actor_t *a, float x, float y, bool accel)
     a->path = 0;
     if (accel) a->ax = fx, a->ay = fy;
     else a->vx = fx, a->vy = fy;
+}
+
+void dgx_ge_actor_tcl_masks(dgx_ge_actor_t *a, uint16_t masks)
+{
+    set_masks(a, masks);
+}
+
+void dgx_ge_actor_tcl_contact(dgx_ge_actor_t *a, bool on, uint8_t event)
+{
+    look_for_contacts(a, on, event);
+}
+
+void dgx_ge_actor_tcl_watch(dgx_ge_actor_t *a, uint8_t mask, uint8_t from, uint8_t reach, uint8_t on, uint8_t off, uint8_t first)
+{
+    watch_mask(a, mask, from, reach, on, off, first);
+}
+
+bool dgx_ge_actor_tcl_hit(dgx_ge_actor_t *a, const dgx_ge_hit_t *hit)
+{
+    if (a->hit_step != a->made) a->hit_count = 0;
+    a->hit_step = a->made;
+    if (a->hit_count == DGX_GE_ANIM_HITS) return false;
+    a->hit[a->hit_count++] = *hit;
+    return true;
 }
 
 bool dgx_ge_actor_tcl_say(dgx_ge_actor_t *a, dgx_ge_anim_say_t what, uint8_t value)
@@ -1217,43 +1298,17 @@ static bool make_steps(dgx_ge_actor_t *a, dgx_ge_anim_say_fn say, void *ctx)
             if (left < size) goto broken;
             const uint8_t mask = p[1], from = p[2], reach = p[3], on = p[4], off = p[5], first = p[0] == OP_CONTACT_FIRST ? p[6] : 0;
             a->pc += (uint16_t)size;
-            int slot = -1, spare = -1;
-            for (int i = 0; i < DGX_GE_ANIM_CONTACTS; ++i) {
-                if (a->contacts[i].mask == mask) slot = i;
-                else if (a->contacts[i].mask == 0xFF && spare < 0) spare = i;
-            }
-            if (!from) {
-                if (slot >= 0) a->contacts[slot].mask = 0xFF;
-                break;
-            }
-            /* the same mask watched on the same sides as before (its events changed, a frame on): what it touched at the last look stands */
-            const bool same = slot >= 0 && a->contacts[slot].from == from && a->contacts[slot].reach == reach;
-            if (slot < 0) slot = spare;
-            if (slot < 0) {
-                static bool told;
-                if (!told) ESP_LOGE("dgx-ge", "contact: a script watches more than %d masks at once", DGX_GE_ANIM_CONTACTS);
-                told = true;
-                break;
-            }
-            a->contacts[slot].mask = mask, a->contacts[slot].from = from, a->contacts[slot].reach = reach;
-            a->contacts[slot].on = on, a->contacts[slot].off = off, a->contacts[slot].first = first;
-            /* begun before the terrain was given (the game gives it after the start): the first look with one is its start, no event */
-            if (!same) a->contacts[slot].was = a->terrain && a->terrain->sides ? sides_now(a, a->x, a->y, slot) : 0xFF;
-            if (!same && first && a->contacts[slot].was == 0 && nothing_near(a, slot)) a->contacts[slot].was = 0x80;
+            watch_mask(a, mask, from, reach, on, off, first);
             break;
         }
         case OP_CONTACT:
             if (left < 3) goto broken;
-            a->contact       = p[1] != 0;
-            a->contact_event = p[2];
-            a->touching  = a->contact && a->terrain && a->terrain->touches && a->terrain->touches(a, a->x, a->y, &(dgx_ge_contact_t){0}, a->terrain->ctx);
-            a->looked_ms = a->due_ms;
+            look_for_contacts(a, p[1] != 0, p[2]);
             a->pc += 3;
             break;
         case OP_MASKS:
             if (left < 3) goto broken;
-            a->masks = u16_at(p + 1);
-            a->hits  = 0;
+            set_masks(a, u16_at(p + 1));
             a->pc += 3;
             break;
         case OP_CARRY:
@@ -1899,7 +1954,12 @@ static bool send_event(dgx_ge_actor_t *actor, int event, uint32_t now_ms, dgx_ge
 
 bool dgx_ge_actor_hit(const dgx_ge_actor_t *a, int mask, int on_mask, dgx_ge_hit_t *hit)
 {
-    if (!a->hits || mask < 0 || mask > 15 || on_mask < 0 || on_mask > 15) return false;
+    if (mask < 0 || mask > 15 || on_mask < 0 || on_mask > 15) return false;
+#if DGX_GE_TCL
+    for (int i = 0; i < a->hit_count; ++i) /* of a kind of Tcl; one of code has none here */
+        if (a->hit[i].mask == mask && (a->hit[i].on & 1u << on_mask)) return *hit = a->hit[i], true;
+#endif
+    if (!a->hits) return false;
     const uint8_t *p = a->anim->code + a->hits - 1;
     for (unsigned i = 0; i < p[1]; ++i) {
         const uint8_t *h = p + 2 + i * HIT_BYTES;

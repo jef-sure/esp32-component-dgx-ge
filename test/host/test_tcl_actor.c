@@ -10,7 +10,10 @@
 #include <string.h>
 
 #include "test_tcl.h"
+#include "dgx_ge_mask.h"
+#include "dgx_ge_pack.h"
 #include "dgx_ge_save.h"
+#include "dgx_ge_shots.h"
 #include "dgx_ge_world.h"
 #include "dgx_ge_actor_cmds.h"
 #include "dgx_ge_music_cmds.h"
@@ -18,6 +21,7 @@
 #include "dgx_ge_game.h"
 #include "tcl_game_desc.h"
 #include "hello_bot.h"
+#include "test_pack.h"
 
 typedef struct {
     dgx_ge_actor_t *actor;
@@ -1062,6 +1066,136 @@ static void game_vars(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *pr
 #undef BEGIN
 }
 
+/* what a mask does to another now is this damage; 0: nothing */
+static bool does(const dgx_ge_actor_t *a, int mask, int on, int damage)
+{
+    dgx_ge_hit_t hit = {0};
+    return dgx_ge_actor_hit(a, mask, on, &hit) == (damage != 0) && hit.damage == damage;
+}
+
+/*
+ * The hits said between two frames go together, whatever is said between them, and hold over the frames after; the
+ * first of a later step takes the place of them all, as masks takes them off. One more than an actor holds is an error.
+ */
+static void hits_of_step(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
+{
+    static const char *const names[] = {"sets"};
+    dgx_tcl_proc_t           methods[1];
+    dgx_ge_anim_t            kind;
+    dgx_ge_actor_t           a;
+
+    kind_of(&kind, tcl, unit, procs, "HITS", methods, names, 1, (dgx_ge_kind_parts_t){0});
+    errors = 0;
+    dgx_ge_actor_start(&a, &kind, 0, 0, 0, 0);
+    CHECK(does(&a, 1, 2, 0));
+    for (uint32_t t = 0; t < 200; t += 100) {
+        dgx_ge_actor_advance(&a, t, NULL, NULL);
+        CHECK(does(&a, 1, 2, 1) && does(&a, 3, 2, 2) && does(&a, 1, 3, 0) && does(&a, 2, 1, 0));
+        CHECK(does(&a, -1, 2, 0) && does(&a, 16, 2, 0) && does(&a, 1, -1, 0) && does(&a, 1, 34, 0));
+    }
+    dgx_ge_actor_advance(&a, 200, NULL, NULL);
+    CHECK(does(&a, 5, 2, 3) && does(&a, 1, 2, 0) && does(&a, 3, 2, 0));
+    dgx_ge_actor_advance(&a, 300, NULL, NULL);
+    CHECK(does(&a, 7, 2, 5) && does(&a, 6, 2, 0) && does(&a, 5, 2, 0) && a.masks == 1u << 6);
+    CHECK(errors == 0);
+    dgx_ge_actor_advance(&a, 400, NULL, NULL);
+    CHECK(errors == 1 && !strncmp(last_error, "hit: more than 4 ", 17) && a.holding && a.image == 4);
+    errors = 0;
+}
+
+/* the scripts of BITER and BITTEN: where an event of the pack leads is 1 past its number */
+enum { BITE_STAND, BITE_STOPPED, BITE_STRUCK, BITE_POKED, BITE_SCRIPTS };
+
+/*
+ * One of BITER at 0, 0 facing right, one of BITTEN at 5, 0 facing left, the jaws (2) of each on the body (1) of the
+ * other, of the picture that has them; the bodies of these handles, and their hits sent once.
+ */
+static void bite_once(const dgx_ge_pack_t *pack, const dgx_ge_anim_t *biter, const dgx_ge_anim_t *bitten, int a_handle, int b_handle,
+                      dgx_ge_actor_t *a, dgx_ge_actor_t *b)
+{
+    dgx_ge_collisions_t *c = dgx_ge_collisions_create(4, 4);
+    dgx_ge_meets_t       meets;
+
+    CHECK(c && dgx_ge_pack_meets(pack, &meets));
+    dgx_ge_collisions_meets(c, &meets);
+    dgx_ge_actor_start(a, biter, BITE_STAND, 0, 0, 0);
+    dgx_ge_actor_start(b, bitten, BITE_STAND, 5, 0, 0);
+    b->flip = true;
+    dgx_ge_actor_advance(a, 0, NULL, NULL);
+    dgx_ge_actor_advance(b, 0, NULL, NULL);
+    dgx_ge_collisions_set_actor(c, a_handle, pack, a, 1, 1);
+    dgx_ge_collisions_set_actor(c, b_handle, pack, b, 2, 2);
+    dgx_ge_collisions_damage(c, 0, 1);
+    dgx_ge_collisions_damage(c, 1, 1);
+    CHECK(dgx_ge_collisions_hits(c, 10, NULL, NULL, NULL) == 1); /* the one bitten first stands no more, so it does not bite */
+    dgx_ge_collisions_destroy(&c);
+}
+
+/*
+ * The events of a hit and of its recoil are numbered in the file of the one that hits, and the pack's numbers of them
+ * go to the other and to itself: between two kinds of two files, both ways.
+ */
+static void hit_event_of_another(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs, const char *path)
+{
+    static const char *const names[] = {"stand", "stopped", "struck", "poked"};
+    static const int32_t     initial[] = {TEST_IMG_WOLFP, 10};
+    /* the events of the pack: stop, hit, poke; each leads from stand into its own script */
+    static const uint8_t rules[] = {0, BITE_STAND, BITE_STOPPED + 1, DGX_GE_WHEN_NOW, 1, BITE_STAND, BITE_STRUCK + 1, DGX_GE_WHEN_NOW,
+                                    2, BITE_STAND, BITE_POKED + 1,   DGX_GE_WHEN_NOW};
+    static const uint8_t biter_events[] = {2, 0, 1}, bitten_events[] = {1, 2, 0}; /* of poke stop hit, of hit poke stop */
+    dgx_tcl_proc_t       biter_methods[BITE_SCRIPTS], bitten_methods[BITE_SCRIPTS];
+    dgx_ge_kind_parts_t  parts = {.initial = initial, .params = 2, .rules = rules, .rule_count = 3, .events = 3, .event_of = biter_events, .event_names = 3};
+    dgx_ge_anim_t        biter, bitten;
+    dgx_ge_actor_t       a, b;
+    dgx_ge_pack_t        pack;
+    dgx_ge_hit_t         hit;
+    size_t               size;
+    uint8_t             *data = read_file(path, &size);
+
+    CHECK(data && dgx_ge_pack_open(&pack, data, size));
+    kind_of(&biter, tcl, unit, procs, "BITER", biter_methods, names, BITE_SCRIPTS, parts);
+    parts.event_of = bitten_events;
+    kind_of(&bitten, tcl, unit, procs, "BITTEN", bitten_methods, names, BITE_SCRIPTS, parts);
+    errors = 0;
+
+    /* the body of the lower handle is bitten first */
+    bite_once(&pack, &biter, &bitten, 1, 0, &a, &b);
+    CHECK(b.script == BITE_STRUCK && b.params[1] == 7 && b.entered_ms == 10);
+    CHECK(a.script == BITE_STOPPED && a.params[1] == 10);
+    CHECK(!dgx_ge_actor_hit(&a, 2, 1, &hit)); /* gone with its script */
+    bite_once(&pack, &biter, &bitten, 0, 1, &a, &b);
+    CHECK(a.script == BITE_POKED && a.params[1] == 8);
+    CHECK(b.script == BITE_STRUCK && b.params[1] == 10);
+    CHECK(errors == 0);
+    free(data);
+}
+
+/* a kind of shots of Tcl: read of its first script as one of DGAN is, its hits kept with it and answered for a shot of it */
+static void shot_of_tcl(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
+{
+    static const char *const names[]    = {"flies"};
+    static const uint8_t     event_of[] = {2, 0, 1};
+    const dgx_ge_kind_parts_t parts     = {.events = 3, .event_of = event_of, .event_names = 3};
+    dgx_tcl_proc_t           dart_methods[1], feather_methods[1];
+    dgx_ge_anim_t            dart, feather;
+    dgx_ge_shots_t          *s = dgx_ge_shots_create(2);
+    dgx_ge_hit_t             hit;
+
+    kind_of(&dart, tcl, unit, procs, "DART", dart_methods, names, 1, parts);
+    kind_of(&feather, tcl, unit, procs, "FEATHER", feather_methods, names, 1, parts);
+    errors = 0;
+    CHECK(s && dgx_ge_shots_kind(s, 5, &dart) && dgx_ge_shots_kind(s, 6, &feather));
+    const int i = dgx_ge_shots_fire(s, 5, 0, 0, 100, 0, 0, 1, 1), j = dgx_ge_shots_fire(s, 6, 0, 0, 100, 0, 0, 1, 1);
+    const dgx_ge_shot_kind_t *k = dgx_ge_shots_kind_of(s, i);
+    CHECK(k && k->image == 8 && k->ay == 100 && k->masks == 1u << 2);
+    CHECK(dgx_ge_shots_hit(s, i, 1, &hit) && hit.mask == 2 && hit.on == 1u << 1 && hit.damage == 3 && hit.event == 1 && hit.recoil == -1);
+    CHECK(dgx_ge_shots_hit(s, i, 4, &hit) && hit.damage == 7 && hit.event == -1 && hit.recoil == 2);
+    CHECK(!dgx_ge_shots_hit(s, i, 2, &hit));
+    CHECK(!dgx_ge_shots_hit(s, j, 1, &hit));
+    CHECK(errors == 0);
+    dgx_ge_shots_destroy(&s);
+}
+
 /* a text run as a script of its own, which no actor runs; false when it does not compile */
 static bool run_text(dgx_tcl_t *tcl, dgx_tcl_unit_t *unit, const char *text)
 {
@@ -1084,6 +1218,8 @@ static void no_actor(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *pro
         {"tint 1 2 3", "tint"}, {"world keep", "world keep"}, {"tell holder 0", "tell holder"}, {"cell tell 1 0", "cell tell"},
         {"cell press 1", "cell press"}, {"cell clear 1", "cell clear"}, {"appear 1 0 2 3 -with {n 1}", "appear"}, {"vanish", "vanish"},
         {"branch", "branch"}, {"hold", "hold"}, {"go 1", "go"},
+        {"masks 1", "masks"}, {"hit 1 2 -damage 3 -event 0", "hit"}, {"contact on 1", "contact on"}, {"contact off", "contact off"},
+        {"contact watch 1 below -on 1", "contact watch"}, {"contact unwatch 1", "contact unwatch"},
         {"music play 1", "music play"}, {"music stop", "music stop"}, {"music volume 50", "music volume"},
         {"timer start 1", "timer start"}, {"timer stop 1", "timer stop"}, {"timer hold 1", "timer hold"}, {"timer go 1", "timer go"},
         {"timer ms 1", "timer ms"}, {"pocket count 1", "pocket count"},
@@ -1134,7 +1270,7 @@ static void too_many_variables(dgx_tcl_t *tcl, const char *path)
 }
 
 /* the interpreter takes the three sets, loads the module and finds the class HOP */
-static void link_and_load(const char *path, const char *procs, const char *big)
+static void link_and_load(const char *path, const char *procs, const char *big, const char *pack)
 {
     static dgx_tcl_t        tcl;
     static dgx_tcl_unit_t   unit;
@@ -1189,6 +1325,9 @@ static void link_and_load(const char *path, const char *procs, const char *big)
     rehearse_silent(&tcl, &unit, procs);
     world_replay(&tcl, &unit, procs);
     hello_trace_equal(&tcl, &unit, procs);
+    hits_of_step(&tcl, &unit, procs);
+    hit_event_of_another(&tcl, &unit, procs, pack);
+    shot_of_tcl(&tcl, &unit, procs);
     game_vars(&tcl, &unit, procs);
     no_actor(&tcl, &unit, procs);
     too_many_variables(&tcl, big);
@@ -1198,11 +1337,11 @@ static void link_and_load(const char *path, const char *procs, const char *big)
 
 int main(int argc, char **argv)
 {
-    if (argc < 4) {
-        fprintf(stderr, "usage: %s tcl_hop.dgxt tcl_hop.procs tcl_big.dgxt\n", argv[0]);
+    if (argc < 5) {
+        fprintf(stderr, "usage: %s tcl_hop.dgxt tcl_hop.procs tcl_big.dgxt test.pack\n", argv[0]);
         return EXIT_FAILURE;
     }
-    link_and_load(argv[1], argv[2], argv[3]);
+    link_and_load(argv[1], argv[2], argv[3], argv[4]);
     CHECK_DONE();
     return 0;
 }

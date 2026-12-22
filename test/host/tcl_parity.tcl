@@ -157,6 +157,115 @@ oo::class create PARITY {
         frame WALK_1 50
         incr ::game(lives)
     }
+
+    method strikes {} {
+        masks BODY TIP
+        hit TIP -damage 3 -event hit BODY 15
+        hit TIP -damage -32768 -recoil stop BODY FEET
+        frame STAND 20
+        frame WALK_1 20
+        hit BODY -damage 32767 -event go -recoil hit FEET TIP
+        frame WALK_2 20
+        masks FEET
+        frame STAND 20
+        hit FEET BODY
+        masks 15 FEET BODY
+        hit 15 -event stop TIP
+        frame TURN 20
+        masks
+        frame STAND 20
+    }
+
+    method watches {} {
+        contact watch BODY inside -within 0 -on hit
+        contact watch FEET below -within 255 -on go -off stop
+        contact watch TIP any -on go
+        frame STAND 10
+        contact watch BODY above -on hit -off go -first 1
+        contact watch FEET left -off stop -first 255
+        frame WALK_1 10
+        contact watch BODY right -within 3 -on stop
+        contact watch FEET beside -on go
+        frame WALK_2 10
+        contact watch BODY front -off hit
+        contact watch FEET back -within 7 -on stop -off go
+        frame TURN 10
+        contact unwatch BODY
+        contact watch TIP any -on go
+        contact unwatch FEET
+        contact unwatch BODY
+        frame STAND 10
+        contact unwatch TIP
+        contact on stop
+        frame WALK_1 10
+        contact on
+        frame WALK_2 10
+        contact off
+    }
+
+    method touches {} {
+        contact watch TIP inside -on hit
+        contact watch FEET below -within 2 -on go -off stop
+        accel 0 200
+        frame FALLEN 100
+        frame STAND 900
+        hold
+    }
+
+    method soaked {} {
+        contact unwatch TIP
+        contact watch FEET below -on go
+        frame TURN 60
+        contact watch FEET below -on go -off stop
+        frame STAND 900
+        hold
+    }
+
+    method landed {} {
+        velocity 60 0
+        accel 0 0
+        contact watch FEET below -off stop
+        frame WALK_1 100
+        frame WALK_2 2000
+        hold
+    }
+
+    method dives {} {
+        rotate 90
+        contact unwatch FEET
+        contact watch BODY front -within 3 -on hit -off go
+        velocity 100 -30
+        frame TURN 2000
+        hold
+    }
+
+    method ashore {} {
+        rotate 0 -to
+        contact on
+        contact watch BODY beside -on go
+        velocity 80 0
+        frame WALK_1 2000
+        hold
+    }
+
+    method drops {} {
+        contact off
+        contact unwatch BODY
+        velocity 0 0
+        contact watch FEET below -off stop -first 2
+        frame FALLEN 500
+        hold
+    }
+
+    method rests {} {
+        contact unwatch FEET
+        contact watch FEET below -off stop -first 8
+        contact on hit
+        frame TURN 100
+        velocity 0 40
+        frame STAND 500
+        hold
+    }
 }
 
 # messages for the tests that listen to one of them closely: an event of the file, others appearing with params, one
@@ -204,4 +313,25 @@ oo::class create WRONG {
     method count_below {} {pocket count -1; frame STAND 100}
     method ms_past {} {timer ms 255; frame STAND 100}
     method ms_below {} {timer ms -1; frame STAND 100}
+    method masks_past {} {masks 1 16; frame STAND 100}
+    method masks_below {} {masks -1; frame STAND 100}
+    method hit_mask {} {hit 16 1; frame STAND 100}
+    method hit_nothing {} {hit 1 -damage 3; frame STAND 100}
+    method hit_other {} {hit 1 2 16; frame STAND 100}
+    method hit_damage {} {hit 1 -damage 32768 2; frame STAND 100}
+    method hit_heals {} {hit 1 -damage -32769 2; frame STAND 100}
+    method hit_event {} {hit 1 -event 3 2; frame STAND 100}
+    method hit_recoil {} {hit 1 -recoil -2 2; frame STAND 100}
+    method hit_fifth {} {hit 1 2; hit 1 3; hit 1 4; hit 1 5; hit 1 6; frame STAND 100}
+    method contact_past {} {contact on 3; frame STAND 100}
+    method watch_mask {} {contact watch 16 below -on hit; frame STAND 100}
+    method watch_no_event {} {contact watch 1 below -within 2; frame STAND 100}
+    method watch_far {} {contact watch 1 below -within 256 -on hit; frame STAND 100}
+    method watch_near {} {contact watch 1 below -within -1 -on hit; frame STAND 100}
+    method watch_on {} {contact watch 1 below -on 3; frame STAND 100}
+    method watch_off {} {contact watch 1 below -off -2; frame STAND 100}
+    method watch_first {} {contact watch 1 below -off hit -first 256; frame STAND 100}
+    method watch_first_below {} {contact watch 1 below -off hit -first -1; frame STAND 100}
+    method watch_first_on {} {contact watch 1 below -on hit -first 8; frame STAND 100}
+    method unwatch_past {} {contact unwatch 16; frame STAND 100}
 }

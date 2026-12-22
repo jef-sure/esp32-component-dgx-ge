@@ -110,6 +110,13 @@ extern "C" {
 #ifndef DGX_GE_ACTOR_CELLS
 #define DGX_GE_ACTOR_CELLS 4
 #endif
+/* The hits a script of Tcl may say in one step (hit), kept in the actor, 10 bytes each; one more is an error of Tcl. */
+#ifndef DGX_GE_ANIM_HITS
+#define DGX_GE_ANIM_HITS 4
+#endif
+#if DGX_GE_ANIM_HITS < 1 || DGX_GE_ANIM_HITS > 255
+#error "DGX_GE_ANIM_HITS: 1 to 255"
+#endif
 #endif
 
 /*
@@ -201,6 +208,20 @@ struct dgx_ge_sense;  /* dgx_ge_sense_t, below */
 struct dgx_ge_sensed; /* dgx_ge_sensed_t */
 struct dgx_ge_pockets;
 
+/*
+ * What a mask of an actor does when it meets a mask of another (as
+ * dgx_ge_collisions_look tells), as its script says (hit): the damage the
+ * game takes off, an event for the one met and one for this actor itself
+ * (-1 none). The game sends them, so the matrix of each decides what follows:
+ * a blow on a guard that blocks, on one lying down.
+ */
+typedef struct {
+    uint8_t  mask;
+    uint16_t on; /* the masks of the other it does this on, a bit each */
+    int16_t  damage;
+    int16_t  event, recoil;
+} dgx_ge_hit_t;
+
 /* What an actor is: where it is, what it shows, what its script has set. */
 typedef struct dgx_ge_actor {
     const dgx_ge_anim_t *anim;
@@ -220,7 +241,7 @@ typedef struct dgx_ge_actor {
     bool                 flip;   /* facing the other way than its pictures */
     uint8_t              turn;   /* turned clockwise by so many quarter turns (0..3), after the mirror: dgx_ge_actor_rotation */
     uint16_t             masks;  /* the masks of collisions that are active */
-    uint16_t             hits;   /* where what they do when they meet is in the code + 1 (hit), 0 nothing */
+    uint16_t             hits;   /* where what they do when they meet is in the code + 1 (hit), 0 nothing; of a kind of Tcl: hit[] */
     uint16_t             now[DGX_GE_ANIM_NOW_EVENTS]; /* events at once its own say gave in this step, in turn: event + 1, 0 none */
     /*
      * What is held, by points: the frame to show it by (carry: the hand as it
@@ -300,6 +321,13 @@ typedef struct dgx_ge_actor {
      * interpreter, where the game may not step an actor of Tcl, so it is told at the next command of the step.
      */
     uint8_t              untold[(DGX_GE_ANIM_PARAMS + 7) / 8];
+    /*
+     * What its masks do when they meet others: the hits its script said in one step, how many, and the place of that
+     * step in the script (made); the first hit of a later step takes the place of them all.
+     */
+    dgx_ge_hit_t         hit[DGX_GE_ANIM_HITS];
+    uint8_t              hit_count;
+    uint16_t             hit_step;
 #endif
 } dgx_ge_actor_t;
 
@@ -424,20 +452,7 @@ void dgx_ge_contact_refine(const dgx_ge_actor_t *actor, dgx_ge_contact_t *contac
 /* From at_ms on the actor is at x, y with this velocity (1/256 of a point, a second); its acceleration stays, a path ends. */
 void dgx_ge_actor_restart(dgx_ge_actor_t *actor, uint32_t at_ms, int32_t x, int32_t y, int32_t vx, int32_t vy);
 
-/*
- * What a mask of an actor does when it meets a mask of another (as
- * dgx_ge_collisions_look tells), as its script says (hit): the damage the
- * game takes off, an event for the one met and one for this actor itself
- * (-1 none). The game sends them, so the matrix of each decides what follows:
- * a blow on a guard that blocks, on one lying down. False: nothing.
- */
-typedef struct {
-    uint8_t  mask;
-    uint16_t on; /* the masks of the other it does this on, a bit each */
-    int16_t  damage;
-    int16_t  event, recoil;
-} dgx_ge_hit_t;
-
+/* What a mask of the actor does when it meets a mask of another now (dgx_ge_hit_t), of a kind of code or of Tcl. False: nothing. */
 bool dgx_ge_actor_hit(const dgx_ge_actor_t *actor, int mask, int on_mask, dgx_ge_hit_t *hit);
 
 /*

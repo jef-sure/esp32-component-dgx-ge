@@ -15,6 +15,7 @@
 #include "dgx_ge_music_cmds.h"
 #include "dgx_ge_timer_cmds.h"
 #include "dgx_ge_game.h"
+#include "dgx_ge_mask.h"
 #include "dgx_ge_pockets.h"
 #include "dgx_ge_timers.h"
 #include "tcl_game_desc.h"
@@ -79,6 +80,36 @@ static dgx_ge_timers_t timers;
 static int             music_playing;
 static dgx_ge_pocket_t places[] = {{.kind = PARITY_KIND, .count = 3}, {.kind = PARITY_KIND, .count = 2}, {.kind = 8, .count = 1}};
 static dgx_ge_pockets_t bag     = {.places = places, .capacity = 3};
+
+/*
+ * The ground of the scripts, by the mask that asks (1/256 of a point): for the tip (2) water alone, from y 130 down, up to
+ * x 250; for the others a floor at y 200 that ends at x 240, the ground under all at y 260, and a wall at x 300.
+ */
+static bool solid(int mask, int32_t x, int32_t y)
+{
+    if (mask == 2) return y >= 130 * 256 && x < 250 * 256;
+    return (y >= 200 * 256 && x < 240 * 256) || y >= 260 * 256 || x >= 300 * 256;
+}
+
+static bool ground_touches(const dgx_ge_actor_t *actor, int32_t x, int32_t y, dgx_ge_contact_t *contact, void *ctx)
+{
+    (void)actor, (void)ctx;
+    contact->x = x, contact->y = y;
+    return solid(0, x, y);
+}
+
+/* a mask is a point where the actor is */
+static uint8_t ground_sides(const dgx_ge_actor_t *actor, int32_t x, int32_t y, int mask, int reach, void *ctx)
+{
+    (void)actor, (void)ctx;
+    if (solid(mask, x, y)) return DGX_GE_TOUCH_INSIDE;
+    const int32_t r = reach * 256;
+    return (uint8_t)((solid(mask, x, y + r) ? DGX_GE_TOUCH_BELOW : 0) | (solid(mask, x, y - r) ? DGX_GE_TOUCH_ABOVE : 0) |
+                     (solid(mask, x - r, y) ? DGX_GE_TOUCH_LEFT : 0) | (solid(mask, x + r, y) ? DGX_GE_TOUCH_RIGHT : 0));
+}
+
+static const dgx_ge_terrain_t ground = {.touches = ground_touches, .sides = ground_sides};
+static uint32_t               ground_ms; /* from this moment on the two actors have it */
 
 static int music_now(void *ctx)
 {
@@ -266,6 +297,29 @@ static int field_differs(const char *script, uint32_t t, const char *field, long
     return 1;
 }
 
+static const char *ended; /* the script the last run came to */
+static int         struck; /* the moments of the last run at which some mask did something to another */
+
+/* how many pairs of masks do not do the same when they meet, or one of them something and the other nothing */
+static int hits_differ(const char *script, uint32_t t, const dgx_ge_actor_t *a, const dgx_ge_actor_t *b, bool print)
+{
+    int  n   = 0;
+    bool any = false;
+    for (int mask = 0; mask < 16; mask++)
+        for (int on = 0; on < 16; on++) {
+            dgx_ge_hit_t x = {0}, y = {0};
+            const bool   hits = dgx_ge_actor_hit(a, mask, on, &x), hits_tcl = dgx_ge_actor_hit(b, mask, on, &y);
+            any |= hits;
+            if (hits == hits_tcl && x.mask == y.mask && x.on == y.on && x.damage == y.damage && x.event == y.event && x.recoil == y.recoil) continue;
+            if (print && !n)
+                fprintf(stderr, "%s at %u: mask %d on %d: %d (on %x damage %d event %d recoil %d) of DGAN, %d (on %x damage %d event %d recoil %d) of Tcl\n",
+                        script, t, mask, on, hits, x.on, x.damage, x.event, x.recoil, hits_tcl, y.on, y.damage, y.event, y.recoil);
+            n++;
+        }
+    struck += any;
+    return n;
+}
+
 /* how many of the fields a game sees in an actor differ */
 static int actors_differ(const char *script, uint32_t t, const dgx_ge_actor_t *a, const dgx_ge_actor_t *b, bool print)
 {
@@ -277,7 +331,8 @@ static int actors_differ(const char *script, uint32_t t, const dgx_ge_actor_t *a
     SAME(masks);
     SAME(script), SAME(holding), SAME(keep), SAME(due_ms);
     for (int i = 0; i < PARITY_PARAMS; i++) n += field_differs(script, t, parity_params[i], a->params[i], b->params[i], print);
-    SAME(contact), SAME(contact_event);
+    SAME(entered_ms), SAME(entered_x), SAME(entered_y);
+    SAME(contact), SAME(contact_event), SAME(touching), SAME(looked_ms);
     for (int i = 0; i < DGX_GE_ANIM_CONTACTS; i++) {
         SAME(contacts[i].mask), SAME(contacts[i].from), SAME(contacts[i].reach), SAME(contacts[i].on), SAME(contacts[i].off);
         SAME(contacts[i].was), SAME(contacts[i].first);
@@ -286,7 +341,7 @@ static int actors_differ(const char *script, uint32_t t, const dgx_ge_actor_t *a
     SAME(released.image), SAME(released.vx), SAME(released.vy);
     SAME(shot.kind), SAME(shot.vx), SAME(shot.vy);
 #undef SAME
-    return n;
+    return n + hits_differ(script, t, a, b, print);
 }
 
 /* how many of the things a script changes of the game differ */
@@ -302,7 +357,7 @@ static int stores_differ(const char *script, uint32_t t, bool print)
  * Two actors, one of each machine, from the start of the script on: both sent the events of the tape at their moments
  * and moved on by 5 ms at a time to until_ms, the same at each of those moments, with the dice and the variables of
  * their games, and by what they have told the game, which answers the messages of a kind (answered: what + 1, 0 none)
- * with a hit at once. Both have pockets from 100 ms on.
+ * with a hit at once. Both have pockets from 100 ms on, and the ground from ground_ms on.
  */
 static void same(const char *script, const step_t *tape, int n, uint32_t until_ms, int answered)
 {
@@ -314,7 +369,7 @@ static void same(const char *script, const step_t *tape, int n, uint32_t until_m
         if (!strcmp(parity_scripts[i], script)) first = i;
     CHECK(first >= 0);
     if (first < 0) return;
-    errors = heard.count = heard_tcl.count = 0;
+    errors = heard.count = heard_tcl.count = struck = 0;
     heard.answered = heard_tcl.answered = answered;
     spoil_numbers();
     stores_begin();
@@ -326,6 +381,7 @@ static void same(const char *script, const step_t *tape, int n, uint32_t until_m
         memcpy(was, a.params, sizeof was);
         world_at(t);
         if (t == 100) a.pockets = b.pockets = &bag;
+        if (t == ground_ms) a.terrain = b.terrain = &ground;
         for (; sent < n && tape[sent].ms == t; sent++) {
             play_in(&store);
             const bool taken = dgx_ge_actor_event(&a, tape[sent].event, t, write_down, &heard);
@@ -340,6 +396,7 @@ static void same(const char *script, const step_t *tape, int n, uint32_t until_m
         for (int i = 0; i < PARITY_PARAMS; i++) changes[i] += a.params[i] != was[i];
         visited[a.script] = true;
     }
+    ended = parity_scripts[a.script];
     CHECK(differ == 0);
     CHECK(sent == n); /* a moment of the tape out of order, or past the end, or no multiple of 5 ms, is never sent */
     settle(&heard);
@@ -352,7 +409,7 @@ static void same(const char *script, const step_t *tape, int n, uint32_t until_m
     }
     CHECK(at < 0);
     CHECK(errors == 0);
-    if (answered) CHECK(!strcmp(parity_scripts[a.script], "fallen")); /* the answer led there */
+    if (answered) CHECK(!strcmp(ended, "fallen")); /* the answer led there */
 }
 #define SAME_ON(script, until_ms, ...)                                      \
     do {                                                                    \
@@ -382,6 +439,7 @@ static void rehearsed(void)
         stores_begin();
         dgx_ge_actor_start(&a, &code, i, 160, 100, 0);
         dgx_ge_actor_start(&b, &tcl_kind, i, 160, 100, 0);
+        a.terrain = b.terrain = &ground;
         for (uint32_t t = 0; t <= 400; t += EVERY_MS) {
             world_at(t);
             play_in(&store);
@@ -525,13 +583,21 @@ static void out_of_range(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char 
                                         "with_word",  "exit_past",   "timer_past",  "timer_below", "music_past", "play_fade",
                                         "stop_fade",  "level_past",  "level_below", "level_fade",
                                         "held_arrows", "fresh_arrows", "pressed_arrows", "held_past", "held_below",
-                                        "game_past",  "game_below",  "count_past",  "count_below", "ms_past",    "ms_below"};
+                                        "game_past",  "game_below",  "count_past",  "count_below", "ms_past",    "ms_below",
+                                        "masks_past", "masks_below", "hit_mask",    "hit_nothing", "hit_other",  "hit_damage",
+                                        "hit_heals",  "hit_event",   "hit_recoil",  "hit_fifth",   "contact_past",
+                                        "watch_mask", "watch_no_event", "watch_far", "watch_near", "watch_on",   "watch_off",
+                                        "watch_first", "watch_first_below", "watch_first_on", "unwatch_past"};
     static const char *const commands[] = {"tint:",   "tint:",   "tell holder:", "tell holder:", "cell tell:",   "cell tell:",
                                            "appear:", "appear:", "appear:",      "appear:",      "appear:",      "appear -with:",
                                            "appear -with:", "go:", "timer start:", "timer go:",  "music play:",  "music play:",
                                            "music stop:", "music volume:", "music volume:", "music volume:",
                                            "key held:", "key fresh:", "key pressed:", "key held:", "key held:",
-                                           "game:",   "game:",   "pocket count:", "pocket count:", "timer ms:", "timer ms:"};
+                                           "game:",   "game:",   "pocket count:", "pocket count:", "timer ms:", "timer ms:",
+                                           "masks:",  "masks:",  "hit:",         "hit:",         "hit:",         "hit:",
+                                           "hit:",    "hit:",    "hit:",         "hit:",         "contact on:",
+                                           "contact watch:", "contact watch:", "contact watch:", "contact watch:", "contact watch:", "contact watch:",
+                                           "contact watch:", "contact watch:", "contact watch:", "contact unwatch:"};
     enum { WORDS = sizeof names / sizeof names[0] };
     _Static_assert(WORDS == sizeof commands / sizeof commands[0], "a command for every script");
     static dgx_tcl_proc_t methods[WORDS];
@@ -546,7 +612,8 @@ static void out_of_range(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char 
         last_error[0] = 0;
         dgx_ge_actor_start(&a, &kind, i, 0, 0, 0);
         dgx_ge_actor_advance(&a, 50, write_down, &log);
-        const bool refused = errors == 1 && !strncmp(last_error, commands[i], strlen(commands[i])) && a.holding && log.count == 0;
+        const bool refused = errors == 1 && !strncmp(last_error, commands[i], strlen(commands[i])) && a.holding && log.count == 0 && a.masks == 0 &&
+                             !a.contact && a.contacts[0].mask == 0xFF;
         if (!refused) fprintf(stderr, "%s: %d errors, %d messages: %s\n", names[i], errors, log.count, last_error);
         CHECK(refused);
     }
@@ -809,6 +876,21 @@ int main(int argc, char **argv)
     CHECK(changes[0] == 2 && changes[1] == 1);
     SAME_ON("scores", 1000, {530, PARITY_EV_HIT});
     ANSWERED_ON("scores", DGX_GE_ANIM_SIGNAL, DGX_GE_ANIM_VAR);
+
+    /* the hits that hold, over rounds of the script; then of another script, which has none */
+    SAME_ON("strikes", 500);
+    CHECK(struck == 69); /* 16 moments of each round of 24, and the 5 after four rounds */
+    SAME_ON("strikes", 300, {130, PARITY_EV_HIT});
+    CHECK(struck == 18);
+    /* contacts: all their words, then the way over the ground, from the start and with the ground given on the way */
+    SAME_ON("watches", 500);
+    SAME_ON("touches", 5000);
+    CHECK(!strcmp(ended, "fallen"));
+    ground_ms = 200;
+    SAME_ON("touches", 5000);
+    CHECK(!strcmp(ended, "fallen"));
+    SAME_ON("drops", 1000);
+    ground_ms = 0;
     rehearsed();
     nothing_to_ask();
 

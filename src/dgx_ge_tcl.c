@@ -2,9 +2,10 @@
  * The commands in C of an actor of Tcl (src/tcl/dgx_ge_actor.tcmd, dgx_ge_music.tcmd, dgx_ge_timer.tcmd): the functions
  * dgx_tclc -H declares for them. The owner of each is the actor whose light context runs the method of its script
  * (dgx_ge_anim.c, tcl_steps). A frame, the moves between frames, what a script tells the game (signals, sounds, music,
- * tints, timers, cells, its holder, others that appear), the transitions, and what it asks (the game, its dice, keys,
- * timers, music, how many of a kind it has) do what the steps and the expressions of the code do, with the params, the
- * variables of the game, the fields, the turns and the velocities; the other commands do nothing yet and answer OK.
+ * tints, timers, cells, its holder, others that appear), its masks, contacts and hits, the transitions, and what it
+ * asks (the game, its dice, keys, timers, music, how many of a kind it has) do what the steps and the expressions of the
+ * code do, with the params, the variables of the game, the fields, the turns and the velocities; the other commands do
+ * nothing yet and answer OK.
  * Copyright (c) 2026 Anton Petrusevich
  *     Author: Anton Petrusevich
  */
@@ -17,6 +18,7 @@
 #include "dgx_ge_expr.h"
 #include "dgx_ge_frame.h"
 #include "dgx_ge_game.h"
+#include "dgx_ge_mask.h"
 #include "dgx_ge_music_cmds.h"
 #include "dgx_ge_timer_cmds.h"
 
@@ -71,6 +73,13 @@ static bool told_event(dgx_tcl_call_t *call, const char *name, int32_t word, int
     if (*event >= 0 && *event < 0xFF) return true;
     dgx_tcl_errorf(call, "%s: no event %d", name, (int)word);
     return false;
+}
+
+/* an event the command may name: one there is, or -1 for none */
+static bool named_event(dgx_tcl_call_t *call, const char *name, int32_t word, int32_t *event)
+{
+    *event = -1;
+    return word == -1 || told_event(call, name, word, event);
 }
 
 /* a number of the command within its limits */
@@ -198,9 +207,22 @@ dgx_tcl_status_t dgx_ge_tcl_path(dgx_tcl_call_t *call, dgx_tcl_proc_t x, dgx_tcl
     return DGX_TCL_OK;
 }
 
+/* masks by their numbers, 0..15, as a bit each */
+static bool mask_bits(dgx_tcl_call_t *call, const char *name, dgx_tcl_ints_t list, uint16_t *bits)
+{
+    *bits = 0;
+    for (uint32_t i = 0; i < list.count; ++i) {
+        if (!within(call, name, list.items[i], 0, 15)) return false;
+        *bits |= (uint16_t)(1u << list.items[i]);
+    }
+    return true;
+}
+
 dgx_tcl_status_t dgx_ge_tcl_masks(dgx_tcl_call_t *call, dgx_tcl_ints_t list)
 {
-    (void)call;
+    uint16_t bits;
+    if (!dgx_ge_tcl_in_step(call, "masks") || !mask_bits(call, "masks: mask", list, &bits)) return DGX_TCL_ERROR;
+    dgx_ge_actor_tcl_masks(call->owner, bits);
     return DGX_TCL_OK;
 }
 
@@ -257,31 +279,70 @@ dgx_tcl_status_t dgx_ge_tcl_tint(dgx_tcl_call_t *call, int32_t layer, int32_t rg
 
 dgx_tcl_status_t dgx_ge_tcl_on(dgx_tcl_call_t *call, int32_t e)
 {
-    (void)call;
+    int32_t event;
+    if (!dgx_ge_tcl_in_step(call, "contact on") || !named_event(call, "contact on", e, &event)) return DGX_TCL_ERROR;
+    dgx_ge_actor_tcl_contact(call->owner, true, (uint8_t)event); /* none: 0xFF */
     return DGX_TCL_OK;
 }
 
 dgx_tcl_status_t dgx_ge_tcl_off(dgx_tcl_call_t *call)
 {
-    (void)call;
+    if (!dgx_ge_tcl_in_step(call, "contact off")) return DGX_TCL_ERROR;
+    dgx_ge_actor_tcl_contact(call->owner, false, 0xFF);
     return DGX_TCL_OK;
 }
 
-dgx_tcl_status_t dgx_ge_tcl_watch(dgx_tcl_call_t *call, int32_t m, dgx_ge_tcl_side_t side, int32_t within, int32_t on, int32_t off, int32_t first)
+/* the sides of contact watch, as the steps of the code have them (dgx_ge_actor_tcl_watch) */
+static uint8_t sides_of(dgx_ge_tcl_side_t side)
 {
-    (void)call;
+    switch (side) {
+    case DGX_GE_TCL_SIDE_INSIDE: return DGX_GE_TOUCH_INSIDE;
+    case DGX_GE_TCL_SIDE_BELOW: return DGX_GE_TOUCH_BELOW;
+    case DGX_GE_TCL_SIDE_ABOVE: return DGX_GE_TOUCH_ABOVE;
+    case DGX_GE_TCL_SIDE_LEFT: return DGX_GE_TOUCH_LEFT;
+    case DGX_GE_TCL_SIDE_RIGHT: return DGX_GE_TOUCH_RIGHT;
+    case DGX_GE_TCL_SIDE_BESIDE: return DGX_GE_TOUCH_LEFT | DGX_GE_TOUCH_RIGHT;
+    case DGX_GE_TCL_SIDE_FRONT: return 32;
+    case DGX_GE_TCL_SIDE_BACK: return 64;
+    case DGX_GE_TCL_SIDE_ANY: break;
+    }
+    return DGX_GE_TOUCH_INSIDE | DGX_GE_TOUCH_BELOW | DGX_GE_TOUCH_ABOVE | DGX_GE_TOUCH_LEFT | DGX_GE_TOUCH_RIGHT;
+}
+
+dgx_tcl_status_t dgx_ge_tcl_watch(dgx_tcl_call_t *call, int32_t m, dgx_ge_tcl_side_t side, int32_t reach, int32_t on, int32_t off, int32_t first)
+{
+    static const char name[] = "contact watch";
+    int32_t           on_event, off_event;
+
+    if (!dgx_ge_tcl_in_step(call, name)) return DGX_TCL_ERROR;
+    if (!within(call, "contact watch: mask", m, 0, 15) || !within(call, "contact watch: -within", reach, 0, 255) ||
+        !within(call, "contact watch: -first", first, 0, 255) || !named_event(call, name, on, &on_event) || !named_event(call, name, off, &off_event))
+        return DGX_TCL_ERROR;
+    if (on_event < 0 && off_event < 0) return dgx_tcl_errorf(call, "%s: no event, neither -on nor -off", name);
+    if (first && off_event < 0) return dgx_tcl_errorf(call, "%s: -first with no -off", name);
+    dgx_ge_actor_tcl_watch(call->owner, (uint8_t)m, sides_of(side), (uint8_t)reach, (uint8_t)on_event, (uint8_t)off_event, (uint8_t)first);
     return DGX_TCL_OK;
 }
 
 dgx_tcl_status_t dgx_ge_tcl_unwatch(dgx_tcl_call_t *call, int32_t m)
 {
-    (void)call;
+    if (!dgx_ge_tcl_in_step(call, "contact unwatch") || !within(call, "contact unwatch: mask", m, 0, 15)) return DGX_TCL_ERROR;
+    dgx_ge_actor_tcl_watch(call->owner, (uint8_t)m, 0, 0, 0xFF, 0xFF, 0);
     return DGX_TCL_OK;
 }
 
 dgx_tcl_status_t dgx_ge_tcl_hit(dgx_tcl_call_t *call, int32_t m, int32_t damage, int32_t event, int32_t recoil, dgx_tcl_ints_t on)
 {
-    (void)call;
+    uint16_t bits;
+    int32_t  sent, back;
+
+    if (!dgx_ge_tcl_in_step(call, "hit")) return DGX_TCL_ERROR;
+    if (!within(call, "hit: mask", m, 0, 15) || !mask_bits(call, "hit: mask", on, &bits) || !within(call, "hit: -damage", damage, INT16_MIN, INT16_MAX) ||
+        !named_event(call, "hit", event, &sent) || !named_event(call, "hit", recoil, &back))
+        return DGX_TCL_ERROR;
+    if (!bits) return dgx_tcl_errorf(call, "hit: mask %d on what?", (int)m);
+    const dgx_ge_hit_t hit = {.mask = (uint8_t)m, .on = bits, .damage = (int16_t)damage, .event = (int16_t)sent, .recoil = (int16_t)back};
+    if (!dgx_ge_actor_tcl_hit(call->owner, &hit)) return dgx_tcl_errorf(call, "hit: more than %d in one step (DGX_GE_ANIM_HITS)", DGX_GE_ANIM_HITS);
     return DGX_TCL_OK;
 }
 

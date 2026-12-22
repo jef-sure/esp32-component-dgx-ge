@@ -42,6 +42,10 @@ bool dgx_ge_shots_kind(dgx_ge_shots_t *s, uint16_t id, const dgx_ge_anim_t *anim
     dgx_ge_actor_start(&a, anim, 0, 0, 0, 0);
     dgx_ge_actor_rehearse(&a, 0);
     s->kinds[k] = (dgx_ge_shot_kind_t){.id = id, .anim = anim, .image = a.image, .ay = (int16_t)(a.ay / 256), .masks = a.masks, .hits = a.hits};
+#if DGX_GE_TCL
+    memcpy(s->kinds[k].hit, a.hit, sizeof a.hit);
+    s->kinds[k].hit_count = a.hit_count;
+#endif
     return true;
 }
 
@@ -140,11 +144,15 @@ void dgx_ge_shots_play(dgx_ge_shots_t *s, uint32_t now_ms, const dgx_ge_terrain_
 bool dgx_ge_shots_hit(const dgx_ge_shots_t *s, int i, int on_mask, dgx_ge_hit_t *hit)
 {
     const dgx_ge_shot_kind_t *k = dgx_ge_shots_kind_of(s, i);
-    if (!k || !k->hits) return false;
+    if (!k) return false;
     dgx_ge_actor_t a;
     memset(&a, 0, sizeof(a));
     a.anim = k->anim;
     a.hits = k->hits;
+#if DGX_GE_TCL
+    memcpy(a.hit, k->hit, sizeof a.hit);
+    a.hit_count = k->hit_count;
+#endif
     return dgx_ge_actor_hit(&a, mask_of(k), on_mask, hit);
 }
 

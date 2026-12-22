@@ -78,6 +78,46 @@ oo::class create EVENTS {
     method wait {} {contact on hit; frame 1 100}
 }
 
+# a kind that hits: what a mask of it does to one of another, each event leading into a script of its own; and hits of
+# one step said apart, of a later one, taken off, too many of them
+oo::class create BITER {
+    variable picture hp
+    method stand {} {masks 1 2; hit 2 -damage 3 -event hit -recoil stop 1; frame $picture 1000}
+    method stopped {} {frame $picture 1000}
+    method struck {} {frame $picture 1000}
+    method poked {} {frame $picture 1000}
+}
+oo::class create HITS {
+    method sets {} {
+        hit 1 -damage 1 2
+        dx 1
+        velocity 5 0
+        hit 3 -damage 2 2
+        frame 1 100
+        frame 2 100
+        hit 5 -damage 3 2
+        frame 3 100
+        hit 6 -damage 4 2
+        masks 6
+        hit 7 -damage 5 2
+        frame 4 100
+        hit 1 2
+        hit 2 2
+        hit 3 2
+        hit 4 2
+        hit 5 2
+        frame 5 100
+    }
+}
+
+# shots of Tcl: their picture, fall, mask and hits; one that does nothing
+oo::class create DART {
+    method flies {} {masks 2; accel 0 100; hit 2 -damage 3 -event hit 1; hit 2 -damage 7 -recoil poke 1 4; frame 8 100}
+}
+oo::class create FEATHER {
+    method flies {} {masks 2; frame 9 100}
+}
+
 # a script that says its signal from a method it calls
 oo::class create HELPER {
     method outer {} {my inner; frame 1 100}

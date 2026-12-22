@@ -1,5 +1,6 @@
-# The music of a game, for any script: a music of the pack played (the one playing faded out first), stopped, its
-# level by design (a share of the player's volume), and the one playing now (-1 none).
+# The music of a game: a music of the pack played (the one playing faded out first), stopped, its level by design (a
+# share of the player's volume), told to the game by the actor whose script says it, so only in a script an actor runs;
+# and the one playing now (-1 none), for any script.
 prefix dgx_ge_tcl_music_
 include dgx_ge_actor_tcl.h
 

@@ -209,10 +209,123 @@ script scores
     add game_var.lives 1
     goto scores
 
-group up: stand, walk, turned, tints, tells, cells, appears, gifts, kept, timers, musics, leaves, dice, edges, asks, keys, waits, bag, scores
+# what the masks do when they meet others: two hits of a step, the first of them for a pair both name; a later step's in
+# place of them, holding over a frame; none after masks, nor of what was hit before them in the step
+script strikes
+    masks BODY TIP
+    hit TIP on BODY 15 damage 3 event hit
+    hit TIP on BODY FEET damage -32768 recoil stop
+    frame STAND 20ms
+    frame WALK_1 20ms
+    hit BODY on FEET TIP damage 32767 event go recoil hit
+    frame WALK_2 20ms
+    masks FEET
+    frame STAND 20ms
+    hit FEET on BODY
+    masks 15 FEET BODY
+    hit 15 on TIP event stop
+    frame TURN 20ms
+    masks
+    frame STAND 20ms
+    goto strikes
+
+# every side a mask is watched on, how near, the events; a third mask at once is one too many
+script watches
+    contact BODY inside within 0 on hit
+    contact FEET below within 255 on go off stop
+    contact TIP any on go
+    frame STAND 10ms
+    contact BODY above on hit off go first within 1
+    contact FEET left off stop first within 255
+    frame WALK_1 10ms
+    contact BODY right within 3 on stop
+    contact FEET beside on go
+    frame WALK_2 10ms
+    contact BODY front off hit
+    contact FEET back within 7 on stop off go
+    frame TURN 10ms
+    contact BODY off
+    contact TIP any on go
+    contact FEET off
+    contact BODY off
+    frame STAND 10ms
+    contact TIP off
+    contact on stop
+    frame WALK_1 10ms
+    contact on
+    frame WALK_2 10ms
+    contact off
+    goto watches
+
+# a way over the ground of test_tcl_parity.c, each script led to by a contact of the one before: a fall into water, on to
+# the floor, along it to its edge, down turned by 90 to the ground ahead, to a wall, over nothing, and to the ground
+script touches
+    contact TIP inside on hit
+    contact FEET below within 2 on go off stop
+    accel 0 200
+    frame FALLEN 100ms
+    frame STAND 900ms
+    hold
+
+script soaked
+    contact TIP off
+    contact FEET below on go
+    frame TURN 60ms
+    contact FEET below on go off stop
+    frame STAND 900ms
+    hold
+
+script landed
+    velocity 60 0
+    accel 0 0
+    contact FEET below off stop
+    frame WALK_1 100ms
+    frame WALK_2 2000ms
+    hold
+
+script dives
+    rotate 90
+    contact FEET off
+    contact BODY front within 3 on hit off go
+    velocity 100 -30
+    frame TURN 2000ms
+    hold
+
+script ashore
+    rotate to 0
+    contact on
+    contact BODY beside on go
+    velocity 80 0
+    frame WALK_1 2000ms
+    hold
+
+script drops
+    contact off
+    contact BODY off
+    velocity 0 0
+    contact FEET below off stop first within 2
+    frame FALLEN 500ms
+    hold
+
+script rests
+    contact FEET off
+    contact FEET below off stop first within 8
+    contact on hit
+    frame TURN 100ms
+    velocity 0 40
+    frame STAND 500ms
+    hold
+
+group up: stand, walk, turned, tints, tells, cells, appears, gifts, kept, timers, musics, leaves, dice, edges, asks, keys, waits, bag, scores, strikes, rests
 
 on stop: walk -> stand branch
 on stop: turned -> stand end
 on hit: up -> fallen now
 on go: stand -> walk now
 on go: fallen -> stand end
+on hit: touches -> soaked now
+on go: soaked -> landed now
+on stop: landed -> dives now
+on hit: dives -> ashore now
+on go: ashore -> drops now
+on stop: drops -> rests now

@@ -56,6 +56,25 @@ void dgx_ge_actor_tcl_enter(dgx_ge_actor_t *a, int script);
  */
 bool dgx_ge_actor_tcl_hold(dgx_ge_actor_t *a);
 
+/* The masks of collisions active from now, a bit each; the hits said before are no more. */
+void dgx_ge_actor_tcl_masks(dgx_ge_actor_t *a, uint16_t masks);
+
+/* Contacts with the terrain looked for from now, or not; the event sent at one going in, 0xFF none. */
+void dgx_ge_actor_tcl_contact(dgx_ge_actor_t *a, bool on, uint8_t event);
+
+/*
+ * A mask watched for touching anything solid on these sides (DGX_GE_TOUCH_* bits, 32 front, 64 back; 0: watched no
+ * more) within reach points, the events as it touches and as it lets go (0xFF none); first: with nothing within so many
+ * points as it begins, let go at once (0: no matter). More masks than an actor watches are passed by, the log told once.
+ */
+void dgx_ge_actor_tcl_watch(dgx_ge_actor_t *a, uint8_t mask, uint8_t from, uint8_t reach, uint8_t on, uint8_t off, uint8_t first);
+
+/*
+ * What a mask does when it meets others, beside those said in the same step; the first of a step takes the place of
+ * those of the steps before. False when the actor holds no more of them (DGX_GE_ANIM_HITS).
+ */
+bool dgx_ge_actor_tcl_hit(dgx_ge_actor_t *a, const dgx_ge_hit_t *hit);
+
 /*
  * What the step says, told to the one that hears it (the say of the step), at the moment of the step; true when an
  * event at once its answer gave leads into a new script, whose method runs from here instead of the rest of this one.

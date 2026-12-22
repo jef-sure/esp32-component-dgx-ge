@@ -484,8 +484,8 @@ $(GAME_GEN) &: tcl_game.tcmd $(TCLC) | $(BUILD)
 
 # the module of the test's scripts, compiled against the descriptions of the actor's commands, the names of hello's
 # pictures and the variables of the game, and the procedures it holds
-$(BUILD)/tcl_hop.dgxt $(BUILD)/tcl_hop.procs &: tcl_hop.tcl tcl_hello.tcl tcl_hello.tcmd tcl_game.tcmd $(TCMDS) $(TCLC) | $(BUILD)
-	$(TCLC) $(addprefix -c ,$(TCMDS)) -c tcl_hello.tcmd -c tcl_game.tcmd -g -p $(BUILD)/tcl_hop.procs -o $(BUILD)/tcl_hop.dgxt tcl_hop.tcl tcl_hello.tcl
+$(BUILD)/tcl_hop.dgxt $(BUILD)/tcl_hop.procs &: tcl_hop.tcl tcl_bitten.tcl tcl_hello.tcl tcl_hello.tcmd tcl_game.tcmd $(TCMDS) $(TCLC) | $(BUILD)
+	$(TCLC) $(addprefix -c ,$(TCMDS)) -c tcl_hello.tcmd -c tcl_game.tcmd -g -p $(BUILD)/tcl_hop.procs -o $(BUILD)/tcl_hop.dgxt tcl_hop.tcl tcl_bitten.tcl tcl_hello.tcl
 
 $(BUILD)/tcl_big.dgxt: tcl_big.tcl $(BIG_TCMD) $(ROOT)/src/tcl/dgx_ge_music.tcmd $(ROOT)/src/tcl/dgx_ge_timer.tcmd $(TCLC) | $(BUILD)
 	$(TCLC) -c $(BIG_TCMD) -c $(ROOT)/src/tcl/dgx_ge_music.tcmd -c $(ROOT)/src/tcl/dgx_ge_timer.tcmd -o $@ tcl_big.tcl
@@ -495,11 +495,11 @@ $(BUILD)/hello/hello_bot.h: make_hello_bot.py $(ROOT)/examples/hello/game_data/B
 	mkdir -p $(BUILD)/hello
 	$(PYTHON) -I make_hello_bot.py $(ROOT)/examples/hello/game_data/BOT.anim $@
 
-$(BUILD)/test_tcl_actor: test_tcl_actor.c test_tcl.h $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(TCL_GEN) tcl_game.h $(GAME_GEN) $(BUILD)/hello/hello_bot.h $(ROOT)/src/dgx_ge_actor_tcl.h $(HEADERS) | $(BUILD)
-	$(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) -I$(BUILD)/hello -I. $(CFLAGS) test_tcl_actor.c $(BUILD)/tcl_game_desc.c $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c -lm -o $@
+$(BUILD)/test_tcl_actor: test_tcl_actor.c test_tcl.h $(ROOT)/src/dgx_ge_shots.c $(BUILD)/test_pack.h $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(TCL_GEN) tcl_game.h $(GAME_GEN) $(BUILD)/hello/hello_bot.h $(ROOT)/src/dgx_ge_actor_tcl.h $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) -I$(BUILD)/hello -I. $(CFLAGS) test_tcl_actor.c $(ROOT)/src/dgx_ge_shots.c $(BUILD)/tcl_game_desc.c $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c -lm -o $@
 
-run-test_tcl_actor: $(BUILD)/test_tcl_actor $(BUILD)/tcl_hop.dgxt $(BUILD)/tcl_hop.procs $(BUILD)/tcl_big.dgxt
-	./$(BUILD)/test_tcl_actor $(BUILD)/tcl_hop.dgxt $(BUILD)/tcl_hop.procs $(BUILD)/tcl_big.dgxt
+run-test_tcl_actor: $(BUILD)/test_tcl_actor $(BUILD)/tcl_hop.dgxt $(BUILD)/tcl_hop.procs $(BUILD)/tcl_big.dgxt $(BUILD)/test.pack
+	./$(BUILD)/test_tcl_actor $(BUILD)/tcl_hop.dgxt $(BUILD)/tcl_hop.procs $(BUILD)/tcl_big.dgxt $(BUILD)/test.pack
 
 # the same scripts on both machines of actors: an animation, assembled with the names its class of Tcl is compiled with
 $(BUILD)/parity/parity_anim.h $(BUILD)/parity/parity.tcmd &: make_parity.py parity.anim $(ROOT)/tools/dgx_ge_anim.py | $(BUILD)
