@@ -27,11 +27,11 @@ extern "C" {
  * the numbers. All numbers in the pack are little-endian and are read byte by
  * byte, so it may lie at any address.
  *
- *   header      52 bytes: "DGPK", version, its own size, the size of the pack,
+ *   header      56 bytes: "DGPK", version, its own size, the size of the pack,
  *               the counts of sets, pictures, blobs and masks and where their tables
  *               are, where the points are and how many, where the meets are (0: none),
- *               the fingerprint of the pack (a header of 48 bytes, of a pack made
- *               before, has none: 0)
+ *               the fingerprint of the pack, the fingerprint of its names (a header of 52 bytes
+ *               or of 48, of a pack made before, has no names, the latter no fingerprint: 0)
  *   sets        8 bytes each: where the colors are, how many
  *   pictures    16 bytes each: width, height, origin, depth, set, where the pixels are
  *   blobs       8 bytes each: where, how many bytes
@@ -40,6 +40,9 @@ extern "C" {
  *   points      8 bytes each, by picture and name: picture, name, z, x, y from its origin
  *   meets       64 bytes when given: 16 rows of own, 16 of foreign, 16 bits each
  *   data        colors, pixels, blobs and the bits of masks
+ *
+ * The packer makes the fingerprint of the names first (of the text of the C header), then that of the pack, over its
+ * bytes with the names' among them and its own 0 meanwhile.
  *
  * The packer adds blobs of its own, each known by its first four bytes and told of where it is read. One of them, for a
  * pack with kinds whose scripts are Tcl: "PARAM_NAMES", the names of the params of its kinds of .anim, which the scripts
@@ -120,6 +123,23 @@ const uint8_t *dgx_ge_pack_blob(const dgx_ge_pack_t *pack, int id, size_t *size)
  * nothing). A save of a game knows its data by it. 0: the pack has none.
  */
 uint32_t dgx_ge_pack_id(const dgx_ge_pack_t *pack);
+
+/*
+ * The fingerprint of the names and numbers of the pack: the CRC-32 of the text
+ * of its C header, without the line <PREFIX>_PACK_NAMES, which says it, and
+ * without <PREFIX>_SET_COLOR_COUNT. A picture painted anew leaves it as it
+ * was; a new picture, script or name, or another number of the game, changes
+ * it, and the program is to be built again. 0: the pack has none.
+ */
+uint32_t dgx_ge_pack_names(const dgx_ge_pack_t *pack);
+
+/*
+ * Is the pack the one the program was built with? names: <PREFIX>_PACK_NAMES
+ * of the header the program includes. False, with a line in the log, when the
+ * pack has other names or none: the numbers of the program are not its
+ * numbers. For a pack flashed apart from the program.
+ */
+bool dgx_ge_pack_fits(const dgx_ge_pack_t *pack, uint32_t names);
 
 #ifdef __cplusplus
 }

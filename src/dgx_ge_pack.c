@@ -1,15 +1,21 @@
+#include <inttypes.h>
 #include <string.h>
+
+#include "esp_log.h"
 
 #include "dgx_ge_pack.h"
 
-#define HEADER_BYTES 48u /* at least: a header with the fingerprint is 52 */
+#define HEADER_BYTES 48u /* at least: a header with the fingerprint is 52, with that of the names too 56 */
 #define ID_AT        48u
+#define NAMES_AT     52u
 #define SET_BYTES    8u
 #define IMAGE_BYTES  16u
 #define BLOB_BYTES   8u
 #define MASK_BYTES   16u
 #define POINT_BYTES  8u
 #define MEETS_BYTES  64u
+
+static const char *TAG = "dgx_ge_pack";
 
 static inline uint16_t u16_at(const uint8_t *p)
 {
@@ -42,7 +48,7 @@ bool dgx_ge_pack_open(dgx_ge_pack_t *pack, const void *data, size_t size)
     memset(pack, 0, sizeof(*pack));
     const uint8_t *p = data;
     if (!p || size < HEADER_BYTES || u32_at(p) != DGX_GE_PACK_MAGIC || u16_at(p + 4) != DGX_GE_PACK_VERSION) return false;
-    if (u16_at(p + 6) < HEADER_BYTES || u32_at(p + 8) > size) return false;
+    if (u16_at(p + 6) < HEADER_BYTES || u32_at(p + 8) > size || u16_at(p + 6) > u32_at(p + 8)) return false;
     pack->base      = p;
     pack->size      = u32_at(p + 8);
     pack->sets      = u16_at(p + 12);
@@ -174,7 +180,26 @@ const uint8_t *dgx_ge_pack_blob(const dgx_ge_pack_t *pack, int id, size_t *size)
     return pack->base + u32_at(r);
 }
 
+/* A number of the header at at; 0 when there is no pack or its header ends before. */
+static uint32_t header_u32(const dgx_ge_pack_t *pack, uint32_t at)
+{
+    return pack->base && u16_at(pack->base + 6) >= at + 4 ? u32_at(pack->base + at) : 0;
+}
+
 uint32_t dgx_ge_pack_id(const dgx_ge_pack_t *pack)
 {
-    return pack->base && u16_at(pack->base + 6) >= ID_AT + 4 ? u32_at(pack->base + ID_AT) : 0;
+    return header_u32(pack, ID_AT);
+}
+
+uint32_t dgx_ge_pack_names(const dgx_ge_pack_t *pack)
+{
+    return header_u32(pack, NAMES_AT);
+}
+
+bool dgx_ge_pack_fits(const dgx_ge_pack_t *pack, uint32_t names)
+{
+    const uint32_t its = dgx_ge_pack_names(pack);
+    if (its && its == names) return true;
+    ESP_LOGE(TAG, "the pack is of another build of the game: its names are %08" PRIx32 ", the program's %08" PRIx32, its, names);
+    return false;
 }

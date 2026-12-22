@@ -732,6 +732,23 @@ def commands():
     check("falls" in anim_of(p, "DOOR")[1] and "quake" in p.header("KINDS"), "a command of the game in a document")
 
 
+def names():
+    """The fingerprint of the names of a pack (<PREFIX>_PACK_NAMES) with kinds of Tcl: of the header, not of the scripts."""
+    def built(folder, script):
+        p = new_pack()
+        p.add_kinds(files(folder, DOOR=ONE % script))
+        return p, written(p, folder)["SCRIPTS"], re.search(r"#define K_PACK_NAMES (\w+)", p.header("K")).group(1)
+
+    _, module, was = built("names", "frame A 100")
+    _, other, same = built("names_time", "frame A 200")
+    check(module != other, "another constant of a script: another module")
+    equal(same, was, "another constant of a script: the same names")
+    _, _, more = built("names_more", "frame A 100}\n    method shut {} {hold")
+    check(more != was, f"a new script: other names, {more}")
+    _, _, command = built("names_command", "frame A 100; flip")
+    check(command != was, f"a command the firmware did not keep: other names, {command}")
+
+
 def compiler():
     """The compiler of DGX: built once for its sources, where the user's cache is; or the one that is named."""
     from dgx_ge_tcl import compiler as compiler_of
@@ -751,7 +768,7 @@ def compiler():
     os.environ["DGX_DIR"] = was
 
 
-for test in (procs, methods, events, declared, later, series, refusals, together, names_of_params, own_name, names_many, documents, same_bytes, beside, header, lines, commands, compiler):
+for test in (procs, methods, events, declared, later, series, refusals, together, names_of_params, own_name, names_many, documents, same_bytes, beside, header, names, lines, commands, compiler):
     test()
 
 print("test_kinds.py: ok" if not failed else "test_kinds.py:\n  " + "\n  ".join(failed))

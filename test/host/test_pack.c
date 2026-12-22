@@ -75,6 +75,22 @@ int main(int argc, char **argv)
     free(zeroed);
     CHECK(dgx_ge_pack_open(&pack, data, size));
 
+    /* the fingerprint of its names: the one the program was built with (its header), after a header of 56 bytes */
+    CHECK(data[6] == 56 && data[7] == 0);
+    CHECK(dgx_ge_pack_names(&pack) == TEST_PACK_NAMES && dgx_ge_pack_fits(&pack, TEST_PACK_NAMES));
+    CHECK(!dgx_ge_pack_fits(&pack, TEST_PACK_NAMES ^ 1u)); /* another build of the game: a line of the log says so */
+    uint8_t *before = malloc(size);
+    memcpy(before, data, size);
+    before[6] = 52; /* a pack made before: it opens, has its fingerprint and no names */
+    CHECK(dgx_ge_pack_open(&pack, before, size) && dgx_ge_pack_id(&pack) != 0);
+    CHECK(dgx_ge_pack_names(&pack) == 0 && !dgx_ge_pack_fits(&pack, TEST_PACK_NAMES) && !dgx_ge_pack_fits(&pack, 0));
+    /* a header said longer than the pack: refused, nothing is read past its end */
+    before[6] = 56, before[8] = 52, before[9] = before[10] = before[11] = 0;
+    CHECK(!dgx_ge_pack_open(&pack, before, size));
+    CHECK(dgx_ge_pack_names(&pack) == 0 && !dgx_ge_pack_fits(&pack, TEST_PACK_NAMES)); /* nor of one that did not open */
+    free(before);
+    CHECK(dgx_ge_pack_open(&pack, data, size));
+
     /* the pack may lie at any address */
     uint8_t *odd = malloc(size + 1);
     memcpy(odd + 1, data, size);

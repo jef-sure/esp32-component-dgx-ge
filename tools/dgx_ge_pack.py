@@ -34,7 +34,7 @@ from functools import lru_cache
 
 MAGIC = 0x4B504744  # "DGPK"
 VERSION = 4
-HEADER_BYTES = 52  # the last 4: the fingerprint of the pack (dgx_ge_pack_id)
+HEADER_BYTES = 56  # the last 8: the fingerprints of the pack (dgx_ge_pack_id) and of its names (dgx_ge_pack_names)
 TILES_MAGIC = 0x53544744  # "DGTS"
 TILES_VERSION = 9
 
@@ -2215,13 +2215,29 @@ class Pack:
         size = data_at + len(data)
         header = struct.pack("<IHHIHHHHIIIIIHHI", MAGIC, VERSION, HEADER_BYTES, size, len(self.sets), len(self.images), len(self.blobs),
                              len(self.masks), sets_at, images_at, blobs_at, masks_at, points_at, len(self.points), 0, meets_at)
-        pack = bytearray(header + struct.pack("<I", 0) + sets + images + blobs + masks + points + bytes(data))
-        # its fingerprint: the CRC-32 of the whole pack, the fingerprint 0 meanwhile (a save of a game knows its data by it)
+        pack = bytearray(header + struct.pack("<II", 0, self.names()) + sets + images + blobs + masks + points + bytes(data))
+        # its fingerprint, made after that of the names: the CRC-32 of the whole pack, the names' among it and its own 0
+        # meanwhile (a save of a game knows its data by it)
         struct.pack_into("<I", pack, 48, zlib.crc32(pack))
         return bytes(pack)
 
-    def header(self, guard):
-        lines = [f"/* Made by dgx_ge_pack.py: the numbers of {self.prefix.lower()}.pack. Do not edit. */", "#pragma once", ""]
+    def names(self):
+        """
+        The fingerprint of the names and numbers of the pack (dgx_ge_pack_names): the CRC-32 of its C header, but for the
+        line that says it. A program built with another number was built with other numbers than the pack's.
+        """
+        # nor the count of the colors: a picture painted anew with one more changes it, and the program need not be
+        # built again for that (dgx_ge_frame_pack_colors says when its room for them is too small)
+        left_out = (f"#define {self.prefix}_PACK_NAMES ", f"#define {self.prefix}_SET_COLOR_COUNT ")
+        lines = self.header(self.prefix, names=0).splitlines(True)
+        return zlib.crc32("".join(line for line in lines if not line.startswith(left_out)).encode())
+
+    def header(self, guard, names=None):
+        """The C header of the pack; names: what it says their fingerprint is, self.names() when not given."""
+        if names is None:
+            names = self.names()
+        lines = [f"/* Made by dgx_ge_pack.py: the numbers of {self.prefix.lower()}.pack. Do not edit. */", "#pragma once",
+                 f"#define {self.prefix}_PACK_NAMES 0x{names:08x}u", ""]
         for kind, items in (("SET", self.sets), ("IMG", self.images), ("BLOB", self.blobs)):
             for i, item in enumerate(items):
                 lines.append(f"#define {self.prefix}_{kind}_{name_of(item[0])} {i}")
