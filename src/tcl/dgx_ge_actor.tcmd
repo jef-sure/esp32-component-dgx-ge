@@ -37,8 +37,10 @@ enum button {left 0} {right 1} {up 2} {down 3} {action 4} {a 4} {start 5} {selec
 
 # --- steps -----------------------------------------------------------------------------------------------------------
 
-# a picture for so many ms, moved from the actor forward and down: the step ends, the light context pauses
-command frame {img image} {ms int} {-at list {}}
+# a picture for so many ms, moved from the actor forward and down: the step ends, the light context pauses. A series of
+# pictures, which lie one after another in the pack, is one number too: its first | (how many << 16); -n: which of it,
+# from 0, below 0 the first, past the last the last (none given: the first); of a single picture an error
+command frame {img image} {ms int} {-at list {}} {-n int -2147483648}
 command dx {n int}
 command dy {n int}
 command flip
@@ -48,6 +50,9 @@ command accel {x float} {y float}
 # the place by a formula of t: two methods of t, each giving a number
 command path {x method} {y method}
 command masks {list args mask}
+# what is held at a point: the picture it is shown by from now (-1 none; of a series its first); let go, and a shot of a
+# kind fired, at that velocity (points a second, x forward), whole points within 16 bits. One with pockets shoots what
+# it has there: none, nothing
 command carry {p point} {img image}
 command release {p point} {vx float 0} {vy float 0}
 command shoot {p point} {k kind} {vx float 0} {vy float 0}
@@ -57,17 +62,19 @@ command tint {layer int} {rgb int} {amount int}
 
 # contacts with the terrain looked for, the event sent at the moment of one; a mask watched for touching anything solid
 # on a side within so many points: the events as it touches and as it lets go, one of them at least; -first: begun with
-# nothing within so many points (1..255), the event -off at once
+# nothing within so many points (1..255; -1, none given: no matter), the event -off at once
 command contact on {e event -1}
 command contact off
 command contact watch {m mask} {side enum inside below above left right beside front back any} {-within int 1} \
-    {-on event -1} {-off event -1} {-first int 0}
+    {-on event -1} {-off event -1} {-first int -1}
 command contact unwatch {m mask}
 
 # what a mask does when it meets these masks of another: hits of one step go together, and hold until the next hit of
 # a later step, masks or another script; one step says DGX_GE_ANIM_HITS of them at most (4 unless a build says another)
 command hit {m mask} {-damage int 0} {-event event -1} {-recoil event -1} {on args mask}
 
+# one thing of a kind out of the pockets into the hand at a point, while it holds nothing; what is held there put into
+# them; how many of a kind they have
 command pocket draw {p point} {k kind}
 command pocket stow {p point}
 command pocket count {k kind}

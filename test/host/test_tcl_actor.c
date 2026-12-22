@@ -12,6 +12,7 @@
 #include "test_tcl.h"
 #include "dgx_ge_mask.h"
 #include "dgx_ge_pack.h"
+#include "dgx_ge_pockets.h"
 #include "dgx_ge_save.h"
 #include "dgx_ge_shots.h"
 #include "dgx_ge_world.h"
@@ -303,6 +304,122 @@ static void clamps(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs
         CHECK(errors == 1);
     }
     errors = 0;
+}
+
+/* a series of pictures: the one of it -n names, kept within it; the first without -n and in a hand; -n of one picture an error */
+static void series(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
+{
+    static const char *const names[] = {"shows"};
+    static const int         shown[] = {5, 6, 7, 5, 7, 32767, 5}, carried[] = {-1, -1, -1, -1, -1, 5, 32767};
+    enum { SHOWN = sizeof shown / sizeof shown[0] };
+    dgx_tcl_proc_t           methods[1];
+    dgx_ge_anim_t            kind;
+    dgx_ge_actor_t           a;
+
+    kind_of(&kind, tcl, unit, procs, "SERIES", methods, names, 1, (dgx_ge_kind_parts_t){0});
+    errors = 0;
+    dgx_ge_actor_start(&a, &kind, 0, 0, 0, 0);
+    for (int i = 0; i < SHOWN; i++) {
+        dgx_ge_actor_advance(&a, (uint32_t)i * 100, NULL, NULL);
+        CHECK(a.image == shown[i] && dgx_ge_actor_carried(&a, 3) == carried[i] && !a.holding);
+        CHECK(a.image_dx == (i == 4 ? 3 : 0) && a.image_dy == (i == 4 ? 4 : 0));
+    }
+    CHECK(errors == 0);
+    dgx_ge_actor_advance(&a, SHOWN * 100, NULL, NULL);
+    CHECK(errors == 1 && !strncmp(last_error, "frame:", 6) && a.holding && a.image == 5);
+    CHECK(dgx_ge_actor_carried(&a, 3) == -1);
+    errors = 0;
+}
+
+/* the things of the class THING, and the one who takes them, by their numbers among the kinds of the test; its events */
+enum { KIND_COIN, KIND_SABRE, KIND_FLASK, KIND_CRATE, KIND_VENOM, KIND_TAKER, KINDS };
+enum { TAKE_PICKED, TAKE_GOT, TAKE_DRINK, TAKE_EVENTS };
+enum { THING_HELD, THING_LYING };
+enum { TAKER_IDLE, TAKER_GETS, TAKER_DRINKING };
+
+/* a thing of the kind, lying, so many in one */
+static dgx_ge_actor_t lying(const dgx_ge_anim_t *kind, int amount, uint32_t now_ms)
+{
+    dgx_ge_actor_t a;
+    dgx_ge_actor_start(&a, kind, THING_LYING, 10, 0, now_ms);
+    a.amount = (uint8_t)amount;
+    dgx_ge_actor_advance(&a, now_ms, NULL, NULL);
+    return a;
+}
+
+/*
+ * Things of kinds of Tcl taken as their rules say, by one of a kind of Tcl: into pockets by the stack of the kind, with
+ * one drawn into the hand; into the hand itself; searched; of no rule, not at all.
+ */
+static void taken_by_rules(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
+{
+    static const char *const things[] = {"held", "lying"}, *const takers[] = {"idle", "gets", "drinking"};
+    static const uint8_t     picked[] = {TAKE_PICKED, THING_LYING, THING_HELD + 1, DGX_GE_WHEN_NOW};
+    static const uint8_t     told[]   = {TAKE_GOT, TAKER_IDLE, TAKER_GETS + 1, DGX_GE_WHEN_NOW, TAKE_DRINK, TAKER_IDLE, TAKER_DRINKING + 1, DGX_GE_WHEN_NOW};
+    static const uint8_t     of_coin[]  = {1, TAKE_PICKED, DGX_GE_TAKE_POCKETS, 0xFF, TAKE_GOT, 0x05, 0x01};
+    static const uint8_t     of_sabre[] = {1, TAKE_PICKED, DGX_GE_TAKE_POCKETS, 4, TAKE_GOT, 0xFF, 0xFF};
+    static const uint8_t     of_flask[] = {1, TAKE_PICKED, DGX_GE_TAKE_HAND, 4, TAKE_DRINK, 0xFF, 0xFF};
+    static const uint8_t     of_crate[] = {1, TAKE_PICKED, DGX_GE_TAKE_SEARCH, 0xFF, 0xFF, 0xFF, 0xFF};
+    static const uint8_t *const takes[] = {of_coin, of_sabre, of_flask, of_crate, NULL};
+    dgx_tcl_proc_t       thing_methods[2], taker_methods[3];
+    dgx_ge_anim_t        kind[KINDS];
+    dgx_ge_kinds_t       kinds = {.anims = kind, .capacity = KINDS};
+    dgx_ge_actor_t       taker, thing;
+    dgx_ge_taken_t       taken;
+
+    for (int i = 0; i < KIND_TAKER; i++) {
+        kind_of(&kind[i], tcl, unit, procs, "THING", thing_methods, things, 2,
+                (dgx_ge_kind_parts_t){.rules = picked, .rule_count = 1, .events = TAKE_EVENTS, .takes = takes[i], .stack = i == KIND_COIN ? 5 : 0});
+        kind[i].id = (uint16_t)i;
+    }
+    kind_of(&kind[KIND_TAKER], tcl, unit, procs, "TAKER", taker_methods, takers, 3,
+            (dgx_ge_kind_parts_t){.params = 1, .rules = told, .rule_count = 2, .events = TAKE_EVENTS, .pockets = 3});
+    kind[KIND_TAKER].id = KIND_TAKER;
+    dgx_ge_pockets_t *p = dgx_ge_pockets_create(&kinds, kind[KIND_TAKER].pockets, DGX_GE_ANIM_CARRIED);
+    CHECK(p && p->capacity == 3);
+    errors = 0;
+    dgx_ge_actor_start(&taker, &kind[KIND_TAKER], TAKER_IDLE, 0, 0, 0);
+    dgx_ge_actor_advance(&taker, 0, NULL, NULL);
+    taker.pockets = p;
+
+    /* coins, five to a place: seven, then eight of ten, the pockets full; none more */
+    thing = lying(&kind[KIND_COIN], 7, 100);
+    CHECK(dgx_ge_take(&taker, &thing, TAKE_PICKED, 100, NULL, NULL, &taken));
+    CHECK(taken.count == 7 && taken.gone && taken.rule.talk == 0x0105 && taker.params[0] == 1 && taker.script == TAKER_IDLE && taker.image == 1);
+    CHECK(p->places[0].count == 5 && p->places[1].count == 2 && p->places[0].kind == KIND_COIN && p->places[0].script == THING_LYING);
+    thing = lying(&kind[KIND_COIN], 10, 200);
+    CHECK(dgx_ge_take(&taker, &thing, TAKE_PICKED, 200, NULL, NULL, &taken) && taken.count == 8 && !taken.gone && thing.amount == 2);
+    CHECK(!dgx_ge_take(&taker, &thing, TAKE_PICKED, 300, NULL, NULL, &taken) && thing.amount == 2 && taker.params[0] == 2);
+
+    /* a sabre picked up: held in its pocket and drawn at once, its first steps made in the hand; put away and drawn again */
+    dgx_ge_pockets_clear(p);
+    thing = lying(&kind[KIND_SABRE], 1, 400);
+    CHECK(thing.keep && thing.masks == 1u << 1 && dgx_ge_actor_event(&thing, TAKE_PICKED, 400, NULL, NULL) && thing.script == THING_HELD);
+    CHECK(dgx_ge_take(&taker, &thing, TAKE_PICKED, 400, NULL, NULL, &taken) && taken.count == 1 && taken.gone && taker.params[0] == 3);
+    const dgx_ge_actor_t *in_hand = dgx_ge_actor_held(&taker, 4);
+    CHECK(in_hand && in_hand != &thing && in_hand->anim == &kind[KIND_SABRE] && in_hand->script == THING_HELD);
+    CHECK(in_hand && in_hand->image == 6 && in_hand->masks == 1u << 2 && in_hand->due_ms == 1400 && !in_hand->keep);
+    CHECK(dgx_ge_pockets_count(p, KIND_SABRE) == 0);
+    CHECK(dgx_ge_pockets_stow(&taker, 4) && dgx_ge_pockets_count(p, KIND_SABRE) == 1 && !dgx_ge_actor_held(&taker, 4));
+    CHECK(dgx_ge_pockets_draw(&taker, 4, KIND_SABRE, 450) && dgx_ge_pockets_stow(&taker, 4));
+
+    /* a flask: the thing itself in the hand, the taker drinking */
+    dgx_ge_actor_t flask = lying(&kind[KIND_FLASK], 1, 500);
+    CHECK(dgx_ge_take(&taker, &flask, TAKE_PICKED, 500, NULL, NULL, &taken) && taken.count == 1 && taken.gone);
+    CHECK(dgx_ge_actor_held(&taker, 4) == &flask && flask.holder == &taker && taker.script == TAKER_DRINKING && taker.image == 2);
+    dgx_ge_actor_drop(&flask);
+
+    /* a crate searched, nothing moved; venom, of no rule; an event of no rule; a coin with no pockets */
+    thing = lying(&kind[KIND_CRATE], 1, 600);
+    CHECK(dgx_ge_take(&taker, &thing, TAKE_PICKED, 600, NULL, NULL, &taken) && taken.rule.how == DGX_GE_TAKE_SEARCH && taken.count == 0 && !taken.gone);
+    thing = lying(&kind[KIND_VENOM], 1, 600);
+    CHECK(!dgx_ge_take(&taker, &thing, TAKE_PICKED, 600, NULL, NULL, &taken));
+    thing = lying(&kind[KIND_COIN], 1, 600);
+    CHECK(!dgx_ge_take(&taker, &thing, TAKE_GOT, 600, NULL, NULL, &taken));
+    taker.pockets = NULL;
+    CHECK(!dgx_ge_take(&taker, &thing, TAKE_PICKED, 600, NULL, NULL, &taken) && taker.params[0] == 3);
+    CHECK(errors == 0);
+    dgx_ge_pockets_destroy(&p);
 }
 
 /*
@@ -1220,6 +1337,8 @@ static void no_actor(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *pro
         {"branch", "branch"}, {"hold", "hold"}, {"go 1", "go"},
         {"masks 1", "masks"}, {"hit 1 2 -damage 3 -event 0", "hit"}, {"contact on 1", "contact on"}, {"contact off", "contact off"},
         {"contact watch 1 below -on 1", "contact watch"}, {"contact unwatch 1", "contact unwatch"},
+        {"carry 1 2", "carry"}, {"release 1 2 3", "release"}, {"shoot 1 2 3 4", "shoot"}, {"pocket draw 1 2", "pocket draw"},
+        {"pocket stow 1", "pocket stow"}, {"frame 196613 100 -n 1", "frame"},
         {"music play 1", "music play"}, {"music stop", "music stop"}, {"music volume 50", "music volume"},
         {"timer start 1", "timer start"}, {"timer stop 1", "timer stop"}, {"timer hold 1", "timer hold"}, {"timer go 1", "timer go"},
         {"timer ms 1", "timer ms"}, {"pocket count 1", "pocket count"},
@@ -1311,6 +1430,8 @@ static void link_and_load(const char *path, const char *procs, const char *big, 
     steps(&tcl, &unit, procs);
     transitions(&tcl, &unit, procs);
     clamps(&tcl, &unit, procs);
+    series(&tcl, &unit, procs);
+    taken_by_rules(&tcl, &unit, procs);
     param_said(&tcl, &unit, procs);
     fields_read(&tcl, &unit, procs);
     rotate_to(&tcl, &unit, procs);

@@ -2,9 +2,10 @@
  * The two machines of actors side by side: the scripts of parity.anim, assembled into a blob of DGAN, and the class
  * PARITY of tcl_parity.tcl, whose methods are the same scripts, on the same tapes of events. Every 5 ms the two actors
  * must be the same in all a game sees of them, and what they have told the game must be the same, with the params the
- * actors they make appear are given. Each machine has dice and variables of the game of its own, the same too; the
- * buttons, the timers, the music and the answers of the game are one for both. Then what the logs do not show: messages
- * said one inside another, words that are wrong, rehearsals.
+ * actors they make appear are given. Each machine has dice, variables of the game and pockets of its own, the same too,
+ * and what is drawn out of the pockets lives beside its actor as long as the run; the buttons, the timers, the music
+ * and the answers of the game are one for both. Then what the logs do not show: messages said one inside another, words
+ * that are wrong, rehearsals.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -49,14 +50,22 @@ static dgx_ge_anim_t code, tcl_kind; /* the kind of DGAN and the same of Tcl */
 static bool          visited[PARITY_SCRIPTS];
 static int           changes[PARITY_PARAMS]; /* the moments of the last run at which a param was another than before */
 
-/* what a machine changes of the game: its dice and its variables */
-enum { VARS = sizeof(tcl_game_t) / sizeof(int32_t) };
+/* what a machine changes of the game: its dice, its variables, its pockets and the things drawn out of them */
+enum { VARS = sizeof(tcl_game_t) / sizeof(int32_t), PLACES = 3 };
 typedef struct {
-    uint32_t      dice;
-    int32_t       values[VARS];
-    dgx_ge_vars_t vars;
+    uint32_t         dice;
+    int32_t          values[VARS];
+    dgx_ge_vars_t    vars;
+    dgx_ge_kinds_t   kinds; /* the kind of the machine alone */
+    dgx_ge_pocket_t  places[PLACES];
+    dgx_ge_actor_t   hands[DGX_GE_ANIM_CARRIED];
+    dgx_ge_pockets_t pockets;
 } store_t;
-static store_t store = {.vars = {.values = store.values, .count = VARS}}, store_tcl = {.vars = {.values = store_tcl.values, .count = VARS}};
+#define STORE_OF(s, kind)                                           \
+    {.vars    = {.values = s.values, .count = VARS},                \
+     .kinds   = {.anims = &kind, .capacity = 1},                    \
+     .pockets = {.kinds = &s.kinds, .places = s.places, .capacity = PLACES, .hands = s.hands, .hand_count = DGX_GE_ANIM_CARRIED}}
+static store_t store = STORE_OF(store, code), store_tcl = STORE_OF(store_tcl, tcl_kind);
 
 /* the machine that plays now has the game of its own */
 static void play_in(store_t *s)
@@ -65,21 +74,35 @@ static void play_in(store_t *s)
     dgx_ge_game_vars = &s->vars;
 }
 
-/* both games as they begin */
+static int script_number(const char *script)
+{
+    for (int i = 0; i < PARITY_SCRIPTS; i++)
+        if (!strcmp(parity_scripts[i], script)) return i;
+    CHECK(!"a script of parity.anim");
+    return 0;
+}
+
+/* both games as they begin; the pockets: things that stand, two on their way with params of their own, some of a kind of shots */
 static void stores_begin(void)
 {
-    static const int32_t begin[VARS] = {30, 40, 50};
+    static const int32_t  begin[VARS]    = {30, 40, 50};
+    const dgx_ge_pocket_t places[PLACES] = {{.kind = PARITY_KIND, .count = 3},
+                                            {.kind = PARITY_KIND, .script = (uint8_t)script_number("walk"), .count = 2, .params = {4, 5}},
+                                            {.kind = 8, .count = 2}};
     store.dice = store_tcl.dice = 20261222;
     memcpy(store.values, begin, sizeof begin);
     memcpy(store_tcl.values, begin, sizeof begin);
+    memcpy(store.places, places, sizeof places);
+    memcpy(store_tcl.places, places, sizeof places);
+    memset(store.hands, 0, sizeof store.hands);
+    memset(store_tcl.hands, 0, sizeof store_tcl.hands);
 }
 
 /* the rest of the game, which the scripts only ask, the same for both machines at a moment */
 static dgx_ge_input_t  input;
 static dgx_ge_timers_t timers;
 static int             music_playing;
-static dgx_ge_pocket_t places[] = {{.kind = PARITY_KIND, .count = 3}, {.kind = PARITY_KIND, .count = 2}, {.kind = 8, .count = 1}};
-static dgx_ge_pockets_t bag     = {.places = places, .capacity = 3};
+static uint32_t        pockets_ms = 100; /* from this moment on the two actors have pockets */
 
 /*
  * The ground of the scripts, by the mask that asks (1/256 of a point): for the tip (2) water alone, from y 130 down, up to
@@ -220,6 +243,9 @@ static void write_down(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t va
     message_t *m = &log->messages[log->count++];
     *m           = (message_t){.what = what, .value = value, .at_ms = at_ms};
     for (int i = 0; i < numbers_of(what); i++) m->said[i] = dgx_ge_anim_said(i);
+    /* these two have their numbers in the actor, which another of the same step may write over */
+    if (what == DGX_GE_ANIM_RELEASE) m->said[0] = actor->released.image, m->said[1] = actor->released.vx, m->said[2] = actor->released.vy;
+    if (what == DGX_GE_ANIM_SHOOT) m->said[0] = actor->shot.kind, m->said[1] = actor->shot.vx, m->said[2] = actor->shot.vy;
     if (what == DGX_GE_ANIM_APPEAR) {
         m->given = make_child(&child, actor, at_ms);
         memcpy(m->params, child.params, sizeof m->params);
@@ -297,7 +323,9 @@ static int field_differs(const char *script, uint32_t t, const char *field, long
     return 1;
 }
 
-static const char *ended; /* the script the last run came to */
+static const char  *ended;      /* the script the last run came to */
+static const log_t *last_heard; /* what the actor of Tcl told in the last run */
+static int         drawn, thrown; /* the things looked at in the last run, a moment each: all, and those let go that fly */
 static int         struck; /* the moments of the last run at which some mask did something to another */
 
 /* how many pairs of masks do not do the same when they meet, or one of them something and the other nothing */
@@ -320,6 +348,14 @@ static int hits_differ(const char *script, uint32_t t, const dgx_ge_actor_t *a, 
     return n;
 }
 
+/* which of the things of a machine this one is, -1 none of them */
+static int thing_of(const store_t *s, const dgx_ge_actor_t *thing)
+{
+    for (int i = 0; i < DGX_GE_ANIM_CARRIED; i++)
+        if (thing == &s->hands[i]) return i;
+    return -1;
+}
+
 /* how many of the fields a game sees in an actor differ */
 static int actors_differ(const char *script, uint32_t t, const dgx_ge_actor_t *a, const dgx_ge_actor_t *b, bool print)
 {
@@ -340,7 +376,10 @@ static int actors_differ(const char *script, uint32_t t, const dgx_ge_actor_t *a
     for (int i = 0; i < DGX_GE_ANIM_CARRIED; i++) SAME(carried[i]), SAME(carried_at[i]);
     SAME(released.image), SAME(released.vx), SAME(released.vy);
     SAME(shot.kind), SAME(shot.vx), SAME(shot.vy);
+    SAME(amount), SAME(held_at);
 #undef SAME
+    n += field_differs(script, t, "held by another", a->holder != NULL, b->holder != NULL, print);
+    for (int i = 0; i < DGX_GE_ANIM_CARRIED; i++) n += field_differs(script, t, "what a hand holds", thing_of(&store, a->items[i]), thing_of(&store_tcl, b->items[i]), print);
     return n + hits_differ(script, t, a, b, print);
 }
 
@@ -350,37 +389,57 @@ static int stores_differ(const char *script, uint32_t t, bool print)
     static const char *const names[] = {"score", "lives", "light"};
     int                      n       = field_differs(script, t, "the dice", store.dice, store_tcl.dice, print);
     for (int i = 0; i < VARS; i++) n += field_differs(script, t, names[i], store.values[i], store_tcl.values[i], print);
+    for (int i = 0; i < PLACES; i++) {
+        const dgx_ge_pocket_t *a = &store.places[i], *b = &store_tcl.places[i];
+        n += field_differs(script, t, "the count of a pocket", a->count, b->count, print);
+        n += field_differs(script, t, "the kind of a pocket", a->kind, b->kind, print) + field_differs(script, t, "the script of a pocket", a->script, b->script, print);
+        for (int k = 0; k < DGX_GE_POCKET_PARAMS; k++) n += field_differs(script, t, "a param of a pocket", a->params[k], b->params[k], print);
+    }
+    for (int i = 0; i < DGX_GE_ANIM_CARRIED; i++) {
+        const dgx_ge_actor_t *a = &store.hands[i], *b = &store_tcl.hands[i];
+        n += field_differs(script, t, "a thing was drawn", a->anim != NULL, b->anim != NULL, print);
+        if (!a->anim || !b->anim) continue;
+        n += field_differs(script, t, "the picture a thing is held by", dgx_ge_held_image(a), dgx_ge_held_image(b), print);
+        n += actors_differ("a thing drawn", t, a, b, print);
+        drawn++, thrown += !a->holder && (a->vx || a->vy);
+    }
     return n;
+}
+
+/* the things a machine has drawn moved on, in a hand and after they are let go */
+static void things_advance(store_t *s, uint32_t t, log_t *log)
+{
+    for (int i = 0; i < DGX_GE_ANIM_CARRIED; i++)
+        if (s->hands[i].anim) dgx_ge_actor_advance(&s->hands[i], t, write_down, log);
 }
 
 /*
  * Two actors, one of each machine, from the start of the script on: both sent the events of the tape at their moments
  * and moved on by 5 ms at a time to until_ms, the same at each of those moments, with the dice and the variables of
  * their games, and by what they have told the game, which answers the messages of a kind (answered: what + 1, 0 none)
- * with a hit at once. Both have pockets from 100 ms on, and the ground from ground_ms on.
+ * with a hit at once. Both have pockets from pockets_ms on, and the ground from ground_ms on; each is two things in one
+ * (a stack), and what it draws out of its pockets goes on after it.
  */
 static void same(const char *script, const step_t *tape, int n, uint32_t until_ms, int answered)
 {
     static log_t   heard, heard_tcl;
     dgx_ge_actor_t a, b;
-    int            first = -1, differ = 0, sent = 0;
+    const int      first  = script_number(script);
+    int            differ = 0, sent = 0;
 
-    for (int i = 0; i < PARITY_SCRIPTS; i++)
-        if (!strcmp(parity_scripts[i], script)) first = i;
-    CHECK(first >= 0);
-    if (first < 0) return;
-    errors = heard.count = heard_tcl.count = struck = 0;
+    errors = heard.count = heard_tcl.count = struck = drawn = thrown = 0;
     heard.answered = heard_tcl.answered = answered;
     spoil_numbers();
     stores_begin();
     memset(changes, 0, sizeof changes);
     dgx_ge_actor_start(&a, &code, first, 160, 100, 0);
     dgx_ge_actor_start(&b, &tcl_kind, first, 160, 100, 0);
+    a.amount = b.amount = 2;
     for (uint32_t t = 0; t <= until_ms; t += EVERY_MS) {
         int32_t was[PARITY_PARAMS];
         memcpy(was, a.params, sizeof was);
         world_at(t);
-        if (t == 100) a.pockets = b.pockets = &bag;
+        if (t == pockets_ms) a.pockets = &store.pockets, b.pockets = &store_tcl.pockets;
         if (t == ground_ms) a.terrain = b.terrain = &ground;
         for (; sent < n && tape[sent].ms == t; sent++) {
             play_in(&store);
@@ -390,13 +449,16 @@ static void same(const char *script, const step_t *tape, int n, uint32_t until_m
         }
         play_in(&store);
         dgx_ge_actor_advance(&a, t, write_down, &heard);
+        things_advance(&store, t, &heard);
         play_in(&store_tcl);
         dgx_ge_actor_advance(&b, t, write_down, &heard_tcl);
+        things_advance(&store_tcl, t, &heard_tcl);
         if (actors_differ(script, t, &a, &b, differ < 3) + stores_differ(script, t, differ < 3)) differ++;
         for (int i = 0; i < PARITY_PARAMS; i++) changes[i] += a.params[i] != was[i];
         visited[a.script] = true;
     }
-    ended = parity_scripts[a.script];
+    ended      = parity_scripts[a.script];
+    last_heard = &heard_tcl;
     CHECK(differ == 0);
     CHECK(sent == n); /* a moment of the tape out of order, or past the end, or no multiple of 5 ms, is never sent */
     settle(&heard);
@@ -417,6 +479,14 @@ static void same(const char *script, const step_t *tape, int n, uint32_t until_m
         same(script, tape, (int)(sizeof tape / sizeof tape[0]), until_ms, 0); \
     } while (0)
 
+/* how many messages of a kind the last run heard */
+static int told_of(dgx_ge_anim_say_t what)
+{
+    int n = 0;
+    for (int i = 0; i < last_heard->count; i++) n += last_heard->messages[i].what == (int)what;
+    return n;
+}
+
 /* every message of a script answered, kind by kind: the hit leads out from the step that said it, the rest of the step not made */
 static void same_answered(const char *script, int n, const dgx_ge_anim_say_t *kinds)
 {
@@ -426,8 +496,8 @@ static void same_answered(const char *script, int n, const dgx_ge_anim_say_t *ki
     same_answered(script, (int)(sizeof((dgx_ge_anim_say_t[]){__VA_ARGS__}) / sizeof(dgx_ge_anim_say_t)), (dgx_ge_anim_say_t[]){__VA_ARGS__})
 
 /*
- * Every script rehearsed by both machines, by 5 ms at a time: the same actors and dice at each moment, and the variables
- * of the game as they were.
+ * Every script rehearsed by both machines, by 5 ms at a time, with pockets: the same actors, dice and things at each
+ * moment, and the variables of the game as they were.
  */
 static void rehearsed(void)
 {
@@ -440,6 +510,7 @@ static void rehearsed(void)
         dgx_ge_actor_start(&a, &code, i, 160, 100, 0);
         dgx_ge_actor_start(&b, &tcl_kind, i, 160, 100, 0);
         a.terrain = b.terrain = &ground;
+        a.pockets = &store.pockets, b.pockets = &store_tcl.pockets;
         for (uint32_t t = 0; t <= 400; t += EVERY_MS) {
             world_at(t);
             play_in(&store);
@@ -587,7 +658,11 @@ static void out_of_range(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char 
                                         "masks_past", "masks_below", "hit_mask",    "hit_nothing", "hit_other",  "hit_damage",
                                         "hit_heals",  "hit_event",   "hit_recoil",  "hit_fifth",   "contact_past",
                                         "watch_mask", "watch_no_event", "watch_far", "watch_near", "watch_on",   "watch_off",
-                                        "watch_first", "watch_first_below", "watch_first_on", "unwatch_past"};
+                                        "watch_first", "watch_first_none", "watch_first_below", "watch_first_on", "unwatch_past",
+                                        "carry_point", "carry_series", "release_point", "release_speed", "release_least",
+                                        "release_turned", "release_far", "shoot_point", "shoot_kind", "shoot_below",
+                                        "shoot_speed", "draw_point", "draw_kind", "draw_below", "stow_point",
+                                        "picture_n", "hidden_n", "series_first", "series_last"};
     static const char *const commands[] = {"tint:",   "tint:",   "tell holder:", "tell holder:", "cell tell:",   "cell tell:",
                                            "appear:", "appear:", "appear:",      "appear:",      "appear:",      "appear -with:",
                                            "appear -with:", "go:", "timer start:", "timer go:",  "music play:",  "music play:",
@@ -597,7 +672,11 @@ static void out_of_range(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char 
                                            "masks:",  "masks:",  "hit:",         "hit:",         "hit:",         "hit:",
                                            "hit:",    "hit:",    "hit:",         "hit:",         "contact on:",
                                            "contact watch:", "contact watch:", "contact watch:", "contact watch:", "contact watch:", "contact watch:",
-                                           "contact watch:", "contact watch:", "contact watch:", "contact unwatch:"};
+                                           "contact watch:", "contact watch:", "contact watch:", "contact watch:", "contact unwatch:",
+                                           "carry:", "carry:", "release:", "release:", "release:",
+                                           "release:", "release:", "shoot:", "shoot:", "shoot:",
+                                           "shoot:", "pocket draw:", "pocket draw:", "pocket draw:", "pocket stow:",
+                                           "frame:", "frame:", "frame:", "frame:"};
     enum { WORDS = sizeof names / sizeof names[0] };
     _Static_assert(WORDS == sizeof commands / sizeof commands[0], "a command for every script");
     static dgx_tcl_proc_t methods[WORDS];
@@ -613,7 +692,8 @@ static void out_of_range(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char 
         dgx_ge_actor_start(&a, &kind, i, 0, 0, 0);
         dgx_ge_actor_advance(&a, 50, write_down, &log);
         const bool refused = errors == 1 && !strncmp(last_error, commands[i], strlen(commands[i])) && a.holding && log.count == 0 && a.masks == 0 &&
-                             !a.contact && a.contacts[0].mask == 0xFF;
+                             !a.contact && a.contacts[0].mask == 0xFF && a.image == -1 && a.due_ms == 0 && a.carried[0] == -1 && a.carried_at[0] == 0 &&
+                             a.released.image == -1 && a.shot.kind == 0;
         if (!refused) fprintf(stderr, "%s: %d errors, %d messages: %s\n", names[i], errors, log.count, last_error);
         CHECK(refused);
     }
@@ -829,6 +909,8 @@ int main(int argc, char **argv)
                                   .takes       = code.takes,
                                   .pockets     = PARITY_POCKETS,
                                   .stack       = PARITY_STACK});
+    CHECK(code.pockets == PLACES && code.stack == 3);
+    code.id = tcl_kind.id = PARITY_KIND; /* a thing of a pocket is made of the kind of its number */
     /* numbered otherwise in the file, or a command that takes a number of the file for one of the pack passes unseen */
     CHECK(event_names == PARITY_EVENTS && event_of[0] != 0);
     logs_compared();
@@ -874,6 +956,25 @@ int main(int argc, char **argv)
     CHECK(changes[0] > 25 && changes[1] > 5);
     SAME_ON("bag", 200);
     CHECK(changes[0] == 2 && changes[1] == 1);
+    /* hands: frames carried and let go; things out of the pockets, before there are any too, and till the last is gone */
+    SAME_ON("hands", 500, {330, PARITY_EV_HIT});
+    CHECK(told_of(DGX_GE_ANIM_RELEASE) == 12); /* four of each round of 100 ms */
+    ANSWERED_ON("hands", DGX_GE_ANIM_RELEASE, DGX_GE_ANIM_PARAM);
+    SAME_ON("draws", 1000);
+    pockets_ms = 0;
+    SAME_ON("draws", 1000);
+    CHECK(drawn > 300 && thrown > 100 && changes[0] > 3 && changes[1] > 3);
+    CHECK(store_tcl.places[0].count == 0 && store_tcl.places[1].count == 0 && store_tcl.places[2].count == 2);
+    SAME_ON("draws", 300, {80, PARITY_EV_HIT});
+    ANSWERED_ON("draws", DGX_GE_ANIM_RELEASE);
+    SAME_ON("shoots", 500);
+    CHECK(store_tcl.places[2].count == 0 && told_of(DGX_GE_ANIM_SHOOT) == 7); /* so many as the pockets have */
+    ANSWERED_ON("shoots", DGX_GE_ANIM_SHOOT);
+    pockets_ms = UINT32_MAX;
+    SAME_ON("shoots", 235);
+    CHECK(told_of(DGX_GE_ANIM_SHOOT) == 16); /* without pockets every one: four a round of 60 */
+    ANSWERED_ON("shoots", DGX_GE_ANIM_PARAM); /* the param before the shot: led away, none fired */
+    pockets_ms = 100;
     SAME_ON("scores", 1000, {530, PARITY_EV_HIT});
     ANSWERED_ON("scores", DGX_GE_ANIM_SIGNAL, DGX_GE_ANIM_VAR);
 

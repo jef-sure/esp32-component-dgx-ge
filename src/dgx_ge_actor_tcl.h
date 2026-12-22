@@ -94,6 +94,14 @@ bool dgx_ge_actor_tcl_tint(dgx_ge_actor_t *a, uint8_t layer, int32_t rgb, int32_
 bool dgx_ge_actor_tcl_appear(dgx_ge_actor_t *a, uint16_t kind, uint8_t event, float x, float y, bool left, dgx_tcl_call_t *call, dgx_tcl_list_t with);
 
 /*
+ * What is held at a point let go, and a shot of a kind fired from one, at a velocity in whole points a second along the
+ * axes of the actor, which as it faces fits 16 bits (the caller has checked that): said when something was held there,
+ * and when its pockets, if it has any, had one of the kind.
+ */
+bool dgx_ge_actor_tcl_release(dgx_ge_actor_t *a, uint8_t point, int32_t vx, int32_t vy);
+bool dgx_ge_actor_tcl_shoot(dgx_ge_actor_t *a, uint8_t point, uint16_t kind, int32_t vx, int32_t vy);
+
+/*
  * A param of the actor set at the moment of the step: the game told of a change, unless the step is a rehearsal; told
  * at the next command, or as the light context stops, since the write runs inside the interpreter, where the game may
  * not step an actor of Tcl. Each of the functions above, and the say, tells those first, and after them the variables

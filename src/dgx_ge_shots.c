@@ -145,6 +145,11 @@ bool dgx_ge_shots_hit(const dgx_ge_shots_t *s, int i, int on_mask, dgx_ge_hit_t 
 {
     const dgx_ge_shot_kind_t *k = dgx_ge_shots_kind_of(s, i);
     if (!k) return false;
+    bool hits = k->hits != 0;
+#if DGX_GE_TCL
+    hits |= k->hit_count != 0;
+#endif
+    if (!hits) return false;
     dgx_ge_actor_t a;
     memset(&a, 0, sizeof(a));
     a.anim = k->anim;

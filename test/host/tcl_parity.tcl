@@ -5,7 +5,7 @@ enum event go stop hit
 enum game strength depth far low
 
 oo::class create PARITY {
-    variable steps hurts x y
+    variable steps hurts x y amount
 
     method stand {} {frame STAND 120; frame STAND 80 -at {1 -2}}
 
@@ -142,6 +142,69 @@ oo::class create PARITY {
     method waits {} {set steps [timer ms clock]; set hurts [expr {[timer ms bomb] * 10 + [music playing]}]; frame STAND 7}
 
     method bag {} {set steps [pocket count WALKER]; set hurts [pocket count 8]; frame STAND 7}
+
+    method hands {} {
+        release hand 50 60
+        carry hand BLADE_1
+        frame STAND 20
+        carry hand BLADE_2
+        carry off BLADE_1
+        carry belt BLADE_1
+        release belt 1 2
+        frame WALK_1 20
+        flip
+        incr hurts
+        release hand 120 -60
+        release hand 7 7
+        frame WALK_2 20
+        rotate 90
+        release off [expr {$hurts - 0.5}] [expr {0.5 - $hurts * 3}]
+        carry belt BLADE_1
+        carry belt -1
+        release belt 3 4
+        frame TURN 20
+        carry off BLADE_2
+        release off
+        carry hand BLADE_1
+        release hand -32767 32767
+        frame STAND 20
+    }
+
+    method draws {} {
+        set steps [pocket count WALKER]
+        set hurts $amount
+        pocket draw hand WALKER
+        pocket draw hand WALKER
+        frame [expr {$amount + 1}] 20
+        set hurts [pocket count WALKER]
+        carry hand BLADE_2
+        pocket draw off WALKER
+        pocket draw belt WALKER
+        frame WALK_1 25
+        flip
+        rotate 90
+        release hand 120 -60
+        pocket stow off
+        pocket stow off
+        pocket stow hand
+        set steps [pocket count WALKER]
+        frame WALK_2 30
+    }
+
+    method shoots {} {
+        set steps [pocket count 8]
+        shoot hand 8 300 0
+        set hurts [pocket count 8]
+        frame STAND 20
+        flip
+        rotate 90
+        shoot off WALKER [expr {$steps + 12.5}] -0.5
+        set steps [pocket count WALKER]
+        frame WALK_1 20
+        shoot belt 8
+        shoot belt WALKER -32767 32767
+        frame WALK_2 20
+    }
 
     method scores {} {
         set ::game(score) 5
@@ -331,7 +394,27 @@ oo::class create WRONG {
     method watch_on {} {contact watch 1 below -on 3; frame STAND 100}
     method watch_off {} {contact watch 1 below -off -2; frame STAND 100}
     method watch_first {} {contact watch 1 below -off hit -first 256; frame STAND 100}
-    method watch_first_below {} {contact watch 1 below -off hit -first -1; frame STAND 100}
+    method watch_first_none {} {contact watch 1 below -off hit -first 0; frame STAND 100}
+    method watch_first_below {} {contact watch 1 below -off hit -first -2; frame STAND 100}
     method watch_first_on {} {contact watch 1 below -on hit -first 8; frame STAND 100}
     method unwatch_past {} {contact unwatch 16; frame STAND 100}
+    method carry_point {} {carry 256 BLADE_1; frame STAND 100}
+    method carry_series {} {carry hand [expr {40000 | 1 << 16}]; frame STAND 100}
+    method release_point {} {carry hand -1; release -1; frame STAND 100}
+    method release_speed {} {release hand 32768 0; frame STAND 100}
+    method release_least {} {release hand 0 -32769; frame STAND 100}
+    method release_turned {} {flip; release hand -32768 0; frame STAND 100}
+    method release_far {} {release hand 0 1e20; frame STAND 100}
+    method shoot_point {} {shoot 256 WALKER; frame STAND 100}
+    method shoot_kind {} {shoot hand 65535; frame STAND 100}
+    method shoot_below {} {shoot hand -1; frame STAND 100}
+    method shoot_speed {} {shoot hand WALKER -40000 0; frame STAND 100}
+    method draw_point {} {pocket draw -1 WALKER; frame STAND 100}
+    method draw_kind {} {pocket draw hand 65535; frame STAND 100}
+    method draw_below {} {pocket draw hand -1; frame STAND 100}
+    method stow_point {} {pocket stow 256; frame STAND 100}
+    method picture_n {} {frame STAND 100 -n 0}
+    method hidden_n {} {frame -1 100 -n 1}
+    method series_first {} {frame [expr {40000 | 1 << 16}] 100}
+    method series_last {} {frame [expr {32766 | 3 << 16}] 100 -n 0}
 }

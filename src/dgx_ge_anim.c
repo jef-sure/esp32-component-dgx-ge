@@ -910,6 +910,43 @@ static void look_for_contacts(dgx_ge_actor_t *a, bool on, uint8_t event)
 }
 
 /*
+ * What is held at a point let go, at that velocity, points a second along the axes of the actor: a thing of its own is
+ * free, where it is, thrown at the moment of the step. False when nothing is held there.
+ */
+static bool let_go(dgx_ge_actor_t *a, int point, int32_t vx, int32_t vy)
+{
+    const int slot = slot_of(a, point);
+    if (slot < 0) return false;
+    dgx_ge_actor_t *thing = a->items[slot];
+    dgx_ge_orient_apply(dgx_ge_actor_orient(a), &vx, &vy);
+    a->released.image = thing ? (int16_t)dgx_ge_held_image(thing) : a->carried[slot];
+    a->released.vx    = (int16_t)vx;
+    a->released.vy    = (int16_t)vy;
+    a->carried[slot]  = -1;
+    if (thing) {
+        a->items[slot] = NULL;
+        thing->holder  = NULL;
+        dgx_ge_actor_restart(thing, a->due_ms, thing->x, thing->y, a->released.vx * 256, a->released.vy * 256);
+    }
+    return true;
+}
+
+/*
+ * A shot of a kind at that velocity, as let_go has it. One with pockets shoots what it has: one of the kind out of
+ * them; false, none there, none shot.
+ */
+static bool shoot(dgx_ge_actor_t *a, uint16_t kind, int32_t vx, int32_t vy)
+{
+    dgx_ge_orient_apply(dgx_ge_actor_orient(a), &vx, &vy);
+    a->shot.kind = kind;
+    a->shot.vx   = (int16_t)vx;
+    a->shot.vy   = (int16_t)vy;
+    if (!a->pockets) return true;
+    const int place = dgx_ge_pockets_find(a->pockets, kind);
+    return place >= 0 && dgx_ge_pockets_take(a->pockets, place, 1, NULL) > 0;
+}
+
+/*
  * The actors whose steps are being made, the latest first: what one says may
  * make another step (an event at once), and that one's say may come back to
  * the first. An event at once for one of them waits in its queue: the first
@@ -1086,6 +1123,18 @@ bool dgx_ge_actor_tcl_appear(dgx_ge_actor_t *a, uint16_t kind, uint8_t event, fl
     const bool   led = dgx_ge_actor_tcl_say_with(a, DGX_GE_ANIM_APPEAR, event, said);
     said_with        = was;
     return led;
+}
+
+bool dgx_ge_actor_tcl_release(dgx_ge_actor_t *a, uint8_t point, int32_t vx, int32_t vy)
+{
+    if (tell_changes(a)) return true; /* before it is let go: led away by them, it still holds it */
+    return let_go(a, point, vx, vy) && dgx_ge_actor_tcl_say(a, DGX_GE_ANIM_RELEASE, point);
+}
+
+bool dgx_ge_actor_tcl_shoot(dgx_ge_actor_t *a, uint8_t point, uint16_t kind, int32_t vx, int32_t vy)
+{
+    if (tell_changes(a)) return true; /* before one is taken out of the pockets */
+    return shoot(a, kind, vx, vy) && dgx_ge_actor_tcl_say(a, DGX_GE_ANIM_SHOOT, point);
 }
 
 /*
@@ -1319,41 +1368,18 @@ static bool make_steps(dgx_ge_actor_t *a, dgx_ge_anim_say_fn say, void *ctx)
         case OP_RELEASE: {
             if (left < 3 || left < 4u + p[2] || left < 4u + p[2] + p[3 + p[2]]) goto broken;
             const uint8_t *ex = p + 2, *ey = ex + 1 + ex[0];
-            const int      slot = slot_of(a, p[1]);
             a->pc += (uint16_t)(2 + 1 + ex[0] + 1 + ey[0]);
-            if (slot < 0) break; /* nothing held there: nothing let go */
-            dgx_ge_actor_t *thing = a->items[slot];
-            a->released.image = thing ? (int16_t)dgx_ge_held_image(thing) : a->carried[slot];
-            int32_t rx = (int32_t)lroundf(eval(a, ex, 0)), ry = (int32_t)lroundf(eval(a, ey, 0));
-            dgx_ge_orient_apply(o, &rx, &ry);
-            a->released.vx   = (int16_t)rx;
-            a->released.vy   = (int16_t)ry;
-            a->carried[slot] = -1;
-            if (thing) {
-                /* free, where it is, thrown at this moment */
-                a->items[slot] = NULL;
-                thing->holder  = NULL;
-                dgx_ge_actor_restart(thing, a->due_ms, thing->x, thing->y, a->released.vx * 256, a->released.vy * 256);
-            }
-            if (say) say(a, DGX_GE_ANIM_RELEASE, p[1], a->due_ms, ctx);
+            if (slot_of(a, p[1]) < 0) break; /* nothing held there: nothing let go, its velocity not worked out (rnd) */
+            const int32_t rx = (int32_t)lroundf(eval(a, ex, 0)), ry = (int32_t)lroundf(eval(a, ey, 0));
+            if (let_go(a, p[1], rx, ry) && say) say(a, DGX_GE_ANIM_RELEASE, p[1], a->due_ms, ctx);
             break;
         }
         case OP_SHOOT: {
             if (left < 5 || left < 6u + p[4] || left < 6u + p[4] + p[5 + p[4]]) goto broken;
             const uint8_t *ex = p + 4, *ey = ex + 1 + ex[0];
-            a->shot.kind = u16_at(p + 2);
-            int32_t sx = (int32_t)lroundf(eval(a, ex, 0)), sy = (int32_t)lroundf(eval(a, ey, 0));
-            dgx_ge_orient_apply(o, &sx, &sy);
-            a->shot.vx   = (int16_t)sx;
-            a->shot.vy   = (int16_t)sy;
+            const int32_t  sx = (int32_t)lroundf(eval(a, ex, 0)), sy = (int32_t)lroundf(eval(a, ey, 0));
             a->pc += (uint16_t)(4 + 1 + ex[0] + 1 + ey[0]);
-            /* one with pockets shoots what it has: one of the kind out of them, none there, none shot */
-            if (a->pockets) {
-                const int place = dgx_ge_pockets_find(a->pockets, a->shot.kind);
-                if (place < 0) break;
-                dgx_ge_pockets_take(a->pockets, place, 1, NULL);
-            }
-            if (say) say(a, DGX_GE_ANIM_SHOOT, p[1], a->due_ms, ctx);
+            if (shoot(a, u16_at(p + 2), sx, sy) && say) say(a, DGX_GE_ANIM_SHOOT, p[1], a->due_ms, ctx);
             break;
         }
         case OP_STOW:

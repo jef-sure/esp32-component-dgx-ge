@@ -1,12 +1,16 @@
 # The scripts test_tcl_parity.c runs on both machines: here as an animation, in tcl_parity.tcl as the methods of a
 # class. One more script is a script here, a method of the same name there, and a tape of events in the test. The
-# names of pictures, masks, timers, musics and of the kind are given by make_parity.py, to both.
+# names of pictures, points, masks, timers, musics and of the kind are given by make_parity.py, to both.
 event stop, hit, go
 # questions to the game, in the order test_tcl_parity.c answers them
 game strength depth far low
 
 param steps 2
 param hurts 0
+
+# it has things like itself in its pockets
+pockets 3
+stack 3
 
 script stand
     frame STAND 120ms
@@ -193,6 +197,74 @@ script bag
     frame STAND 7ms
     goto bag
 
+# frames held at two points, one point too many; let go along the axes it has then, its speeds rounded, the most of them;
+# nothing let go by an empty hand, however often
+script hands
+    release hand 50 60
+    carry hand BLADE_1
+    frame STAND 20ms
+    carry hand BLADE_2
+    carry off BLADE_1
+    carry belt BLADE_1
+    release belt 1 2
+    frame WALK_1 20ms
+    flip
+    add hurts 1
+    release hand 120 -60
+    release hand 7 7
+    frame WALK_2 20ms
+    rotate 90
+    release off hurts - 0.5, 0.5 - hurts * 3
+    carry belt BLADE_1
+    carry belt none
+    release belt 3 4
+    frame TURN 20ms
+    carry off BLADE_2
+    release off
+    carry hand BLADE_1
+    release hand -32767 32767
+    frame STAND 20ms
+    goto hands
+
+# things of its own kind out of the pockets into its hands, while there are any and a hand is free: into one that holds
+# nothing; shown by a frame, let go, put away, each once
+script draws
+    set steps count(WALKER)
+    set hurts amount
+    draw hand WALKER
+    draw hand WALKER
+    frame (amount + 1) 20ms
+    set hurts count(WALKER)
+    carry hand BLADE_2
+    draw off WALKER
+    draw belt WALKER
+    frame WALK_1 25ms
+    flip
+    rotate 90
+    release hand 120 -60
+    stow off
+    stow off
+    stow hand
+    set steps count(WALKER)
+    frame WALK_2 30ms
+    goto draws
+
+# shots along the axes it has then: out of the pockets while there are any there, without pockets always
+script shoots
+    set steps count(8)
+    shoot hand 8 300 0
+    set hurts count(8)
+    frame STAND 20ms
+    flip
+    rotate 90
+    shoot off WALKER steps + 12.5, 0 - 0.5
+    set steps count(WALKER)
+    frame WALK_1 20ms
+    shoot belt 8
+    shoot belt WALKER -32767 32767
+    frame WALK_2 20ms
+    goto shoots
+
 # variables of the game written before what is said, among params, twice, and at the end of the script
 script scores
     set game_var.score 5
@@ -316,7 +388,7 @@ script rests
     frame STAND 500ms
     hold
 
-group up: stand, walk, turned, tints, tells, cells, appears, gifts, kept, timers, musics, leaves, dice, edges, asks, keys, waits, bag, scores, strikes, rests
+group up: stand, walk, turned, tints, tells, cells, appears, gifts, kept, timers, musics, leaves, dice, edges, asks, keys, waits, bag, hands, draws, shoots, scores, strikes, rests
 
 on stop: walk -> stand branch
 on stop: turned -> stand end

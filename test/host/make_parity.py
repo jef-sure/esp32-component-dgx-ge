@@ -11,9 +11,10 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "tools"))
 from dgx_ge_anim import assemble, groups_of  # noqa: E402
 
-IMAGES = {"STAND": 1, "WALK_1": 2, "WALK_2": 3, "TURN": 4, "FALLEN": 5}
+IMAGES = {"STAND": 1, "WALK_1": 2, "WALK_2": 3, "TURN": 4, "FALLEN": 5, "BLADE_1": 6, "BLADE_2": 7}
 MASKS = {"BODY": 0, "FEET": 1, "TIP": 2}
 KIND = ("WALKER", 7)  # the animation itself as a kind of the pack: its scripts make more of it appear
+POINTS = {"hand": 4, "off": 0, "belt": 255}  # where things are held; belt is one more than an actor holds at
 TIMERS = ["clock", "bomb"]
 MUSICS = ["theme", "boss"]
 GAME_VARS = ["score", "lives", "light"]  # as tcl_game.tcmd has them
@@ -31,7 +32,7 @@ def names(name, items):
 
 source, out = sys.argv[1], sys.argv[2]
 with open(source, encoding="utf-8") as f:
-    made = assemble(f.read(), images=IMAGES, masks=MASKS, own=KIND, timers=TIMERS, musics=MUSICS, game_vars=GAME_VARS)
+    made = assemble(f.read(), images=IMAGES, points=POINTS, masks=MASKS, own=KIND, timers=TIMERS, musics=MUSICS, game_vars=GAME_VARS)
 
 blob = made.blob
 scripts, events, params, _, rules, pockets, stack = struct.unpack_from("<HHHHHBB", blob, 6)
@@ -58,7 +59,7 @@ with open(os.path.join(out, "parity_anim.h"), "w", encoding="utf-8") as f:
 
 with open(os.path.join(out, "parity.tcmd"), "w", encoding="utf-8") as f:
     f.write("# made by make_parity.py: the names of the pack for tcl_parity.tcl\n")
-    numbered = {"image": IMAGES, "mask": MASKS, "kind": dict([KIND]), "exit": EXITS,
+    numbered = {"image": IMAGES, "point": POINTS, "mask": MASKS, "kind": dict([KIND]), "exit": EXITS,
                 "timer": {name: i for i, name in enumerate(TIMERS)}, "music": {name: i for i, name in enumerate(MUSICS)}}
     for kind, members in numbered.items():
         f.write(f"enum {kind} " + " ".join(f"{{{name} {number}}}" for name, number in members.items()) + "\n")

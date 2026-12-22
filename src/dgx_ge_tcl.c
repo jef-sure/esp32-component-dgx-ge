@@ -2,10 +2,10 @@
  * The commands in C of an actor of Tcl (src/tcl/dgx_ge_actor.tcmd, dgx_ge_music.tcmd, dgx_ge_timer.tcmd): the functions
  * dgx_tclc -H declares for them. The owner of each is the actor whose light context runs the method of its script
  * (dgx_ge_anim.c, tcl_steps). A frame, the moves between frames, what a script tells the game (signals, sounds, music,
- * tints, timers, cells, its holder, others that appear), its masks, contacts and hits, the transitions, and what it
- * asks (the game, its dice, keys, timers, music, how many of a kind it has) do what the steps and the expressions of the
- * code do, with the params, the variables of the game, the fields, the turns and the velocities; the other commands do
- * nothing yet and answer OK.
+ * tints, timers, cells, its holder, others that appear), its masks, contacts and hits, its hands and pockets, the
+ * transitions, and what it asks (the game, its dice, keys, timers, music, how many of a kind it has) do what the steps
+ * and the expressions of the code do, with the params, the variables of the game, the fields, the turns and the
+ * velocities; the other commands do nothing yet and answer OK.
  * Copyright (c) 2026 Anton Petrusevich
  *     Author: Anton Petrusevich
  */
@@ -20,6 +20,7 @@
 #include "dgx_ge_game.h"
 #include "dgx_ge_mask.h"
 #include "dgx_ge_music_cmds.h"
+#include "dgx_ge_pockets.h"
 #include "dgx_ge_timer_cmds.h"
 
 /*
@@ -90,6 +91,18 @@ static bool within(dgx_tcl_call_t *call, const char *name, int32_t n, int32_t lo
     return false;
 }
 
+/* a point of the pictures, as an actor keeps it */
+static bool a_point(dgx_tcl_call_t *call, const char *name, int32_t p)
+{
+    return within(call, name, p, 0, 255);
+}
+
+/* a kind of the pack; 65535 is none */
+static bool a_kind(dgx_tcl_call_t *call, const char *name, int32_t k)
+{
+    return within(call, name, k, 0, UINT16_MAX - 1);
+}
+
 /* what the scripts read of the actor: the place in points of the scene, the velocity along its own axes, the time of the step */
 dgx_tcl_number_t dgx_ge_tcl_field_get(void *owner, uint32_t field)
 {
@@ -119,24 +132,48 @@ dgx_tcl_status_t dgx_ge_tcl_param_set(void *owner, uint32_t param, int32_t value
     return DGX_TCL_OK;
 }
 
+#define N_NOT_GIVEN INT32_MIN /* the value -n has when it is not given (src/tcl/dgx_ge_actor.tcmd) */
+
+/*
+ * The picture a word names: one, kept within -1..32767, or that of a series (first | how many << 16) which n says, from 0,
+ * kept within the series, its first when n is not given. ok false, the error of Tcl set: n of a single picture, or a
+ * number that is neither, a series whose pictures go past 32767.
+ */
+static int32_t picture_of(dgx_tcl_call_t *call, const char *name, int32_t img, int32_t n, bool *ok)
+{
+    const int32_t first = img & 0xFFFF, last = first + (img >> 16) - 1;
+
+    if (img <= UINT16_MAX) {
+        *ok = n == N_NOT_GIVEN;
+        if (!*ok) dgx_tcl_errorf(call, "%s: -n %d of %d, which is no series of pictures", name, (int)n, (int)img);
+        return img < -1 ? -1 : img > INT16_MAX ? INT16_MAX : img;
+    }
+    *ok = last <= INT16_MAX;
+    if (!*ok) dgx_tcl_errorf(call, "%s: %d, no picture and no series of them", name, (int)img);
+    return n <= 0 ? first : n > last - first ? last : first + n;
+}
+
 /*
  * A picture for so many ms, moved by -at {dx dy} from the actor (forward and down of its axes): the step ends, the
  * light context pauses and the machine adds the time. An event at once waiting is taken first, in turn: when it leads
  * into a new script, that script goes on from this moment instead, with no picture of this one. The time is kept
- * within 1..65535 ms and the picture within -1..32767, as those of the code are.
+ * within 1..65535 ms and the picture within -1..32767, as those of the code are; n: which one of a series.
  */
-dgx_tcl_status_t dgx_ge_tcl_frame(dgx_tcl_call_t *call, int32_t img, int32_t ms, dgx_tcl_list_t at)
+dgx_tcl_status_t dgx_ge_tcl_frame(dgx_tcl_call_t *call, int32_t img, int32_t ms, dgx_tcl_list_t at, int32_t n)
 {
-    dgx_ge_actor_t *a  = call->owner;
+    dgx_ge_actor_t *a     = call->owner;
+    const size_t    words = dgx_tcl_list_count(at);
     int32_t         dx = 0, dy = 0;
-    const size_t    n  = dgx_tcl_list_count(at);
+    bool            ok;
 
     if (!dgx_ge_tcl_in_step(call, "frame")) return DGX_TCL_ERROR;
-    if (n != 0 && n != 2) return dgx_tcl_errorf(call, "frame -at: {dx dy}, not %d words", (int)n);
-    if (n == 2 && (dgx_tcl_list_int(call, at, 0, &dx) != DGX_TCL_OK || dgx_tcl_list_int(call, at, 1, &dy) != DGX_TCL_OK)) return DGX_TCL_ERROR;
+    if (words != 0 && words != 2) return dgx_tcl_errorf(call, "frame -at: {dx dy}, not %d words", (int)words);
+    if (words == 2 && (dgx_tcl_list_int(call, at, 0, &dx) != DGX_TCL_OK || dgx_tcl_list_int(call, at, 1, &dy) != DGX_TCL_OK)) return DGX_TCL_ERROR;
     if (dx < -128 || dx > 127 || dy < -128 || dy > 127) return dgx_tcl_errorf(call, "frame -at: %d %d, not within -128..127", (int)dx, (int)dy);
+    const int32_t picture = picture_of(call, "frame", img, n, &ok);
+    if (!ok) return DGX_TCL_ERROR;
     if (dgx_ge_actor_tcl_take_now(a)) return into_script(call, a);
-    a->image    = (int16_t)(img < -1 ? -1 : img > INT16_MAX ? INT16_MAX : img);
+    a->image    = (int16_t)picture;
     a->image_dx = (int8_t)dx;
     a->image_dy = (int8_t)dy;
     a->framed   = true;
@@ -228,19 +265,11 @@ dgx_tcl_status_t dgx_ge_tcl_masks(dgx_tcl_call_t *call, dgx_tcl_ints_t list)
 
 dgx_tcl_status_t dgx_ge_tcl_carry(dgx_tcl_call_t *call, int32_t p, int32_t img)
 {
-    (void)call;
-    return DGX_TCL_OK;
-}
-
-dgx_tcl_status_t dgx_ge_tcl_release(dgx_tcl_call_t *call, int32_t p, float vx, float vy)
-{
-    (void)call;
-    return DGX_TCL_OK;
-}
-
-dgx_tcl_status_t dgx_ge_tcl_shoot(dgx_tcl_call_t *call, int32_t p, int32_t k, float vx, float vy)
-{
-    (void)call;
+    bool ok;
+    if (!dgx_ge_tcl_in_step(call, "carry") || !a_point(call, "carry: point", p)) return DGX_TCL_ERROR;
+    const int32_t picture = picture_of(call, "carry", img, N_NOT_GIVEN, &ok);
+    if (!ok) return DGX_TCL_ERROR;
+    dgx_ge_actor_carry(call->owner, p, picture); /* no hand free: not held, as in the code */
     return DGX_TCL_OK;
 }
 
@@ -258,6 +287,37 @@ static dgx_tcl_status_t say(dgx_tcl_call_t *call, const char *name, dgx_ge_anim_
 {
     if (!dgx_ge_tcl_in_step(call, name) || !within(call, name, n, 0, 255)) return DGX_TCL_ERROR;
     return told(call, dgx_ge_actor_tcl_say(call->owner, what, (uint8_t)n));
+}
+
+/*
+ * The velocity of what is let go or fired, whole points a second; the actor keeps it in 16 bits along the axes of the
+ * scene, so one they do not hold, turned as the actor faces, is an error.
+ */
+static bool a_throw(dgx_tcl_call_t *call, const char *name, float x, float y, int32_t *vx, int32_t *vy)
+{
+    if (fabsf(x) <= 32769.0f && fabsf(y) <= 32769.0f) { /* false when not a number */
+        int32_t sx = *vx = (int32_t)lroundf(x), sy = *vy = (int32_t)lroundf(y);
+        dgx_ge_orient_apply(dgx_ge_actor_orient(call->owner), &sx, &sy);
+        if (sx >= INT16_MIN && sx <= INT16_MAX && sy >= INT16_MIN && sy <= INT16_MAX) return true;
+    }
+    dgx_tcl_errorf(call, "%s: velocity %g %g, more than 16 bits hold", name, (double)x, (double)y);
+    return false;
+}
+
+dgx_tcl_status_t dgx_ge_tcl_release(dgx_tcl_call_t *call, int32_t p, float vx, float vy)
+{
+    int32_t x, y;
+    if (!dgx_ge_tcl_in_step(call, "release") || !a_point(call, "release: point", p) || !a_throw(call, "release", vx, vy, &x, &y)) return DGX_TCL_ERROR;
+    return told(call, dgx_ge_actor_tcl_release(call->owner, (uint8_t)p, x, y));
+}
+
+dgx_tcl_status_t dgx_ge_tcl_shoot(dgx_tcl_call_t *call, int32_t p, int32_t k, float vx, float vy)
+{
+    int32_t x, y;
+    if (!dgx_ge_tcl_in_step(call, "shoot") || !a_point(call, "shoot: point", p) || !a_kind(call, "shoot: kind", k) ||
+        !a_throw(call, "shoot", vx, vy, &x, &y))
+        return DGX_TCL_ERROR;
+    return told(call, dgx_ge_actor_tcl_shoot(call->owner, (uint8_t)p, (uint16_t)k, x, y));
 }
 
 dgx_tcl_status_t dgx_ge_tcl_signal(dgx_tcl_call_t *call, int32_t n)
@@ -316,11 +376,12 @@ dgx_tcl_status_t dgx_ge_tcl_watch(dgx_tcl_call_t *call, int32_t m, dgx_ge_tcl_si
 
     if (!dgx_ge_tcl_in_step(call, name)) return DGX_TCL_ERROR;
     if (!within(call, "contact watch: mask", m, 0, 15) || !within(call, "contact watch: -within", reach, 0, 255) ||
-        !within(call, "contact watch: -first", first, 0, 255) || !named_event(call, name, on, &on_event) || !named_event(call, name, off, &off_event))
+        (first != -1 && !within(call, "contact watch: -first", first, 1, 255)) || !named_event(call, name, on, &on_event) ||
+        !named_event(call, name, off, &off_event))
         return DGX_TCL_ERROR;
     if (on_event < 0 && off_event < 0) return dgx_tcl_errorf(call, "%s: no event, neither -on nor -off", name);
-    if (first && off_event < 0) return dgx_tcl_errorf(call, "%s: -first with no -off", name);
-    dgx_ge_actor_tcl_watch(call->owner, (uint8_t)m, sides_of(side), (uint8_t)reach, (uint8_t)on_event, (uint8_t)off_event, (uint8_t)first);
+    if (first != -1 && off_event < 0) return dgx_tcl_errorf(call, "%s: -first with no -off", name);
+    dgx_ge_actor_tcl_watch(call->owner, (uint8_t)m, sides_of(side), (uint8_t)reach, (uint8_t)on_event, (uint8_t)off_event, first == -1 ? 0 : (uint8_t)first);
     return DGX_TCL_OK;
 }
 
@@ -348,19 +409,22 @@ dgx_tcl_status_t dgx_ge_tcl_hit(dgx_tcl_call_t *call, int32_t m, int32_t damage,
 
 dgx_tcl_status_t dgx_ge_tcl_draw(dgx_tcl_call_t *call, int32_t p, int32_t k)
 {
-    (void)call;
+    if (!dgx_ge_tcl_in_step(call, "pocket draw") || !a_point(call, "pocket draw: point", p) || !a_kind(call, "pocket draw: kind", k)) return DGX_TCL_ERROR;
+    dgx_ge_actor_t *a = call->owner;
+    dgx_ge_pockets_draw(a, p, k, a->due_ms); /* none there, or no hand free: nothing, as in the code */
     return DGX_TCL_OK;
 }
 
 dgx_tcl_status_t dgx_ge_tcl_stow(dgx_tcl_call_t *call, int32_t p)
 {
-    (void)call;
+    if (!dgx_ge_tcl_in_step(call, "pocket stow") || !a_point(call, "pocket stow: point", p)) return DGX_TCL_ERROR;
+    dgx_ge_pockets_stow(call->owner, p); /* nothing held there, or no room: nothing */
     return DGX_TCL_OK;
 }
 
 dgx_tcl_status_t dgx_ge_tcl_count(dgx_tcl_call_t *call, int32_t k)
 {
-    if (!of_actor(call, "pocket count") || !within(call, "pocket count", k, 0, UINT16_MAX - 1)) return DGX_TCL_ERROR; /* the last is no kind: how many the actor itself is */
+    if (!of_actor(call, "pocket count") || !a_kind(call, "pocket count", k)) return DGX_TCL_ERROR;
     return dgx_tcl_return_int(call, dgx_ge_actor_tcl_count(call->owner, (uint16_t)k));
 }
 

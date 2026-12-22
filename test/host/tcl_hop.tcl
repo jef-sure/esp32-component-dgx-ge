@@ -30,9 +30,40 @@ oo::class create GO {
 # a kind of frames out of range: a time below 1 ms and above 65535, a picture below -1 and above 32767, moves of more
 # than -128..127
 oo::class create CLAMP {
-    method quick {} {frame 70000 0; frame -5 70000}
+    method quick {} {frame 40000 0; frame -5 70000}
     method far {} {frame 1 100; dx 200}
     method deep {} {frame 1 100; dy -129}
+}
+
+# a series of pictures, its first and how many above it: one of it by -n, the first with none; held by its first; one
+# series of a single picture; -n of a picture that is no series
+oo::class create SERIES {
+    method shows {} {
+        set s [expr {5 | (3 << 16)}]
+        frame $s 100 -n -1
+        frame $s 100 -n 1
+        frame $s 100 -n 9
+        frame $s 100
+        frame $s 100 -n 2 -at {3 4}
+        carry 3 $s
+        frame [expr {32767 | (1 << 16)}] 100 -n 1
+        carry 3 40000
+        frame 5 100
+        carry 3 -7
+        frame 5 100 -n 0
+    }
+}
+
+# things that are taken, all of these scripts: what is done with each is told by the parts of its kind; and one who takes them
+oo::class create THING {
+    method held {} {masks 2; frame 6 1000; hold}
+    method lying {} {world keep; masks 1; frame 5 1000; hold}
+}
+oo::class create TAKER {
+    variable glad
+    method idle {} {frame 1 100; hold}
+    method gets {} {incr glad; goto idle}
+    method drinking {} {frame 2 100; hold}
 }
 
 # a kind with a param: written by a script, the game told of it
