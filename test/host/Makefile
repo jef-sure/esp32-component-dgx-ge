@@ -54,7 +54,7 @@ UI_LIB  := $(BUILD)/libdgx_ui.a
 ENGINE_SRCS := $(addprefix $(ROOT)/src/, dgx_ge_image.c dgx_ge_frame.c dgx_ge_scene.c) $(UI_LIB)
 HEADERS := $(wildcard $(ROOT)/include/*.h) $(wildcard $(ROOT)/src/*.h) check.h
 
-all: $(addprefix run-, $(TESTS)) run-rules run-sprites run-scenes run-explain run-dialog-rules run-text-layout run-pack-rules run-palettes run-music-rules run-now-rules run-game-vars run-orient-rules run-keys-rules run-going-rules run-take-rules run-kinds run-new
+all: $(addprefix run-, $(TESTS)) run-rules run-sprites run-scenes run-explain run-dialog-rules run-text-layout run-pack-rules run-palettes run-music-rules run-now-rules run-game-vars run-orient-rules run-keys-rules run-going-rules run-take-rules run-kinds run-new run-log-statement
 
 $(BUILD)/dgx_ui/%.o: $(DGX_UI_ROOT)/src/%.c | $(BUILD)
 	@mkdir -p $(dir $@)
@@ -252,7 +252,7 @@ $(BUILD):
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all clean run-rules run-explain run-dialog-rules run-text-layout run-pack-rules run-music-rules run-now-rules run-game-vars run-palettes run-orient-rules
+.PHONY: all clean run-log-statement run-rules run-explain run-dialog-rules run-text-layout run-pack-rules run-music-rules run-now-rules run-game-vars run-palettes run-orient-rules
 
 # dgx_ge_now_events of project_include.cmake, by cmake -P
 run-now-rules:
@@ -547,3 +547,11 @@ $(BUILD)/test_scripts: test_scripts.c test_tcl.h $(SCRIPTS_SRCS) $(TCL_GEN) $(BU
 
 run-test_scripts: $(BUILD)/test_scripts $(BUILD)/scripts/scripts.pack
 	./$(BUILD)/test_scripts $(BUILD)/scripts
+
+# every source of the engine compiled, no more than checked, with a log that is a statement as ESP-IDF's is, with the Tcl
+# of the engine and without; the touch of the display only with DGX-DI, as its test
+LOG_SRCS  := $(filter-out $(if $(DI),,%/dgx_ge_di.c),$(wildcard $(ROOT)/src/*.c))
+LOG_CHECK  = -include log_statement.h -Iboard_stub $(DI_FLAGS) $(CFLAGS) -fsyntax-only $(LOG_SRCS)
+run-log-statement: $(TCL_GEN)
+	$(CC) -Istubs $(CPPFLAGS) $(TCL_CPPFLAGS) $(LOG_CHECK)
+	$(CC) -Istubs $(filter-out -DDGX_GE_TCL=1,$(CPPFLAGS)) $(LOG_CHECK)

@@ -98,7 +98,7 @@ os.makedirs(out, exist_ok=True)
 whole("scripts", [("scripts/THING.tcl", "enum event hit push\n", "enum event hit push\ncatch {error caught}\n")])
 whole("changed", [("scripts/THING.tcl", "enum event hit push\n", "enum event hit push\ncatch {error caught}\n"),
                   ("scripts/THING.tcl", "$n / 2", "$n / 4")])
-small("own", LAMP, [os.path.join(here, "lamp.tcmd")])
+small("own", LAMP + "puts lit\n", [os.path.join(here, "lamp.tcmd")])
 still = LAMP.replace("lamp 40; ", "")
 small("fails", still + 'error "no oil"\n')
 small("fails_short", still + 'error "no oil"\n', lines=True)

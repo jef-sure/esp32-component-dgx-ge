@@ -28,7 +28,12 @@ typedef struct dgx_ge_scripts_tcl {
     dgx_tcl_memory_t memory;
 } own_t;
 
-#define REFUSE(...) return ESP_LOGE("dgx-ge", "scripts: " __VA_ARGS__), false
+/* The scripts refused, the log told why. */
+#define REFUSE(...)                                  \
+    do {                                             \
+        ESP_LOGE("dgx-ge", "scripts: " __VA_ARGS__); \
+        return false;                                \
+    } while (0)
 
 static uint16_t u16_at(const uint8_t *p)
 {
@@ -109,11 +114,12 @@ static bool link_variables(dgx_tcl_t *tcl, const dgx_ge_pack_t *pack, dgx_ge_var
     return dgx_ge_game_vars_link(tcl, vars, vars->described);
 }
 
-/* who hears the errors of an interpreter while its scripts are opened, and how many there were */
+/* who hears the errors of an interpreter and what it prints, one arg for both, and how many errors there were as its scripts are opened */
 typedef struct {
-    dgx_tcl_error_func_t tell;
-    void                *arg;
-    int                  errors;
+    dgx_tcl_error_func_t  tell;
+    dgx_tcl_output_func_t print;
+    void                 *arg;
+    int                   errors;
 } listener_t;
 
 static void hear_error(void *arg, const char *message, const char *file, int line, const char *info)
@@ -121,6 +127,12 @@ static void hear_error(void *arg, const char *message, const char *file, int lin
     listener_t *l = arg;
     l->errors++;
     (l->tell ? l->tell : log_error)(l->arg, message, file, line, info);
+}
+
+static void hear_output(void *arg, const char *text, size_t len)
+{
+    const listener_t *l = arg;
+    l->print(l->arg, text, len);
 }
 
 /* what goes into an interpreter that is set up: the engine's commands, the variables, the module, its top run to the end */
@@ -151,14 +163,17 @@ bool dgx_ge_scripts_load(dgx_ge_scripts_t *s, struct dgx_tcl_t *tcl, const dgx_g
 
     /*
      * An error at the top of the files is told only to the error function of the interpreter, so it is heard in between.
-     * DGX has no call for it: this is the one place that touches a member of its interpreter.
+     * Its output, which has the same arg, goes on to the function of the game. DGX has no call for it: this is the one
+     * place that touches a member of its interpreter.
      */
-    listener_t heard  = {.tell = tcl->config.error, .arg = tcl->config.arg};
-    tcl->config.error = hear_error;
-    tcl->config.arg   = &heard;
-    const bool good   = load(s, tcl, pack, module, size, vars, &heard);
-    tcl->config.error = heard.tell;
-    tcl->config.arg   = heard.arg;
+    listener_t heard   = {.tell = tcl->config.error, .print = tcl->config.output, .arg = tcl->config.arg};
+    tcl->config.error  = hear_error;
+    tcl->config.output = heard.print ? hear_output : NULL;
+    tcl->config.arg    = &heard;
+    const bool good    = load(s, tcl, pack, module, size, vars, &heard);
+    tcl->config.error  = heard.tell;
+    tcl->config.output = heard.print;
+    tcl->config.arg    = heard.arg;
     if (!good) return memset(s, 0, sizeof *s), false;
     s->tcl         = tcl;
     s->pack        = pack;

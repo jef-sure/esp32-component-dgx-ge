@@ -270,11 +270,21 @@ dgx_tcl_status_t test_lamp(dgx_tcl_call_t *call, int32_t light)
     return DGX_TCL_OK;
 }
 
-/* an interpreter the game sets up, the errors of its scripts the game's */
+/* what the scripts print, and whom the function of the game was called for */
+static char  printed[32];
+static void *printed_for;
+
+static void on_output(void *arg, const char *text, size_t len)
+{
+    printed_for = arg;
+    snprintf(printed, sizeof printed, "%.*s", (int)len, text);
+}
+
+/* an interpreter the game sets up, the errors and the output of its scripts the game's */
 static void own_begins(dgx_tcl_t *tcl, dgx_tcl_memory_t *memory)
 {
     *memory                       = (dgx_tcl_memory_t)DGX_TCL_MEMORY_HEAP(MEMORY);
-    const dgx_tcl_config_t config = {.memory = memory, .error = on_error, .arg = tcl};
+    const dgx_tcl_config_t config = {.memory = memory, .output = on_output, .error = on_error, .arg = tcl};
     CHECK(dgx_tcl_init(tcl, &config) == DGX_TCL_OK);
 }
 
@@ -294,7 +304,8 @@ static void two_ways(void)
     CHECK(dgx_tcl_add_commands(&tcl, &test_commands, NULL) == DGX_TCL_OK);
     errors = 0;
     CHECK(dgx_ge_scripts_load(&scripts, &tcl, &p.pack, OWN_BLOB_SCRIPTS, NULL) && scripts.tcl == &tcl && errors == 0);
-    CHECK(tcl.config.error == on_error && tcl.config.arg == &tcl);
+    CHECK(!strncmp(printed, "lit", 3) && printed_for == &tcl); /* the top of the scripts prints to the game */
+    CHECK(tcl.config.error == on_error && tcl.config.output == on_output && tcl.config.arg == &tcl);
     CHECK(dgx_ge_scripts_kind(&scripts, &kind, OWN_BLOB_LAMP));
     dgx_ge_actor_start(&a, &kind, OWN_LAMP_SCRIPT_BURNS, 0, 0, 0);
     dgx_ge_actor_advance(&a, 0, NULL, NULL);
@@ -325,7 +336,7 @@ static void two_ways(void)
     own_begins(&tcl, &memory);
     errors = 0;
     CHECK(!dgx_ge_scripts_load(&scripts, &tcl, &bad.pack, FAILS_BLOB_SCRIPTS, NULL) && !scripts.tcl);
-    CHECK(errors == 1 && !strcmp(last_error, "no oil") && tcl.config.error == on_error && tcl.config.arg == &tcl);
+    CHECK(errors == 1 && !strcmp(last_error, "no oil") && tcl.config.error == on_error && tcl.config.output == on_output && tcl.config.arg == &tcl);
     dgx_tcl_deinit(&tcl);
     drop_pack(&bad);
     dgx_ge_vars_free(&vars);
