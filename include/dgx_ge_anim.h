@@ -15,6 +15,18 @@ extern "C" {
 #endif
 
 /*
+ * The machine of the scripts in .anim, the bytecode of the blobs of versions 11 to 13: 1 there is one, 0 none, for a game
+ * whose scripts are all in Tcl; its kinds of .anim are then refused. One value for the whole build, the engine's and the
+ * game's (CONFIG_DGX_GE_ANIM; a build that says nothing has it).
+ */
+#ifndef DGX_GE_ANIM
+#define DGX_GE_ANIM 1
+#endif
+#if !DGX_GE_ANIM && !DGX_GE_TCL
+#error "DGX_GE_ANIM 0 is for a build with scripts in Tcl (DGX_GE_TCL 1): this one has no machine of actors"
+#endif
+
+/*
  * Animation: scripts and the rules of passing from one to another.
  *
  * A script is a little program of frames, written as text and put into the
@@ -197,7 +209,8 @@ bool dgx_ge_anim_open_tcl(dgx_ge_anim_t *kind, struct dgx_tcl_t *tcl, const dgx_
 #endif
 
 /*
- * Take the blob of scripts that lies at data; false when it is not one, or is one of a kind of Tcl (the log told once).
+ * Take the blob of scripts that lies at data; false when it is not one, is one of a kind of Tcl, or the build has no
+ * machine for it (DGX_GE_ANIM 0): the log told once of either.
  * Its kind is not known (id 0xFFFF): dgx_ge_kind knows it.
  */
 bool dgx_ge_anim_open(dgx_ge_anim_t *anim, const void *data, size_t size);

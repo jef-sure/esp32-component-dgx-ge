@@ -91,7 +91,9 @@ static void place_to(dgx_ge_actor_t *a, const dgx_ge_life_t *life)
         return;
     }
 #endif
+#if DGX_GE_ANIM
     a->pc = life->pc;
+#endif
 }
 
 static void place_of(dgx_ge_life_t *life, const dgx_ge_actor_t *a)

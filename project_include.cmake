@@ -2,6 +2,16 @@
 
 set(DGX_GE_COMPONENT_DIR "${COMPONENT_DIR}")
 
+# --- the machine of the scripts of actors in .anim (CONFIG_DGX_GE_ANIM) ---
+
+# Told to the whole build, the engine and the game alike. A project that includes dgx_ge.cmake is here before its
+# configuration is read, when the setting is neither on nor off, and nothing is told yet.
+if(CONFIG_DGX_GE_ANIM)
+    idf_build_set_property(COMPILE_DEFINITIONS "DGX_GE_ANIM=1" APPEND)
+elseif(DEFINED CONFIG_DGX_GE_ANIM)
+    idf_build_set_property(COMPILE_DEFINITIONS "DGX_GE_ANIM=0" APPEND)
+endif()
+
 # --- scripts of actors in Tcl (CONFIG_DGX_GE_TCL) ---
 
 # The description of the actor's commands as this build has it, build/dgx_ge/dgx_ge_actor.tcmd: the engine's, its line

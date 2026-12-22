@@ -2323,6 +2323,10 @@ class Pack:
             lines += [f"#define {self.prefix}_ANIM_PARAMS {params}", '#include "dgx_ge_anim.h"', f"#if DGX_GE_ANIM_PARAMS < {self.prefix}_ANIM_PARAMS",
                       f'#error "the actors of this pack keep {params} params, the build fewer (DGX_GE_ANIM_PARAMS): '
                       'dgx_ge_params_of_pack(<this header>) in the game\'s main/CMakeLists.txt"', "#endif", ""]
+            in_tcl = {name for name, _ in self.tcl.kinds} if self.tcl else ()
+            if any(name not in in_tcl for name, *_ in self.anims):  # not defined: a build that knows nothing of it has the machine
+                lines += ["#if defined(DGX_GE_ANIM) && !DGX_GE_ANIM",
+                          '#error "this pack has kinds, or rules of a map, in .anim, the build has no machine for them: CONFIG_DGX_GE_ANIM=y"', "#endif", ""]
         if self.tcl:
             lines += self.tcl.header(self.prefix)
         for name, scripts, events, params in self.anims:

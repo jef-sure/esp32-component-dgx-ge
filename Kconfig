@@ -21,4 +21,16 @@ config DGX_GE_TCL
         Takes the interpreter of DGX and those of its commands the scripts
         call.
 
+config DGX_GE_ANIM
+    bool "Scripts of actors in .anim (the old language, until 0.9.0)" if DGX_GE_TCL
+    default y
+    help
+        The machine of the scripts in .anim, <KIND>.anim of the game's data and
+        the rules of its maps. The language is frozen: new things come to the
+        scripts in Tcl alone, and 0.9.0 has it no more. A pack that has such
+        scripts does not build without it.
+
+        A game whose scripts are all in Tcl turns it off, and its firmware has
+        nothing of that machine. One that goes over kind by kind has both on.
+
 endmenu

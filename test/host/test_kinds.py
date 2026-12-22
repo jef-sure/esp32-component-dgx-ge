@@ -692,6 +692,45 @@ def header():
               f"a build with {flags}: {run.returncode} {run.stderr[-400:]}")
 
 
+def machines():
+    """A pack with a kind of .anim, or with the rules of a map, stops a build that has no machine for them; one of Tcl alone does not."""
+    folder = os.path.join(out, "machines")
+    os.makedirs(folder)
+    with open(os.path.join(folder, "dgx_ge_anim.h"), "w") as f:  # of the engine's header what is asked of it, but not whether the machine is there
+        f.write("#define DGX_GE_ANIM_PARAMS 4\n#define DGX_GE_TCL 1\n#define DGX_GE_ACTOR_CELLS 4\n")
+    door = files("machines", DOOR=ONE % "frame A 1")
+
+    def ruled(kinds):
+        p = new_pack()
+        if kinds:
+            p.add_kinds(kinds)
+        g = Graph("WORLD")
+        g.map("m", rules="script begin\n    hold\n")
+        a = g.scene("m", 1)
+        g.entry(a, "in", 0, 0)
+        g.start(a, "in")
+        p.add_graph(g)
+        return p
+
+    def both(anims, kinds):
+        p = new_pack()
+        p.add_both(anims, kinds)
+        return p
+
+    cat = [("CAT", "script sit\n    hold\n")]
+    for what, p, old in (("anim", both(cat, ()), True), ("both", both(cat, door), True), ("rules", ruled(()), True), ("rules_tcl", ruled(door), True),
+                         ("tcl", both((), door), False), ("none", new_pack(), False)):
+        written(p, os.path.join("machines", what))
+        source = os.path.join(folder, what + ".c")
+        with open(source, "w") as f:
+            f.write(f'#include "{what}_pack.h"\nint one;\n')
+        for flags, taken in (([], True), (["-DDGX_GE_ANIM=1"], True), (["-DDGX_GE_ANIM=0"], not old)):
+            run = subprocess.run([os.environ.get("CC", "gcc"), "-fsyntax-only", "-I", folder, *flags, source], capture_output=True, text=True)
+            check(run.returncode == 0 if taken else run.returncode != 0 and "CONFIG_DGX_GE_ANIM" in run.stderr and run.stderr.count("error: #error") == 1,
+                  f"a pack of {what}, a build with {flags}: {run.returncode} {run.stderr[-400:]}")
+        equal("DGX_GE_ANIM)" in p.header("K"), old, f"a pack of {what}: whether its header asks for the machine")
+
+
 def lines():
     """The tables of lines in a file of their own, and not in the pack."""
     p = new_pack()
@@ -779,7 +818,7 @@ def compiler():
     del os.environ["DGX_TCLC"]
 
 
-for test in (procs, methods, events, declared, later, series, refusals, together, names_of_params, own_name, names_many, documents, same_bytes, beside, header, names, lines, commands, compiler):
+for test in (procs, methods, events, declared, later, series, refusals, together, names_of_params, own_name, names_many, documents, same_bytes, beside, header, machines, names, lines, commands, compiler):
     test()
 
 print("test_kinds.py: ok" if not failed else "test_kinds.py:\n  " + "\n  ".join(failed))

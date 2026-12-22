@@ -6,6 +6,8 @@
  * The variables of a game are linked to the scripts as ::game (tcl_game.tcmd names the first of them). The lives of
  * cells (tcl_lives.tcl) are played beside the same lives of DGAN (tcl_spike.anim, tcl_gate.anim). The example in the
  * description of the actor's commands is compiled with the rest and played.
+ * Built twice: with both machines of actors, and without that of .anim (DGX_GE_ANIM 0), where nothing is left to compare
+ * the actors of Tcl with, and a kind of .anim is refused.
  */
 #include <math.h>
 #include <stdio.h>
@@ -32,7 +34,11 @@
 #include "hello_bot.h"
 #include "hello_pack.h"
 #include "lives.h"
+/* the numbers of a pack with kinds of .anim, for its pictures, and its kinds to be refused: its header would stop a build that has no machine for them */
+#pragma push_macro("DGX_GE_ANIM")
+#undef DGX_GE_ANIM
 #include "test_pack.h"
+#pragma pop_macro("DGX_GE_ANIM")
 
 typedef struct {
     dgx_ge_actor_t *actor;
@@ -427,6 +433,7 @@ static void taken_by_rules(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const cha
     dgx_ge_pockets_destroy(&p);
 }
 
+#if DGX_GE_ANIM
 /* what an actor tells the game, in order */
 typedef struct {
     struct {
@@ -537,6 +544,7 @@ static void hello_trace_equal(const char *path)
     dgx_tcl_deinit(&tcl);
     free(data);
 }
+#endif
 
 typedef struct {
     int params[8], count;
@@ -954,6 +962,7 @@ static void button_numbers(void)
     CHECK(DGX_GE_TCL_BUTTON_TAP == 29 && DGX_GE_TCL_BUTTON_FWD == 30 && DGX_GE_TCL_BUTTON_BACK == 31 && DGX_GE_TCL_BUTTON_ARROWS == 32);
 }
 
+#if DGX_GE_ANIM
 /*
  * DRIFT of the code of DGAN, version 13: script 0 sets a velocity of 40 and shows frames 1 and 2 for 100 ms, script 1
  * a velocity of -20 and frame 9 for 1000 ms, each going round; event 0 leads from 0 to 1 at once.
@@ -969,6 +978,7 @@ static const uint8_t drift_anim[] = {
     /* script 1: velocity -20 0, frame 9 1000, goto 18 */
     7, 0xEC, 0xFF, 0, 0, 1, 9, 0, 0xE8, 0x03, 9, 18, 0,
 };
+#endif
 
 /* two actors the same to the eye: picture, place, velocity, script, the next step, a hold */
 static bool same_to_see(const dgx_ge_actor_t *a, const dgx_ge_actor_t *b)
@@ -985,31 +995,39 @@ static void past_event(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *p
 {
     static const char *const    names[] = {"drift", "back"};
     static const uint8_t        rules[] = {0, 0, 2, DGX_GE_WHEN_NOW};
-    dgx_ge_anim_t               anim, kind;
-    dgx_ge_actor_t              old, a;
-    int                         differ = 0;
+    dgx_ge_anim_t               kind;
+    dgx_ge_actor_t              a;
 
-    CHECK(dgx_ge_anim_open(&anim, drift_anim, sizeof drift_anim));
     kind_of(&kind, tcl, unit, procs, "DRIFT", names, 2,
             (test_kind_t){.rules = rules, .rule_count = 1, .events = 1});
     errors = 0;
-    dgx_ge_actor_start(&old, &anim, 0, 0, 0, 0);
     dgx_ge_actor_start(&a, &kind, 0, 0, 0, 0);
-    advance_to(&old, 0, 350, 50, NULL, NULL);
     advance_to(&a, 0, 350, 50, NULL, NULL);
     CHECK(dgx_ge_actor_x(&a) == 14 && a.image == 2 && a.due_ms == 400);
-    CHECK(dgx_ge_actor_event(&old, 0, 300, NULL, NULL));
     CHECK(dgx_ge_actor_event(&a, 0, 300, NULL, NULL));
     CHECK(a.script == 1 && a.entered_ms == 300 && a.entered_x == 12 * 256);
     CHECK(a.image == 9 && a.due_ms == 1300 && a.vx == -20 * 256);
+#if DGX_GE_ANIM
+    dgx_ge_anim_t  anim;
+    dgx_ge_actor_t old;
+    int            differ = 0;
+    CHECK(dgx_ge_anim_open(&anim, drift_anim, sizeof drift_anim));
+    dgx_ge_actor_start(&old, &anim, 0, 0, 0, 0);
+    advance_to(&old, 0, 350, 50, NULL, NULL);
+    CHECK(dgx_ge_actor_event(&old, 0, 300, NULL, NULL));
     CHECK(same_to_see(&old, &a));
+#endif
     for (uint32_t t = 350; t <= 3000; t += 50) {
-        dgx_ge_actor_advance(&old, t, NULL, NULL);
         dgx_ge_actor_advance(&a, t, NULL, NULL);
+#if DGX_GE_ANIM
+        dgx_ge_actor_advance(&old, t, NULL, NULL);
         if (!same_to_see(&old, &a) && differ++ < 5)
             fprintf(stderr, "drift at %u: image %d %d, x %d %d, script %d %d\n", t, old.image, a.image, (int)old.x, (int)a.x, old.script, a.script);
+#endif
     }
+#if DGX_GE_ANIM
     CHECK(differ == 0);
+#endif
     CHECK(dgx_ge_actor_x(&a) == 12 - 54);
     CHECK(errors == 0);
 }
@@ -1062,19 +1080,25 @@ static void steps_apart(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *
 {
     static const char *const names[] = {"drift", "back"};
     static const uint8_t     rules[] = {0, 0, 1, DGX_GE_WHEN_NOW}; /* event 0 starts script 0 again */
-    static uint8_t           again[sizeof drift_anim];
     enum { ENDLESS = 50 }; /* the answers of a game that would never stop: come to, the contact was never known again */
-    dgx_ge_anim_t            anim, kind;
-    int                      contacts[2];
+    dgx_ge_anim_t            kind;
 
-    memcpy(again, drift_anim, sizeof again);
-    memcpy(again + 24, rules, sizeof rules); /* the one rule, after the header and the starts of two scripts */
-    CHECK(dgx_ge_anim_open(&anim, again, sizeof again));
     kind_of(&kind, tcl, unit, procs, "DRIFT", names, 2,
             (test_kind_t){.rules = rules, .rule_count = 1, .events = 1});
     errors = 0;
-    const dgx_ge_anim_t *const kinds[] = {&anim, &kind};
-    for (int i = 0; i < 2; i++) {
+#if DGX_GE_ANIM
+    static uint8_t again[sizeof drift_anim];
+    dgx_ge_anim_t  anim;
+    memcpy(again, drift_anim, sizeof again);
+    memcpy(again + 24, rules, sizeof rules); /* the one rule, after the header and the starts of two scripts */
+    CHECK(dgx_ge_anim_open(&anim, again, sizeof again));
+    const dgx_ge_anim_t *const kinds[] = {&kind, &anim};
+#else
+    const dgx_ge_anim_t *const kinds[] = {&kind};
+#endif
+    enum { COUNT = sizeof kinds / sizeof kinds[0] };
+    int contacts[COUNT];
+    for (int i = 0; i < COUNT; i++) {
         wall_t         once = {.answers = 1}, always = {.answers = ENDLESS};
         dgx_ge_actor_t a;
 
@@ -1090,7 +1114,7 @@ static void steps_apart(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *
         CHECK(a.vx == 0 && a.vy == 0 && a.x < 6 * 256);
         CHECK(a.script == 0 && a.entered_ms == 100 && a.image == 1 && a.due_ms == 200);
     }
-    CHECK(contacts[1] == contacts[0]);
+    CHECK(contacts[COUNT - 1] == contacts[0]);
     CHECK(errors == 0);
 }
 
@@ -1385,7 +1409,8 @@ static void world_replay(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char 
 
 /*
  * The lives of cells: the same two kinds, spikes and a gate, of code and of Tcl, each played over a ground of its own. The
- * kinds of Tcl have the numbers of those of code and LIFE_KINDS more.
+ * kinds of Tcl have the numbers of those of code and LIFE_KINDS more; those of code are refused in a build without their
+ * machine.
  */
 enum { LIFE_SPIKE, LIFE_GATE, LIFE_KINDS };
 enum { GROUND_CELLS = 4, GROUND_LIVES = 3, GROUND_SAID = 64 };
@@ -1497,20 +1522,32 @@ static void ground_plays(ground_t *g, const trodden_t *tape, int n, uint32_t t, 
     dgx_ge_cells_play(&g->cells, t + later);
 }
 
+/* the parts of a kind of Tcl with the rules of a kind of code, as its blob of version 13 has them */
+static test_kind_t with_rules_of(const uint8_t *code, test_kind_t parts)
+{
+    const unsigned scripts = code[6], params = code[10];
+    parts.events     = code[8];
+    parts.rules      = code + 20 + 2 * scripts + 2 * params;
+    parts.rule_count = (uint16_t)(code[14] | code[15] << 8);
+    return parts;
+}
+
 /* the kinds of the lives, those of Tcl with the rules of those of code */
 static void lives_kinds(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
 {
     static const int32_t  spike_initial[] = {0, 0}, gate_initial[] = {0, 0, 300, 0};
-    dgx_ge_anim_t        *spike = &life_kinds[LIFE_SPIKE], *gate = &life_kinds[LIFE_GATE];
 
-    CHECK(dgx_ge_anim_open(spike, spike_anim, sizeof spike_anim) && dgx_ge_anim_open(gate, gate_anim, sizeof gate_anim));
+#if DGX_GE_ANIM
+    CHECK(dgx_ge_anim_open(&life_kinds[LIFE_SPIKE], spike_anim, sizeof spike_anim) && dgx_ge_anim_open(&life_kinds[LIFE_GATE], gate_anim, sizeof gate_anim));
+#endif
     kind_of(&life_kinds[LIFE_KINDS + LIFE_SPIKE], tcl, unit, procs, "SPIKE", spike_scripts, 4,
-            (test_kind_t){.initial = spike_initial, .params = 2, .rules = spike->matrix, .rule_count = spike->rules, .events = spike->events});
+            with_rules_of(spike_anim, (test_kind_t){.initial = spike_initial, .params = 2}));
     kind_of(&life_kinds[LIFE_KINDS + LIFE_GATE], tcl, unit, procs, "GATE", gate_scripts, 4,
-            (test_kind_t){.initial = gate_initial, .params = 4, .rules = gate->matrix, .rule_count = gate->rules, .events = gate->events});
+            with_rules_of(gate_anim, (test_kind_t){.initial = gate_initial, .params = 4}));
     for (int i = 0; i < 2 * LIFE_KINDS; i++) life_kinds[i].id = (uint16_t)i;
 }
 
+#if DGX_GE_ANIM
 /* the two machines by one tape, all their lives compared every_ms: how many moments they were not the same at */
 static int lives_apart(ground_t *code, ground_t *tcl, const trodden_t *tape, int n, uint32_t every_ms, uint32_t until)
 {
@@ -1551,8 +1588,14 @@ static void spikes_live(void)
                 CHECK(apart == 0 && tcl.cells.count == 0 && tcl.mods[2] == 0);
                 dgx_ge_cells_free(&code.cells), dgx_ge_cells_free(&tcl.cells);
             }
+}
+#endif
 
-    /* by the numbers: out in five ticks of 83 ms, 14 more there, and in again */
+/* spikes by the numbers: out in five ticks of 83 ms, 14 more there, and in again */
+static void spikes_by_numbers(void)
+{
+    ground_t tcl;
+
     ground_begins(&tcl, LIFE_KINDS);
     CHECK(dgx_ge_cells_event(&tcl.cells, 1, LIFE_KINDS + LIFE_SPIKE, SPIKE_SENSE, -1, 0, 1000));
     CHECK(tcl.count == 1 && tcl.said[0].what == 149 && tcl.said[0].at_ms == 1000 && tcl.mods[1] == 0);
@@ -1569,6 +1612,7 @@ static void spikes_live(void)
     dgx_ge_cells_free(&tcl.cells);
 }
 
+#if DGX_GE_ANIM
 /* a gate up and down, its own params, a passing that waits, a light that blinks by the end of its method; and the game that answers what it says at once */
 static void gates_live(void)
 {
@@ -1598,13 +1642,17 @@ static void gates_live(void)
             dgx_ge_cells_free(&code.cells), dgx_ge_cells_free(&tcl.cells);
         }
 }
+#endif
 
 /* a cell with a life of a kind of Tcl, kept in the middle of its method between two calls, does what one of code does */
 static void cell_lives(void)
 {
     errors = 0;
+#if DGX_GE_ANIM
     spikes_live();
     gates_live();
+#endif
+    spikes_by_numbers();
     CHECK(errors == 0);
 }
 
@@ -1662,6 +1710,7 @@ static void saved_at_first_step(int first)
     dgx_ge_cells_free(&went.cells), dgx_ge_cells_free(&loaded.cells);
 }
 
+#if DGX_GE_ANIM
 /* the lives of kinds of code are saved in the bytes they always were */
 static void saved_as_before(void)
 {
@@ -1687,6 +1736,7 @@ static void saved_as_before(void)
     CHECK(bytes && ground_saved(&g, blob, sizeof blob) == bytes && !memcmp(blob, wanted, bytes));
     dgx_ge_cells_free(&g.cells);
 }
+#endif
 
 /* a life in a save made by hand: what its light context is said to be, and so many bytes of it */
 typedef struct {
@@ -1767,7 +1817,7 @@ static void saved_spoiled(void)
     f = gate, f.more = 1;
     CHECK(!forged_loads(&into, &f));
     f = gate, f.life.kind = LIFE_GATE, f.life.entering = f.life.framed = false, f.bare = true;
-    CHECK(forged_loads(&into, &f));
+    CHECK(forged_loads(&into, &f) == DGX_GE_ANIM); /* a life of a kind this build has no machine for */
     f.more = 1;
     CHECK(!forged_loads(&into, &f));
     CHECK(forged_loads(&into, &gate));
@@ -1846,15 +1896,76 @@ static void saved_byte_spoiled(void)
 static void cell_lives_saved(void)
 {
     errors = 0;
+#if DGX_GE_ANIM
     saved_anywhere(0);
-    saved_anywhere(LIFE_KINDS);
     saved_at_first_step(0);
-    saved_at_first_step(LIFE_KINDS);
     saved_as_before();
+#endif
+    saved_anywhere(LIFE_KINDS);
+    saved_at_first_step(LIFE_KINDS);
     CHECK(errors == 0);
     saved_spoiled();
     saved_byte_spoiled();
 }
+
+#if !DGX_GE_ANIM
+/* kinds of a pack asked for over and over: how many of the answers were a kind */
+typedef struct {
+    dgx_ge_kinds_t kinds;
+    int            given;
+} asked_kinds_t;
+
+static void ask_kinds(void *arg)
+{
+    asked_kinds_t *a = arg;
+    for (int i = 0; i < 3; i++) a->given += (dgx_ge_kind(&a->kinds, TEST_BLOB_SLIDER) != NULL) + (dgx_ge_kind(&a->kinds, TEST_BLOB_LATCH) != NULL);
+}
+
+/*
+ * A kind of .anim in a build without its machine: its blob does not open, whichever its version, and the kinds of a pack
+ * give none, keeping it as refused; the log tells the cause once, of each kind that is asked for. A life of such a kind,
+ * begun or loaded from a save, there is not.
+ */
+static void code_refused(const char *path)
+{
+    static const char cause[] = "a kind of .anim: this build has no machine for it (CONFIG_DGX_GE_ANIM)";
+    uint8_t           blob[sizeof hello_bot];
+    size_t            size;
+    uint8_t          *data = read_file(path, &size);
+    dgx_ge_pack_t     pack;
+
+    /* what is no kind at all is refused with no word, as ever */
+    memcpy(blob, hello_bot, sizeof blob);
+    opening_t o = {.blob = blob, .size = sizeof blob};
+    blob[4] = 10;
+    CHECK(log_lines_with(open_as_code, &o, "") == 0);
+    blob[4] = 11;
+    CHECK(log_lines_with(open_as_code, &o, cause) == 1);
+    blob[4] = 12;
+    CHECK(log_lines_with(open_as_code, &o, "") == 0);
+    blob[4] = 13;
+    CHECK(log_lines_with(open_as_code, &o, "") == 0);
+    CHECK(o.opened == 0 && o.empty == 8);
+
+    asked_kinds_t a = {0};
+    CHECK(data && dgx_ge_pack_open(&pack, data, size) && dgx_ge_kinds_init(&a.kinds, &pack, 2));
+    CHECK(log_lines_with(ask_kinds, &a, "is of .anim, and this build has no machine for it (CONFIG_DGX_GE_ANIM)") == 2 && a.given == 0);
+    CHECK(log_lines_with(ask_kinds, &a, "") == 0 && a.given == 0);
+
+    ground_t       g = {0};
+    dgx_ge_load_t  l;
+    static uint8_t saved[256];
+    CHECK(dgx_ge_cells_init(&g.cells, &a.kinds, GROUND_LIVES, &(dgx_ge_cells_io_t){.get = ground_get, .set = ground_set, .cells = GROUND_CELLS, .ctx = &g}));
+    CHECK(!dgx_ge_cells_event(&g.cells, 1, TEST_BLOB_LATCH, 0, -1, 0, 0) && g.cells.count == 0);
+    g.cells.lives[0] = (dgx_ge_life_t){.cell = 1, .kind = TEST_BLOB_LATCH, .pc = 5}, g.cells.count = 1; /* as a build with the machine leaves one */
+    const size_t bytes = ground_saved(&g, saved, sizeof saved);
+    dgx_ge_cells_clear(&g.cells);
+    CHECK(bytes && dgx_ge_load_open(&l, saved, bytes, 0, NULL) && !dgx_ge_cells_load(&g.cells, &l, 0) && g.cells.count == 0);
+    dgx_ge_cells_free(&g.cells);
+    dgx_ge_kinds_free(&a.kinds);
+    free(data);
+}
+#endif
 
 /* the variables of a game, as many as a pack may have: score, lives, light, v3 to v254 */
 enum { GAME_VARS = 255 };
@@ -3082,7 +3193,11 @@ int main(int argc, char **argv)
         return EXIT_FAILURE;
     }
     link_and_load(argv[1], argv[2], argv[3], argv[4]);
+#if DGX_GE_ANIM
     hello_trace_equal(argv[5]);
+#else
+    code_refused(argv[4]);
+#endif
     CHECK_DONE();
     return 0;
 }

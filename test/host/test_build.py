@@ -56,11 +56,11 @@ def check(ok, what):
 class Project:
     """A project of the calls given, in a directory of its own, configured as often as asked."""
 
-    def __init__(self, folder, calls, tcl=True, header=TCL):
+    def __init__(self, folder, calls, tcl=True, header=TCL, anim=True):
         self.folder, self.build = folder, os.path.join(folder, "build")
         os.makedirs(folder)
         self.write("t_pack.h", header)
-        self.write("CMakeLists.txt", STAND_INS + (f"set(CONFIG_DGX_GE_TCL y)\n" if tcl else "")
+        self.write("CMakeLists.txt", STAND_INS + ("set(CONFIG_DGX_GE_TCL y)\n" if tcl else "") + ("" if anim is None else f"set(CONFIG_DGX_GE_ANIM \"{'y' if anim else ''}\")\n")
                    + f'set(COMPONENT_DIR "{ROOT}")\ninclude("{ROOT}/project_include.cmake")\nunset(COMPONENT_DIR)\n' + calls)
 
     def write(self, name, text):
@@ -92,7 +92,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
     p = project("tcl", REGISTERED + "dgx_ge_params_of_pack(t_pack.h)\n")
     check(p.configure() == 0, f"a pack of Tcl: {p.said[-600:]}")
-    check(sorted(p.defs) == ["DGX_GE_ACTOR_CELLS=7", "DGX_GE_ANIM_PARAMS=6", "DGX_GE_TCL=1", "DGX_GE_TCL_OWNER_PARAMS=6"], f"its definitions: {p.defs}")
+    check(sorted(p.defs) == ["DGX_GE_ACTOR_CELLS=7", "DGX_GE_ANIM=1", "DGX_GE_ANIM_PARAMS=6", "DGX_GE_TCL=1", "DGX_GE_TCL_OWNER_PARAMS=6"], f"its definitions: {p.defs}")
     check(p.need == f"{ROOT}/src/tcl/dgx_ge_scripts.tcl|KEEP|frame|key held|lsort", f"the commands kept: {p.need}")
     check(p.dgx == "/of/jef-sure__dgx/COMPONENT_DIR", f"the DGX of the build, for the packer: {p.dgx}")
     lines, made = p.owner()
@@ -108,21 +108,28 @@ with tempfile.TemporaryDirectory() as tmp:
     check(p.configure() != 0 and "after idf_component_register" in p.said, f"called too early: {p.said[-300:]}")
 
     p = project("none", "")
-    check(p.configure() == 0 and p.defs == ["DGX_GE_TCL=1"] and p.owner()[0] == ["owner dgx_ge_actor_t params 4 set"],
+    check(p.configure() == 0 and sorted(p.defs) == ["DGX_GE_ANIM=1", "DGX_GE_TCL=1"] and p.owner()[0] == ["owner dgx_ge_actor_t params 4 set"],
           f"no pack named: the engine's defaults: {p.defs}")
 
     # a pack of .anim alone: with Tcl in the build (scripts of another kind), and in a game that knows nothing of it, called
     # where such a game may have called it; a name of the game that only looks like one of the packer's
     p = project("anim", REGISTERED + "dgx_ge_params_of_pack(t_pack.h)\n", header=OLD)
-    check(p.configure() == 0 and p.need is None and sorted(p.defs) == ["DGX_GE_ANIM_PARAMS=6", "DGX_GE_TCL=1", "DGX_GE_TCL_OWNER_PARAMS=6"],
+    check(p.configure() == 0 and p.need is None and sorted(p.defs) == ["DGX_GE_ANIM=1", "DGX_GE_ANIM_PARAMS=6", "DGX_GE_TCL=1", "DGX_GE_TCL_OWNER_PARAMS=6"],
           f".anim with Tcl on: {p.need} {p.defs}")
     p = project("old", "dgx_ge_params_of_pack(t_pack.h)\n", tcl=False, header=OLD + "#define T_BOSS_ACTOR_CELLS 5\n")
-    check(p.configure() == 0 and p.need is None and p.defs == ["DGX_GE_ANIM_PARAMS=6"] and not p.dgx, f"an old game: {p.need} {p.defs} {p.dgx}")
+    check(p.configure() == 0 and p.need is None and sorted(p.defs) == ["DGX_GE_ANIM=1", "DGX_GE_ANIM_PARAMS=6"] and not p.dgx, f"an old game: {p.need} {p.defs} {p.dgx}")
     check(not os.path.exists(os.path.join(p.build, "dgx_ge")), "an old game: nothing made for Tcl")
+
+    # the machine of .anim turned off: the whole build is told
+    p = project("tcl_alone", REGISTERED + "dgx_ge_params_of_pack(t_pack.h)\n", anim=False)
+    check(p.configure() == 0 and "DGX_GE_ANIM=0" in p.defs and "DGX_GE_ANIM=1" not in p.defs and "DGX_GE_TCL=1" in p.defs, f"no .anim: {p.defs}")
+    # included by the project itself (dgx_ge.cmake) before the configuration is there: nothing told of it
+    p = project("before", "dgx_ge_params_of_pack(t_pack.h)\n", tcl=False, header=OLD, anim=None)
+    check(p.configure() == 0 and p.defs == ["DGX_GE_ANIM_PARAMS=6"], f"no configuration yet: {p.defs}")
 
     # Tcl off and a pack that needs it: the header of the pack says what to turn on, as it is compiled
     p = project("off", REGISTERED + "dgx_ge_params_of_pack(t_pack.h)\n", tcl=False)
-    check(p.configure() == 0 and p.need is None and p.defs == ["DGX_GE_ANIM_PARAMS=6"], f"Tcl off: {p.need} {p.defs}")
+    check(p.configure() == 0 and p.need is None and sorted(p.defs) == ["DGX_GE_ANIM=1", "DGX_GE_ANIM_PARAMS=6"], f"Tcl off: {p.need} {p.defs}")
 
     # a checkout of the engine linked into a project is there twice, as the link and as its own folder: the commands are
     # described to DGX by the link, once; the folder alone describes them itself. Another engine beside it is refused

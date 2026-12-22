@@ -31,7 +31,9 @@ with tempfile.TemporaryDirectory() as out:
         inputs = f.read()
         check("/game_data/*.tcl" in inputs and "/game_data/scripts/*.tcl" in inputs, "a change of the scripts makes the pack of the new game again")
     with open(os.path.join(out, "game", "sdkconfig.defaults")) as f:
-        check("CONFIG_DGX_GE_TCL=y" in f.read(), "scripts in Tcl are on in the new game")
+        settings = f.read().splitlines()
+        check("CONFIG_DGX_GE_TCL=y" in settings, "scripts in Tcl are on in the new game")
+        check("CONFIG_DGX_GE_ANIM=n" in settings, "the machine of .anim is off in the new game, whose scripts are all in Tcl")
     # a copy of hello calling a board of before 0.5.0
     old = os.path.join(out, "old")
     shutil.copytree(os.path.join(root, "examples", "hello"), old, ignore=shutil.ignore_patterns("build", "managed_components", "sdkconfig.*[!s]"))

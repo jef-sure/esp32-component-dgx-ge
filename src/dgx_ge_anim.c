@@ -11,8 +11,15 @@
 #include "dgx_ge_step.h"
 #if DGX_GE_TCL
 #include "dgx_ge_script.h"
+/* Is it a kind of Tcl? In a build without the machine of .anim there is no other, and what follows for one of code goes out of the program. */
+#if DGX_GE_ANIM
+#define IS_TCL(kind) ((kind)->is_tcl)
+#else
+#define IS_TCL(kind) true
+#endif
 #endif
 
+#if DGX_GE_ANIM
 /*
  * The steps of the code, a byte and what follows it, numbers little-endian:
  *
@@ -129,6 +136,8 @@ enum {
 
 /* The keys rules (dgx_ge_actor_control). */
 enum { K_END, K_LINE, K_EVENT, K_USE, K_SIGNAL, K_STOP };
+#endif
+/* The arrow forward and back among the buttons used, of either machine. */
 #define USE_FWD  (1u << 30)
 #define USE_BACK (1u << 31)
 
@@ -142,9 +151,11 @@ static int32_t said_args[4];
  * own, so each appear puts back what it found (appear_with).
  */
 typedef struct {
+#if DGX_GE_ANIM
     const uint8_t        *code;
     int                   count;
     const dgx_ge_actor_t *by;
+#endif
 #if DGX_GE_TCL
     dgx_tcl_call_t       *call;
     dgx_tcl_list_t        words;
@@ -242,13 +253,15 @@ int dgx_ge_anim_said_params(dgx_ge_actor_t *child)
 #if DGX_GE_TCL
     if (said_with.call) return give_words(child);
 #endif
-    int            n = 0;
+    int n = 0;
+#if DGX_GE_ANIM
     const uint8_t *p = said_with.code;
     for (int k = 0; k < said_with.count; ++k, p += 2 + p[1]) {
         if (p[0] >= child->anim->params) continue;
         give_param(child, p[0], param_of(eval(said_with.by, p + 1, 0)));
         ++n;
     }
+#endif
     return n;
 }
 
@@ -265,10 +278,10 @@ bool dgx_ge_anim_said_sound(const dgx_ge_sound_t *out, dgx_ge_anim_say_t what, u
     else return false;
     return true;
 }
+
+#if DGX_GE_ANIM
 #define HIT_BYTES 7u
-
-
-
+#endif
 #define HEADER_BYTES 20u
 #if DGX_GE_TCL
 #define TCL_HEADER_BYTES 28u
@@ -331,6 +344,12 @@ bool dgx_ge_anim_open(dgx_ge_anim_t *anim, const void *data, size_t size)
         return false;
     }
     if (!p || size < HEADER_BYTES || u32_at(p) != DGX_GE_ANIM_MAGIC || version < 11 || version > DGX_GE_ANIM_VERSION) return false;
+#if !DGX_GE_ANIM
+    static bool told;
+    if (!told) ESP_LOGE("dgx-ge", "a kind of .anim: this build has no machine for it (CONFIG_DGX_GE_ANIM)");
+    told = true;
+    return false;
+#else
     /*
      * version 13: the code's size u16 and the rules u16, as written, then the groups they name; 12: the same header,
      * the rules a cell each; 11: the code's size u32, a matrix of every cell
@@ -389,6 +408,7 @@ bool dgx_ge_anim_open(dgx_ge_anim_t *anim, const void *data, size_t size)
         }
     }
     return true;
+#endif
 }
 
 #if DGX_GE_TCL
@@ -631,7 +651,7 @@ static bool tcl_path(const dgx_ge_actor_t *a, float t, float *x, float *y)
 static int32_t units_of(const dgx_ge_actor_t *a, float v)
 {
 #if DGX_GE_TCL
-    if (a->anim->is_tcl) return fixed_of(v);
+    if (IS_TCL(a->anim)) return fixed_of(v);
 #endif
     return (int32_t)lroundf(v * 256.0f);
 }
@@ -640,7 +660,7 @@ static int32_t units_of(const dgx_ge_actor_t *a, float v)
 static int32_t place_of(const dgx_ge_actor_t *a, int32_t from, int32_t way)
 {
 #if DGX_GE_TCL
-    if (a->anim->is_tcl) return fixed_within((int64_t)from + way);
+    if (IS_TCL(a->anim)) return fixed_within((int64_t)from + way);
 #endif
     return from + way;
 }
@@ -654,7 +674,7 @@ static bool path_at(const dgx_ge_actor_t *a, uint32_t ms, int32_t *x, int32_t *y
     const float t = (float)(int32_t)(ms - a->path_ms) / 1000.0f, h = 0.001f;
     float       fx, fy, gx, gy;
 #if DGX_GE_TCL
-    if (a->anim->is_tcl) {
+    if (IS_TCL(a->anim)) {
         if (!tcl_path(a, t, &fx, &fy) || !tcl_path(a, t + h, &gx, &gy)) {
             *x = a->x, *y = a->y, *vx = *vy = 0;
             return false;
@@ -784,7 +804,7 @@ static void enter(dgx_ge_actor_t *a, int script)
     memcpy(a->entered_params, a->params, sizeof(a->params));
     a->script  = (uint8_t)script;
 #if DGX_GE_TCL
-    if (a->anim->is_tcl) {
+    if (IS_TCL(a->anim)) {
         /* its method from the start, once its light context runs again: it may run now, at a frame */
         a->framed   = false;
         a->entering = true;
@@ -834,6 +854,9 @@ static cell_t cell_of(const dgx_ge_actor_t *a, int event)
         }
         return (cell_t){0, 0};
     }
+#if !DGX_GE_ANIM
+    return (cell_t){0, 0}; /* the versions before are of kinds of code alone */
+#else
     if (anim->sparse) {
         const unsigned key = (unsigned)a->script << 8 | (unsigned)event;
         int            lo = 0, hi = anim->rules - 1;
@@ -849,6 +872,7 @@ static cell_t cell_of(const dgx_ge_actor_t *a, int event)
     }
     const uint8_t *cell = anim->matrix + 2 * ((uint32_t)a->script * anim->events + (uint32_t)event);
     return cell[0] && cell[0] <= anim->scripts ? (cell_t){cell[0], cell[1]} : (cell_t){0, 0};
+#endif
 }
 
 /* How many events at once its own say gave wait in turn. */
@@ -988,7 +1012,7 @@ static bool sees(const dgx_ge_actor_t *looking, const uint8_t *where, const dgx_
     const dgx_ge_its_t *was = dgx_ge_expr_its;
     bool                yes;
 #if DGX_GE_TCL
-    if (looking->anim->is_tcl) {
+    if (IS_TCL(looking->anim)) {
         const condition_t *c = (const void *)where;
         float              v = 0;
         if (*c->broke) return false; /* told once: nobody more is asked of */
@@ -1537,10 +1561,11 @@ hold:
 
 static bool make_steps(dgx_ge_actor_t *a, dgx_ge_anim_say_fn say, void *ctx)
 {
-    const dgx_ge_anim_t *anim = a->anim;
 #if DGX_GE_TCL
-    if (anim->is_tcl) return tcl_steps(a);
+    if (IS_TCL(a->anim)) return tcl_steps(a);
 #endif
+#if DGX_GE_ANIM
+    const dgx_ge_anim_t *anim   = a->anim;
     int                  waited = 0; /* the events at once that waited at the command before: more now, its say gave one */
     for (int n = 0; n < MAX_STEPS_WITHOUT_FRAME; ++n) {
         if (a->now[0] || waited) {
@@ -1903,6 +1928,7 @@ broken:
     a->holding = true;
     memset(a->now, 0, sizeof(a->now));
     return false;
+#endif
 }
 
 /* Steps up to the next frame, made at the moment due_ms. False when the actor holds. */
@@ -1925,7 +1951,7 @@ static bool step(dgx_ge_actor_t *a, dgx_ge_anim_say_fn say, void *ctx, bool rehe
 int32_t dgx_ge_anim_initial(const dgx_ge_anim_t *kind, int param)
 {
 #if DGX_GE_TCL
-    if (kind->is_tcl) return (int32_t)u32_at(kind->initial32 + 4 * param); /* a kind of Tcl keeps them whole */
+    if (IS_TCL(kind)) return (int32_t)u32_at(kind->initial32 + 4 * param); /* a kind of Tcl keeps them whole */
 #endif
     return (int16_t)u16_at(kind->initial + 2 * param);
 }
@@ -2232,7 +2258,7 @@ bool dgx_ge_take_rule(const dgx_ge_anim_t *kind, int event, dgx_ge_take_t *take)
     const uint8_t *rules = kind->takes + 1;
     int            count = kind->takes[0];
 #if DGX_GE_TCL
-    if (kind->is_tcl) rules = kind->takes, count = kind->take_count;
+    if (IS_TCL(kind)) rules = kind->takes, count = kind->take_count;
 #endif
     for (int i = 0; i < count; ++i) {
         const uint8_t *t = rules + 6 * i;
@@ -2317,8 +2343,11 @@ bool dgx_ge_actor_control(dgx_ge_actor_t *actor, dgx_ge_input_t *input, uint32_t
 {
     const dgx_ge_anim_t *anim = actor->anim;
 #if DGX_GE_TCL
-    if (anim && anim->is_tcl) return input && actor->script < anim->scripts && tcl_control(actor, input, now_ms, say, ctx);
+    if (anim && IS_TCL(anim)) return input && actor->script < anim->scripts && tcl_control(actor, input, now_ms, say, ctx);
 #endif
+#if !DGX_GE_ANIM
+    return false; /* an actor of no kind */
+#else
     if (!anim || !anim->keys || !input || actor->script >= anim->scripts) return false;
     const uint32_t block = u16_at(anim->keys + 2 * actor->script);
     if (!block) return false;
@@ -2359,6 +2388,7 @@ bool dgx_ge_actor_control(dgx_ge_actor_t *actor, dgx_ge_input_t *input, uint32_t
     }
     dgx_ge_expr_input = before;
     return sent;
+#endif
 }
 
 bool dgx_ge_actor_rehearse_event(dgx_ge_actor_t *actor, int event, uint32_t now_ms)
@@ -2409,6 +2439,7 @@ bool dgx_ge_actor_hit(const dgx_ge_actor_t *a, int mask, int on_mask, dgx_ge_hit
     for (int i = 0; i < a->hit_count; ++i) /* of a kind of Tcl; one of code has none here */
         if (a->hit[i].mask == mask && (a->hit[i].on & 1u << on_mask)) return *hit = a->hit[i], true;
 #endif
+#if DGX_GE_ANIM
     if (!a->hits) return false;
     const uint8_t *p = a->anim->code + a->hits - 1;
     for (unsigned i = 0; i < p[1]; ++i) {
@@ -2418,6 +2449,7 @@ bool dgx_ge_actor_hit(const dgx_ge_actor_t *a, int mask, int on_mask, dgx_ge_hit
                               .recoil = h[6] == 0xFF ? -1 : h[6]};
         return true;
     }
+#endif
     return false;
 }
 

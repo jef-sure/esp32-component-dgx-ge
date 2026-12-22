@@ -63,6 +63,7 @@ static const uint8_t *blob_named(const dgx_ge_pack_t *pack, uint32_t magic, size
     return NULL;
 }
 
+#if DGX_GE_ANIM
 /* The blob PARAM_NAMES (dgx_ge_pack.h): each of its kinds one of .anim of the pack, with a name for each of its params. */
 static bool names_ok(const dgx_ge_pack_t *pack, const uint8_t *p, size_t size)
 {
@@ -84,6 +85,7 @@ static bool names_ok(const dgx_ge_pack_t *pack, const uint8_t *p, size_t size)
     }
     return true;
 }
+#endif
 
 /*
  * The variables of the store as the structure ::game. Its description is made of their names once and stays with the store,
@@ -153,13 +155,16 @@ static bool load(dgx_ge_scripts_t *s, dgx_tcl_t *tcl, const dgx_ge_pack_t *pack,
 bool dgx_ge_scripts_load(dgx_ge_scripts_t *s, struct dgx_tcl_t *tcl, const dgx_ge_pack_t *pack, int blob, dgx_ge_vars_t *vars)
 {
     memset(s, 0, sizeof *s);
-    size_t         size, names_size;
+    size_t         size;
     const uint8_t *module = pack ? dgx_ge_pack_blob(pack, blob, &size) : NULL;
     if (!tcl) REFUSE("no interpreter");
     if (!module) REFUSE("the pack has no blob %d", blob);
     if ((uintptr_t)pack->base & 3) REFUSE("the pack must lie at an address divisible by 4: embed it with dgx_ge_embed_pack()");
+#if DGX_GE_ANIM
+    size_t         names_size;
     const uint8_t *names = blob_named(pack, PARAM_NAMES_MAGIC, &names_size);
     if (names && !names_ok(pack, names, names_size)) REFUSE("the names of the params of the kinds of .anim are damaged");
+#endif
 
     /*
      * An error at the top of the files is told only to the error function of the interpreter, so it is heard in between.
@@ -175,9 +180,11 @@ bool dgx_ge_scripts_load(dgx_ge_scripts_t *s, struct dgx_tcl_t *tcl, const dgx_g
     tcl->config.output = heard.print;
     tcl->config.arg    = heard.arg;
     if (!good) return memset(s, 0, sizeof *s), false;
-    s->tcl         = tcl;
-    s->pack        = pack;
+    s->tcl  = tcl;
+    s->pack = pack;
+#if DGX_GE_ANIM
     s->param_names = names;
+#endif
     return true;
 }
 

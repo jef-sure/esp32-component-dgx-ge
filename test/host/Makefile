@@ -12,7 +12,7 @@ CFLAGS  += -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare
 PYTHON  ?= python3
 BUILD   := build
 
-TESTS := test_pack test_scene test_frame test_anim test_mask test_tiles test_world test_save test_shots test_pockets test_cells test_graph test_timers test_show test_chase test_walk test_walk_bind test_dialog test_text test_label test_sound test_mixer test_music test_music_chip test_synth test_synth_chip test_synth_default test_talk_view test_crowd test_input test_layout test_hits test_now test_now_2 test_glue test_freertos test_freertos_mute test_game_vars test_orient test_keys test_going test_board test_take test_tcl_actor test_tcl_parity test_scripts
+TESTS := test_pack test_scene test_frame test_anim test_mask test_tiles test_world test_save test_shots test_pockets test_cells test_graph test_timers test_show test_chase test_walk test_walk_bind test_dialog test_text test_label test_sound test_mixer test_music test_music_chip test_synth test_synth_chip test_synth_default test_talk_view test_crowd test_input test_layout test_hits test_now test_now_2 test_glue test_freertos test_freertos_mute test_game_vars test_orient test_keys test_going test_board test_take test_tcl_actor test_tcl_actor_alone test_tcl_parity test_scripts
 
 # what of DGX the engine stands on, as DGX gives it for a computer (DGX 0.8: host/dgx_host.mk, its sources by group, the
 # stubs of ESP-IDF); its fonts each test names
@@ -520,11 +520,18 @@ $(BUILD)/lives/lives.h: make_lives.py tcl_spike.anim tcl_gate.anim $(ROOT)/tools
 	mkdir -p $(BUILD)/lives
 	$(PYTHON) -I make_lives.py tcl_spike.anim tcl_gate.anim $@
 
-$(BUILD)/test_tcl_actor: test_tcl_actor.c test_tcl.h $(ROOT)/src/dgx_ge_scripts.c $(ROOT)/src/dgx_ge_shots.c $(BUILD)/test_pack.h $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(ROOT)/src/dgx_ge_input.c $(TCL_GEN) tcl_game.h $(GAME_GEN) $(HELLO_FILES) $(BUILD)/lives/lives.h $(ROOT)/src/dgx_ge_script.h $(HEADERS) | $(BUILD)
-	$(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) -I$(BUILD)/hello -I$(BUILD)/lives -I. $(CFLAGS) test_tcl_actor.c $(ROOT)/src/dgx_ge_scripts.c $(ROOT)/src/dgx_ge_shots.c $(BUILD)/tcl_game_desc.c $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(ROOT)/src/dgx_ge_input.c -lm -o $@
+TCL_ACTOR_SRCS := $(ROOT)/src/dgx_ge_scripts.c $(ROOT)/src/dgx_ge_shots.c $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(ROOT)/src/dgx_ge_input.c
+TCL_ACTOR_DEPS := test_tcl_actor.c test_tcl.h $(TCL_ACTOR_SRCS) $(BUILD)/test_pack.h $(TCL_GEN) tcl_game.h $(GAME_GEN) $(HELLO_FILES) $(BUILD)/lives/lives.h $(ROOT)/src/dgx_ge_script.h $(HEADERS)
+TCL_ACTOR_CC    = $(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) -I$(BUILD)/hello -I$(BUILD)/lives -I. $(CFLAGS) test_tcl_actor.c $(BUILD)/tcl_game_desc.c $(TCL_ACTOR_SRCS) -lm
+TCL_ACTOR_ARGS := $(BUILD)/tcl_hop.dgxt $(BUILD)/tcl_hop.procs $(BUILD)/tcl_big.dgxt $(BUILD)/test.pack $(BUILD)/hello/hello.pack
+$(BUILD)/test_tcl_actor: $(TCL_ACTOR_DEPS) | $(BUILD)
+	$(TCL_ACTOR_CC) -o $@
+# the same with no machine of .anim, as a game whose scripts are all in Tcl is built (CONFIG_DGX_GE_ANIM=n)
+$(BUILD)/test_tcl_actor_alone: $(TCL_ACTOR_DEPS) | $(BUILD)
+	$(TCL_ACTOR_CC) -DDGX_GE_ANIM=0 -o $@
 
-run-test_tcl_actor: $(BUILD)/test_tcl_actor $(BUILD)/tcl_hop.dgxt $(BUILD)/tcl_hop.procs $(BUILD)/tcl_big.dgxt $(BUILD)/test.pack $(BUILD)/hello/hello.pack
-	./$(BUILD)/test_tcl_actor $(BUILD)/tcl_hop.dgxt $(BUILD)/tcl_hop.procs $(BUILD)/tcl_big.dgxt $(BUILD)/test.pack $(BUILD)/hello/hello.pack
+run-test_tcl_actor run-test_tcl_actor_alone: run-%: $(BUILD)/% $(TCL_ACTOR_ARGS)
+	./$< $(TCL_ACTOR_ARGS)
 
 # the same scripts on both machines of actors: an animation, assembled with the names its class of Tcl is compiled with
 $(BUILD)/parity/parity_anim.h $(BUILD)/parity/parity.tcmd &: make_parity.py parity.anim $(ROOT)/tools/dgx_ge_anim.py | $(BUILD)
@@ -558,9 +565,12 @@ run-test_scripts: $(BUILD)/test_scripts $(BUILD)/scripts/scripts.pack
 	./$(BUILD)/test_scripts $(BUILD)/scripts
 
 # every source of the engine compiled, no more than checked, with a log that is a statement as ESP-IDF's is, with the Tcl
-# of the engine and without; the touch of the display only with DGX-DI, as its test
+# of the engine and without, and with no machine of actors but that of Tcl; the touch of the display only with DGX-DI, as its test
 LOG_SRCS  := $(filter-out $(if $(DI),,%/dgx_ge_di.c),$(wildcard $(ROOT)/src/*.c))
-LOG_CHECK  = -include log_statement.h -Iboard_stub $(DI_FLAGS) $(CFLAGS) -fsyntax-only $(LOG_SRCS)
+LOG_FLAGS  = -include log_statement.h -Iboard_stub $(DI_FLAGS) $(CFLAGS)
+LOG_CHECK  = $(LOG_FLAGS) -fsyntax-only $(LOG_SRCS)
+# the last is compiled whole: a check of the syntax alone does not tell of the functions nobody calls
 run-log-statement: $(TCL_GEN)
 	$(CC) -Istubs $(CPPFLAGS) $(TCL_CPPFLAGS) $(LOG_CHECK)
 	$(CC) -Istubs $(filter-out -DDGX_GE_TCL=1,$(CPPFLAGS)) $(LOG_CHECK)
+	for f in $(LOG_SRCS); do $(CC) -Istubs $(CPPFLAGS) -DDGX_GE_ANIM=0 $(TCL_CPPFLAGS) $(LOG_FLAGS) -Werror=unused -S -o /dev/null $$f || exit 1; done

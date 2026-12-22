@@ -53,7 +53,8 @@ extern "C" {
  *
  * A pack with kinds of Tcl: scripts, its scripts opened (dgx_ge_scripts.h), given after dgx_ge_kinds_init and before the
  * first kind is asked for. A kind of Tcl that is refused, or has no scripts given to it, is told of in the log once, keeps
- * the place it took and is not tried again until dgx_ge_kinds_init. With the scripts a kind of .anim has the names of its
+ * the place it took and is not tried again until dgx_ge_kinds_init; so is a kind of .anim in a build without the machine
+ * for it (DGX_GE_ANIM 0). With the scripts a kind of .anim has the names of its
  * params too, by which those of Tcl read and give them.
  */
 struct dgx_ge_scripts;
