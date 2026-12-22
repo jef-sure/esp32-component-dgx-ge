@@ -392,20 +392,33 @@ bool dgx_ge_anim_open(dgx_ge_anim_t *anim, const void *data, size_t size)
 }
 
 #if DGX_GE_TCL
-/* The take rules of a kind of Tcl: each by an event of the pack, in a way there is. */
+/* The blob of a kind of Tcl refused, the log told why. */
+#define REFUSE(...)                                       \
+    do {                                                  \
+        ESP_LOGE("dgx-ge", "a kind of Tcl: " __VA_ARGS__); \
+        return false;                                     \
+    } while (0)
+
+/* The take rules of a kind of Tcl: each by an event of the pack, in a way there is; the log told of one that is not. */
 static bool takes_ok(const uint8_t *takes, uint32_t count, uint32_t events)
 {
-    for (const uint8_t *t = takes; t < takes + 6 * count; t += 6)
-        if (t[0] >= events || t[1] == DGX_GE_TAKE_NONE || t[1] > DGX_GE_TAKE_SEARCH) return false;
+    for (uint32_t i = 0; i < count; ++i) {
+        const uint8_t *t = takes + 6 * i;
+        if (t[0] >= events || t[1] == DGX_GE_TAKE_NONE || t[1] > DGX_GE_TAKE_SEARCH) REFUSE("take rule %u names an event or a way of taking there is not", (unsigned)i);
+    }
     return true;
 }
 
-/* A table of a kind of Tcl, a number a script: each is that of a procedure of its module, or with plus 1 that + 1, and 0 none. */
+/*
+ * A table of a kind of Tcl, a number a script: each is that of a procedure of its module, or with plus 1, in the table of
+ * the rules of keys, that + 1, and 0 none; the log told of one that is not.
+ */
 static bool methods_ok(const dgx_ge_anim_t *kind, const uint8_t *numbers, unsigned plus)
 {
     for (int i = 0; i < kind->scripts; ++i) {
         const unsigned n = u16_at(numbers + 2 * i);
-        if (n >= plus && !dgx_tcl_proc_at(kind->tcl, kind->unit, n - plus).id) return false;
+        if (n >= plus && !dgx_tcl_proc_at(kind->tcl, kind->unit, n - plus).id)
+            REFUSE("script %d: method %u%s is not in the module", i, n - plus, plus ? " of its rules of keys" : "");
     }
     return true;
 }
@@ -414,20 +427,27 @@ bool dgx_ge_anim_open_tcl(dgx_ge_anim_t *kind, struct dgx_tcl_t *tcl, const dgx_
 {
     memset(kind, 0, sizeof *kind);
     const uint8_t *p = data;
-    if (!p || !tcl || !unit || size < TCL_HEADER_BYTES || u32_at(p) != DGX_GE_ANIM_MAGIC || u16_at(p + 4) != DGX_GE_ANIM_TCL_VERSION) return false;
+    if (!p) REFUSE("there is no blob");
+    if (size < TCL_HEADER_BYTES) REFUSE("it is cut: %u bytes, its header is %u", (unsigned)size, TCL_HEADER_BYTES);
+    if (u32_at(p) != DGX_GE_ANIM_MAGIC) REFUSE("this is no blob of a kind");
+    if (u16_at(p + 4) != DGX_GE_ANIM_TCL_VERSION) REFUSE("a blob of version %u, not %u", u16_at(p + 4), DGX_GE_ANIM_TCL_VERSION);
+    /* every method is a procedure: a module that gives not even the first is none this interpreter has loaded, or one of no methods */
+    if (!tcl || !unit || !dgx_tcl_proc_at(tcl, unit, 0).id) REFUSE("the module of its methods is not loaded, or has no methods");
     const uint32_t scripts = u16_at(p + 6), events = u16_at(p + 8), params = u16_at(p + 10), rules = u16_at(p + 12), groups = u16_at(p + 14);
     const uint32_t event_names = u16_at(p + 20), takes = u16_at(p + 22), keys = p[24], group_bytes = (scripts + 7) / 8;
-    if (!scripts || scripts > 255 || params > DGX_GE_ANIM_PARAMS || keys > 1) return false;
+    if (!scripts || scripts > 255) REFUSE("%u scripts, not within 1..255", (unsigned)scripts);
+    if (params > DGX_GE_ANIM_PARAMS) REFUSE("%u params, an actor holds %d (DGX_GE_ANIM_PARAMS)", (unsigned)params, DGX_GE_ANIM_PARAMS);
+    if (keys > 1) REFUSE("its header is wrong: %u for whether it has rules of keys", (unsigned)keys);
 
     /* where each part begins, after the one before */
     const uint32_t at_keys = TCL_HEADER_BYTES + 2 * scripts, at_initial = at_keys + 2 * scripts * keys, at_rules = at_initial + 4 * params;
     const uint32_t at_groups = at_rules + 4 * rules, at_events = at_groups + groups * group_bytes, at_takes = at_events + event_names;
     const uint32_t at_names = at_takes + 6 * takes;
-    if (at_names > size) return false;
+    if (at_names > size) REFUSE("it is cut: %u bytes, its parts take %u and the names of its params", (unsigned)size, (unsigned)at_names);
     const uint8_t *name = p + at_names;
     for (uint32_t i = 0; i < params; ++i) {
         const uint8_t *end = memchr(name, 0, size - (size_t)(name - p));
-        if (!end) return false;
+        if (!end) REFUSE("it is cut: the name of param %u has no end", (unsigned)i);
         name = end + 1;
     }
 
@@ -457,13 +477,17 @@ bool dgx_ge_anim_open_tcl(dgx_ge_anim_t *kind, struct dgx_tcl_t *tcl, const dgx_
                                 .event_of    = event_names ? p + at_events : NULL,
                                 .event_names = (uint16_t)event_names,
                                 .take_count  = (uint16_t)takes};
-    if (!open.cls.id || !methods_ok(&open, open.methods, 0) || (keys && !methods_ok(&open, open.key_methods, 1))) return false;
-    if (!rules_ok(open.matrix, rules, DGX_GE_ANIM_TCL_VERSION, scripts, events, groups) || !takes_ok(p + at_takes, takes, events)) return false;
+    if (!open.cls.id) REFUSE("class %u is not in the module", u16_at(p + 18));
+    if (!methods_ok(&open, open.methods, 0) || (keys && !methods_ok(&open, open.key_methods, 1))) return false;
+    if (!rules_ok(open.matrix, rules, DGX_GE_ANIM_TCL_VERSION, scripts, events, groups))
+        REFUSE("a rule names a script, an event, a group or a time there is not, or is out of order");
+    if (!takes_ok(p + at_takes, takes, events)) return false;
     for (uint32_t i = 0; i < event_names; ++i)
-        if (p[at_events + i] >= events) return false;
+        if (p[at_events + i] >= events) REFUSE("its event %u is %u of the pack, which has %u", (unsigned)i, p[at_events + i], (unsigned)events);
     *kind = open;
     return true;
 }
+#undef REFUSE
 
 dgx_tcl_proc_t dgx_ge_anim_method(const dgx_ge_anim_t *kind, int script)
 {

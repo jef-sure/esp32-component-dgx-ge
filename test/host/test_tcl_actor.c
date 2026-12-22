@@ -628,26 +628,82 @@ static bool is_empty(const dgx_ge_anim_t *kind)
     return !memcmp(kind, &none, sizeof none);
 }
 
+/* the blob opened where nothing lies beyond it, shift bytes past an address divisible by 8; it is kept in *memory while the kind is used */
+static bool opens_alone(dgx_ge_anim_t *kind, dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const uint8_t *blob, size_t size, size_t shift, uint8_t **memory)
+{
+    *memory = malloc(shift + size);
+    CHECK(*memory != NULL);
+    if (!*memory) return false;
+    memcpy(*memory + shift, blob, size);
+    return dgx_ge_anim_open_tcl(kind, tcl, unit, *memory + shift, size);
+}
+
+/* a blob opened alone, and what came of it: opened, or refused and the kind left empty */
+typedef struct {
+    dgx_tcl_t            *tcl;
+    const dgx_tcl_unit_t *unit;
+    const uint8_t        *blob;
+    size_t                size;
+    bool                  opened, empty;
+} alone_t;
+
+static void open_alone(void *arg)
+{
+    alone_t      *o = arg;
+    dgx_ge_anim_t kind;
+    uint8_t      *memory;
+
+    memset(&kind, 0xA5, sizeof kind);
+    o->opened = opens_alone(&kind, o->tcl, o->unit, o->blob, o->size, 0, &memory);
+    o->empty  = is_empty(&kind);
+    free(memory);
+}
+
+/* is the blob refused, the kind left empty, with one line in the log, which tells this cause, each time it is opened? cause NULL: is it opened, with no line? */
+static bool tells(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const uint8_t *blob, size_t size, const char *cause)
+{
+    alone_t   o    = {.tcl = tcl, .unit = unit, .blob = blob, .size = size};
+    char      line[128];
+    const int all  = log_lines_with(open_alone, &o, "");
+    bool      same = cause ? !o.opened && o.empty && all == 1 : o.opened && all == 0;
+    if (cause) {
+        snprintf(line, sizeof line, "E dgx-ge: a kind of Tcl: %s", cause);
+        same &= log_lines_with(open_alone, &o, line) == 1 && !o.opened && o.empty;
+    }
+    if (!same) fprintf(stderr, "%d lines, opened %d, wanted: %s\n", all, o.opened, cause ? cause : "opened");
+    return same;
+}
+
+/* the same of the blob of these parts */
+static bool parts_tell(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const test_kind_t *parts, const char *cause)
+{
+    uint8_t      blob[2048];
+    const size_t size = kind_blob(blob, sizeof blob, parts);
+    CHECK(size != 0);
+    return tells(tcl, unit, blob, size, cause);
+}
+
 /* a kind with more params than an actor holds is refused and left empty; the owner of the commands holds as many as the array */
 static void kind_too_wide(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
 {
     const uint16_t methods[] = {(uint16_t)method_number(procs, "PARAM", "hurt")};
     test_kind_t    parts     = {.cls = (uint16_t)class_number(procs, "PARAM"), .methods = methods, .scripts = 1, .params = DGX_GE_ANIM_PARAMS};
-    dgx_ge_anim_t  kind;
+    char           cause[64];
 
     CHECK(dgx_ge_tcl_commands.owner->nparams == DGX_GE_ANIM_PARAMS);
     CHECK(dgx_ge_tcl_owner_fits());
-    CHECK(opens(&kind, tcl, unit, &parts));
+    CHECK(parts_tell(tcl, unit, &parts, NULL));
     parts.params = DGX_GE_ANIM_PARAMS + 1;
-    CHECK(!opens(&kind, tcl, unit, &parts) && is_empty(&kind));
+    snprintf(cause, sizeof cause, "%d params, an actor holds %d", DGX_GE_ANIM_PARAMS + 1, DGX_GE_ANIM_PARAMS);
+    CHECK(parts_tell(tcl, unit, &parts, cause));
 }
 
-/* a kind of the given parts with other rules: is it taken? */
-static bool takes_rules(dgx_ge_anim_t *kind, dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, test_kind_t parts, const uint8_t *rules, uint16_t count)
+/* a kind of the given parts with other rules: is it taken, or refused with this cause? */
+static bool rules_tell(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, test_kind_t parts, const uint8_t *rules, uint16_t count, const char *cause)
 {
     parts.rules      = rules;
     parts.rule_count = count;
-    return opens(kind, tcl, unit, &parts);
+    return parts_tell(tcl, unit, &parts, cause);
 }
 
 /* rules a kind cannot hold are refused and the kind left empty: a target past the scripts, a group or an event there is not, rules out of order */
@@ -663,16 +719,16 @@ static void kind_bad_rules(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const cha
     const uint16_t       hurt        = (uint16_t)method_number(procs, "PARAM", "hurt"), methods[] = {hurt, hurt};
     const test_kind_t    parts       = {.cls = (uint16_t)class_number(procs, "PARAM"), .methods = methods, .scripts = 2, .events = 1};
     test_kind_t          grouped     = parts;
-    dgx_ge_anim_t        kind;
+    const char *const    cause       = "a rule names a script, an event, a group or a time there is not, or is out of order";
 
     grouped.groups      = bits;
     grouped.group_count = 1;
-    CHECK(takes_rules(&kind, tcl, unit, parts, ok, 1));
-    CHECK(takes_rules(&kind, tcl, unit, grouped, group_in, 1));
-    CHECK(!takes_rules(&kind, tcl, unit, parts, to_past, 1) && is_empty(&kind));
-    CHECK(!takes_rules(&kind, tcl, unit, grouped, group_out, 1) && is_empty(&kind));
-    CHECK(!takes_rules(&kind, tcl, unit, parts, event_out, 1) && is_empty(&kind));
-    CHECK(!takes_rules(&kind, tcl, unit, parts, unsorted, 2) && is_empty(&kind));
+    CHECK(rules_tell(tcl, unit, parts, ok, 1, NULL));
+    CHECK(rules_tell(tcl, unit, grouped, group_in, 1, NULL));
+    CHECK(rules_tell(tcl, unit, parts, to_past, 1, cause));
+    CHECK(rules_tell(tcl, unit, grouped, group_out, 1, cause));
+    CHECK(rules_tell(tcl, unit, parts, event_out, 1, cause));
+    CHECK(rules_tell(tcl, unit, parts, unsorted, 2, cause));
 }
 
 /* the parts of a kind that has every one of them, of the class HOP */
@@ -734,7 +790,7 @@ static void kind_from_parts(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const ch
     static const uint8_t *const wrong[] = {past, no_way, bad_way};
     for (int i = 0; i < 3; i++) {
         parts.takes = wrong[i];
-        CHECK(!opens(&kind, tcl, unit, &parts) && is_empty(&kind));
+        CHECK(parts_tell(tcl, unit, &parts, "take rule 1 names an event or a way of taking there is not"));
     }
 }
 
@@ -748,40 +804,18 @@ static void event_numbers(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char
 
     CHECK(opens(&kind, tcl, unit, &parts) && kind.event_names == 3 && !memcmp(kind.event_of, event_of, 3));
     parts.event_of = past;
-    CHECK(!opens(&kind, tcl, unit, &parts) && is_empty(&kind));
+    CHECK(parts_tell(tcl, unit, &parts, "its event 2 is 3 of the pack, which has 3"));
 }
 
-/* the blob opened where nothing lies beyond it, shift bytes past an address divisible by 8; it is kept in *memory while the kind is used */
-static bool opens_alone(dgx_ge_anim_t *kind, dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const uint8_t *blob, size_t size, size_t shift, uint8_t **memory)
-{
-    *memory = malloc(shift + size);
-    CHECK(*memory != NULL);
-    if (!*memory) return false;
-    memcpy(*memory + shift, blob, size);
-    return dgx_ge_anim_open_tcl(kind, tcl, unit, *memory + shift, size);
-}
-
-/* a blob of this size refused, the kind left empty */
-static bool refused_alone(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const uint8_t *blob, size_t size)
-{
-    dgx_ge_anim_t kind;
-    uint8_t      *memory;
-
-    memset(&kind, 0xA5, sizeof kind);
-    const bool refused = !opens_alone(&kind, tcl, unit, blob, size, 0, &memory) && is_empty(&kind);
-    free(memory);
-    return refused;
-}
-
-/* the blob with a number of 16 bits in it changed is refused */
-static bool refused_with(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const uint8_t *blob, size_t size, size_t at, unsigned v)
+/* the same of the blob with a number of 16 bits in it changed */
+static bool changed_tells(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const uint8_t *blob, size_t size, size_t at, unsigned v, const char *cause)
 {
     uint8_t changed[256];
 
     CHECK(size <= sizeof changed && at + 2 <= size);
     memcpy(changed, blob, size);
     changed[at] = (uint8_t)v, changed[at + 1] = (uint8_t)(v >> 8);
-    return refused_alone(tcl, unit, changed, size);
+    return tells(tcl, unit, changed, size, cause);
 }
 
 typedef struct {
@@ -805,13 +839,14 @@ static void open_as_code(void *arg)
 /*
  * The blob of a kind is read at any address, and refused, the kind left empty, when it is cut anywhere, or names what the
  * module or an actor has not: a method, a class, more params, no scripts or more than a byte numbers, a name with no end.
+ * The log tells the cause, each time.
  */
 static void kind_blob_refused(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
 {
     enum { HEAD = 28, AT_VERSION = 4, AT_CLASS = 18, AT_KEYS = 24, METHODS = HEAD, KEYS = METHODS + 2 * 2 };
     static const dgx_tcl_unit_t not_loaded;
     const test_kind_t           parts = whole_parts(procs);
-    uint8_t                     blob[256], big[2048], *memory;
+    uint8_t                     blob[256], *memory;
     const size_t                size = kind_blob(blob, sizeof blob, &parts);
     dgx_ge_anim_t               kind;
 
@@ -821,31 +856,41 @@ static void kind_blob_refused(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const 
         CHECK(opens_alone(&kind, tcl, unit, blob, size, shift, &memory) && is_whole(&kind, tcl, unit, procs));
         free(memory);
     }
-    for (size_t cut = 1; cut <= size; cut++) CHECK(refused_alone(tcl, unit, blob, size - cut));
+    CHECK(tells(tcl, unit, blob, size, NULL));
+    for (size_t cut = 1; cut <= size; cut++) CHECK(tells(tcl, unit, blob, size - cut, "it is cut"));
 
     /* as many methods and classes as the module has, and one more */
     unsigned procedures = 0, classes = 0;
+    char     cause[80];
     while (dgx_tcl_proc_at(tcl, unit, procedures).id) procedures++;
     while (dgx_tcl_class_at(tcl, unit, classes).id) classes++;
     CHECK(procedures > 1 && classes > 1);
-    CHECK(!refused_with(tcl, unit, blob, size, METHODS + 2, procedures - 1) && refused_with(tcl, unit, blob, size, METHODS + 2, procedures));
-    CHECK(!refused_with(tcl, unit, blob, size, KEYS, procedures) && refused_with(tcl, unit, blob, size, KEYS, procedures + 1));
-    CHECK(!refused_with(tcl, unit, blob, size, AT_CLASS, classes - 1) && refused_with(tcl, unit, blob, size, AT_CLASS, classes));
-    CHECK(refused_with(tcl, unit, blob, size, size - 2, 'd' | '!' << 8)); /* the last name, its end written over */
-    CHECK(refused_with(tcl, unit, blob, size, AT_KEYS, 2));
-    CHECK(refused_with(tcl, unit, blob, size, 0, 0) && refused_with(tcl, unit, blob, size, AT_VERSION, 13) && refused_with(tcl, unit, blob, size, AT_VERSION, 15));
-    CHECK(refused_alone(tcl, unit, hello_bot, sizeof hello_bot)); /* a kind of code */
-    CHECK(refused_alone(tcl, &not_loaded, blob, size));
+    CHECK(changed_tells(tcl, unit, blob, size, METHODS + 2, procedures - 1, NULL));
+    snprintf(cause, sizeof cause, "script 1: method %u is not in the module", procedures);
+    CHECK(changed_tells(tcl, unit, blob, size, METHODS + 2, procedures, cause));
+    CHECK(changed_tells(tcl, unit, blob, size, KEYS, procedures, NULL));
+    snprintf(cause, sizeof cause, "script 0: method %u of its rules of keys is not in the module", procedures);
+    CHECK(changed_tells(tcl, unit, blob, size, KEYS, procedures + 1, cause));
+    CHECK(changed_tells(tcl, unit, blob, size, AT_CLASS, classes - 1, NULL));
+    snprintf(cause, sizeof cause, "class %u is not in the module", classes);
+    CHECK(changed_tells(tcl, unit, blob, size, AT_CLASS, classes, cause));
+    CHECK(changed_tells(tcl, unit, blob, size, size - 2, 'd' | '!' << 8, "it is cut")); /* the last name, its end written over */
+    CHECK(changed_tells(tcl, unit, blob, size, AT_KEYS, 2, "its header is wrong"));
+    CHECK(changed_tells(tcl, unit, blob, size, 0, 0, "this is no blob of a kind"));
+    CHECK(changed_tells(tcl, unit, blob, size, AT_VERSION, 15, "a blob of version 15, not 14"));
+    CHECK(tells(tcl, unit, hello_bot, sizeof hello_bot, "a blob of version 13, not 14")); /* a kind of code */
+    CHECK(tells(tcl, &not_loaded, blob, size, "the module of its methods is not loaded"));
+    CHECK(tells(tcl, NULL, blob, size, "the module of its methods is not loaded"));
 
     /* scripts: 255 of them and no more, and one at least */
     static uint16_t many[256];
     test_kind_t     count = {.cls = parts.cls, .methods = many, .scripts = 255};
     for (int i = 0; i < 256; i++) many[i] = parts.methods[0];
-    CHECK(!refused_alone(tcl, unit, big, kind_blob(big, sizeof big, &count)));
+    CHECK(parts_tell(tcl, unit, &count, NULL));
     count.scripts = 256;
-    CHECK(refused_alone(tcl, unit, big, kind_blob(big, sizeof big, &count)));
+    CHECK(parts_tell(tcl, unit, &count, "256 scripts, not within 1..255"));
     count.scripts = 0;
-    CHECK(refused_alone(tcl, unit, big, kind_blob(big, sizeof big, &count)));
+    CHECK(parts_tell(tcl, unit, &count, "0 scripts, not within 1..255"));
 
     /* the call for kinds of code says why it does not open it, once */
     opening_t o = {.blob = blob, .size = size};

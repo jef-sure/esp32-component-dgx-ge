@@ -189,7 +189,9 @@ typedef struct {
  * Open the blob of a kind of Tcl (DGAN 14) at data, whose methods are those of the module unit of tcl. Nothing is
  * copied: the blob, at any address, the interpreter and unit stay as long as the kind is used. False, the kind left
  * empty, when it is no such blob or is cut, has a rule, a take rule or an event that no pack could have, more params than
- * an actor holds (DGX_GE_ANIM_PARAMS), or a class or a method that the module has not. Its kind is not known (id 0xFFFF).
+ * an actor holds (DGX_GE_ANIM_PARAMS), or a class or a method that the module has not, or when the module is not loaded:
+ * the log has one line with the cause, at every call, so a caller that would ask again remembers that it was refused.
+ * Its kind is not known (id 0xFFFF).
  */
 bool dgx_ge_anim_open_tcl(dgx_ge_anim_t *kind, struct dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const void *data, size_t size);
 #endif
