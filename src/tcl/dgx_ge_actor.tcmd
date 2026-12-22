@@ -1,181 +1,325 @@
-# The commands in C of an actor of DGX-GE: the steps of its scripts, the questions they ask and the declarations the
-# packer reads. A kind is a class of owners: its scripts are exported methods, its labels unexported ones, its params
-# the variables of the class; the actor is the owner of the light context that runs them.
+# The commands of the scripts of an actor of DGX-GE, and how such a script runs.
+#
+# A kind of actors is a class of Tcl. A script is a method of it that takes no words and that the class exports, as it
+# does any method whose name begins with a small letter. An actor is in one script at a time, and what the script says
+# is about that actor.
+#
+# The commands of a script are done one after another, all at one moment, up to a frame: it shows a picture for its
+# ms, and the script goes on after it when they have passed. What lies between two frames is a step; time goes by only
+# in a frame. The end of the method is the end of the script: it begins again from its start, at that moment, unless
+# an event leads elsewhere (on, at the end of this file). An example, which stands, walks and jumps by the buttons:
+#
+#     enum event walk stop jump
+#     oo::class create WALKER {
+#         variable jumps
+#         constructor {} {set jumps 0}
+#         method stand {} {frame BOT_STAND 1000}
+#         method walk {} {
+#             frame BOT_WALK_1 100
+#             dx 2
+#             frame BOT_WALK_2 100
+#             dx 2
+#             branch
+#         }
+#         method jump {} {
+#             incr jumps
+#             foreach d {-6 -3 -1 1 3 6} {frame BOT_HOP 35; dy $d}
+#             goto stand
+#         }
+#         method buttons {} {
+#             if {[key pressed a]} {send jump} elseif {[key held fwd]} {send walk} else {send stop}
+#         }
+#     }
+#     on walk stand walk now
+#     on stop walk stand branch
+#     on jump stand jump now
+#     keys buttons stand walk
+#
+# Events. The game sends an actor events, and the lines on say which script each leads to from the one it is in, and
+# when: now, the frame that is shown cut short; at the next branch, or at the end if that comes first; or at the end.
+# One that waits so gives way to a later one. The game may also answer at once what a command tells it (a signal, a
+# param changed). When the rule of the event it answers with says now, which is called an event for now below, the new
+# script begins at that moment, and the rest of the method is not run.
+#
+# What an actor remembers. The names in the line variable of the class are the params of the actor: whole numbers of
+# 32 bits, as many as the line owner below says. They stay when the script changes. The constructor gives their first
+# values, by lines set name value and nothing else. The game is told of those that have changed before the next
+# command that makes a step. To read a field (the line field below), write its name in the line variable too: it takes
+# no param, and is only read. The variables of the game are ::game(name), whole numbers as well. Any name not in the
+# line variable is a local variable, gone when the method ends.
+#
+# A script has 4 local variables at most (DGX_GE_ACTOR_CELLS, unless a build says more), and each foreach takes 2 of
+# them beside its own variable. Over a frame they keep numbers, and words and lists written in the script. They do not
+# keep what the script has made: after set l [list 1 $n], after a text put together, or after catch {...} message, the
+# next frame is an error. A list in a variable counts as made once it has been read, as by lindex. So write a list in
+# the foreach itself, foreach p {4 5 6} {frame $p 100}, or give it a name with const at the top of the file.
+#
+# frame and hold work only in the method of the script itself, also inside if, while, for, foreach, switch, catch and
+# the body of try. They are errors in a method that the script calls by my, in lmap, in a handler or the finally of
+# try, and in brackets after other words. Every other command may stand in a method called by my. But one that leads
+# into another script there (goto, branch, a signal answered by an event for now) replaces only the method called, and
+# the next frame is an error, so these belong in the script itself. Nor do they belong in a catch: there the new
+# script begins only when the method ends, and a frame before that is an error ("a tailcall waits"). after is an error
+# too: only a frame waits.
+#
+# Errors. A wrong word that is written out stops the build. One worked out as the script runs is an error of Tcl, and
+# so is a number past a limit told below. An error that is not caught ends the script. What it did before stays done,
+# and the actor holds: its last picture stays, it moves on as it moved, and an event may still lead it out. The
+# program is told the error. The same happens after 4096 steps of Tcl with no frame (DGX_GE_TCL_STEPS), and to a
+# script that ends and has shown no frame, which the log tells once.
+#
+# Methods the engine calls. Some commands name a method that the engine then calls itself: the two of a path, those of
+# sense, and that of the rules of keys. The class exports them. Such a method runs to its end in one go, its local
+# variables may be more than 4 and hold anything, and it ends by an error after 1024 steps of Tcl
+# (DGX_GE_TCL_CALL_STEPS). It only works things out and asks (the questions, below). A command that makes a step is an
+# error in it, and so is writing a param or a variable of the game. What a method may do besides, or may not, is told
+# at the command that names it.
+#
+# Such a method, and the step of another actor that a signal has led on, run inside the step that is being made. The
+# interpreter allows so many levels of this (light_depth, 4 unless the program says another number), and refuses the
+# one past them, which is as an error in it.
+#
+# Units. Places and distances are points of the scene, speeds points a second, turns degrees clockwise, times ms.
+# Forward is the way the actor faces, down is down its picture, and both turn with it (flip, rotate). int is a whole
+# number: 2.0 is none, so round what expr has worked out, [expr {round($v)}]. float is any number.
 prefix dgx_ge_tcl_
 include dgx_ge_actor_tcl.h
 
-# the params of an actor, written by dgx_ge_tcl_param_set (the game told of a change, a rehearsal tells nobody). The
-# count is that of the actor's array, DGX_GE_ANIM_PARAMS (4 unless a build says another): a module whose class has more
-# variables is refused when it is loaded, and a build that sets another count writes it here (the host tests' Makefile
-# does), since the interpreter reads the variables straight from the array
+# The params of an actor, 4 of them; a class with more does not build. For who builds the game: this is the count of
+# the actor's array, DGX_GE_ANIM_PARAMS, which the interpreter reads straight. A build that sets another count writes
+# it here, as the Makefile of the host tests does, and a module built with a greater one is refused when it is loaded.
 owner dgx_ge_actor_t params 4 set
 
-# what the scripts read of the actor, read only, but not in the formula of a path: where it is (whole points of the
-# scene; between two, the one to the left and the one above), its velocity (points a second, x forward), the moment of the
-# step (seconds of the game's clock; in the rules of keys that of the tick), the picture it shows (-1 none), how many it is
-# (a stack lying), its turn (degrees: 0, 90, 180, 270)
+# What a script reads of its actor, as $x: where it is, whole points of the scene (between two, the one to the left
+# and the one above); its velocity, forward and down; the moment of the step, seconds of the game's clock with a
+# fraction (in the rules of keys, that of the tick); the picture it shows, -1 none; how many it is, a stack lying; its
+# turn, 0, 90, 180 or 270.
 field x y vx vy now image amount rotation
 
-# names of the pack, which the packer gives in the module's CONSTANTS file: pictures, masks, points of pictures,
-# kinds (animations of the pack; for sense also any, -1, and cell, -2), dialogs (the musics and the timers are in sets of
-# their own)
+# The names of the pack: pictures, masks, points of pictures, kinds, dialogs. Their numbers come from a description
+# file made for the pack, by lines as enum image {HERO_STAND 0} {HERO_WALK 1}. For sense it gives among the kinds any,
+# -1, an actor of any kind, and cell, -2, a cell of the grid. A number may stand for any name. Musics and timers are
+# in dgx_ge_music.tcmd and dgx_ge_timer.tcmd.
 enum image
 enum mask
 enum point
 enum kind
 enum talk
-# the exits of the graph of scenes (dgx_ge_graph.h), for the rules of a map
+# the exits of the graph of scenes (dgx_ge_graph.h), for go
 enum exit
 
-# names of each file: the events it answers or sends, and its questions to the game
+# The names a file gives itself, by such a line at its top: enum event walk stop jump, the events it sends or answers;
+# enum game depth, its questions to the game.
 enum event file
 enum game file
 
-# the buttons of a pad by the numbers of their bits (DGX_GE_KEY_* of dgx_ge_input.h, as the assembler of animations
-# numbers them), and those that are no button of it: tap, the pointer; fwd and back, the arrow the actor faces and the
-# one behind it (the button BACK is select); arrows, the four of them, for key use
+# The buttons of a pad, by the numbers of their bits (DGX_GE_KEY_* of dgx_ge_input.h). Those after r3 are no buttons
+# of it: tap is the pointer, a finger on the display; fwd and back are the arrow the actor faces and the one behind it
+# (the button BACK is select); arrows is all four, for key use only.
 enum button {left 0} {right 1} {up 2} {down 3} {action 4} {a 4} {start 5} {select 6} {b 7} {x 8} {y 9} {home 10} {lb 11} \
     {rb 12} {lt 13} {rt 14} {l3 15} {r3 16} {tap 29} {fwd 30} {back 31} {arrows 32}
 
-# --- steps -----------------------------------------------------------------------------------------------------------
-# Before each of them is made the game is told of the params and the variables of the game changed since the one before;
-# when it answers with an event at once, the script that leads to goes on, and the step is not made. Two of this section,
-# pocket count and its, are questions: they make no step and tell nothing.
-#
-# A method the engine calls for its answer (the formulas of a path, those of sense and of the rules of keys) is no script:
-# a step in it is an error, but for what the rules of keys do (send, key use, signal). Such a method is exported, as one
-# whose name begins with a small letter is, and runs to its end in one go; it takes one level of the interpreter's
-# light_depth, beside those of the steps it is called inside. After DGX_GE_TCL_CALL_STEPS steps of Tcl, 1024 unless a
-# build says another, it ends as by an error.
+# --- frames and transitions ------------------------------------------------------------------------------------------
+# The commands from here to the questions make a step, all but its. Before each of them the game is told of the params
+# and the variables of the game changed since the last one, and if it answers with an event for now, the command is
+# not done.
 
-# a picture for so many ms, moved from the actor forward and down: the step ends, the light context pauses. A series of
-# pictures, which lie one after another in the pack, is one number too: its first | (how many << 16); -n: which of it,
-# from 0, below 0 the first, past the last the last (none given: the first); of a single picture an error
+# A picture shown for ms, moved by -at {forward down}, -128..127 points each; the script goes on after it. ms is kept
+# within 1..65535 and a picture within -1..32767, -1 none. A series of pictures, which lie one after another in the
+# pack, is one number: the first | (how many << 16). -n says which of it, from 0, and is kept within it; with no -n it
+# is the first. -n with a single picture is an error.
 command frame {img image} {ms int} {-at list {}} {-n int -2147483648}
+
+# On from the start of another method: a script, or a label, which is a method that the class does not export (its
+# name begins with a capital, or unexport names it). The actor stays in its script when it goes to a label. A goto is
+# an end of the script: an event that waits is taken here instead.
+command goto {target method}
+# a place in the middle of a script where an event that waits for a branch is taken; with none waiting, nothing
+command branch
+# The actor stays on its last picture until an event leads it out, which is then taken at once whatever its rule says.
+# An event that waits is taken here. It goes on moving by its velocity.
+command hold
+
+# --- moving ----------------------------------------------------------------------------------------------------------
+
+# moved at once by so many points forward or down, -128..127; below 0 back or up
 command dx {n int}
 command dy {n int}
+# turned round, so that forward is the other way
 command flip
+# turned by so many degrees clockwise, anticlockwise below 0, or with -to into that turn. They are taken to the
+# nearest multiple of 90: 44 is 0, 45 is 90, -45 is -90.
 command rotate {degrees float} {-to}
+# The velocity, forward and down, in points a second, and the acceleration, in points a second each second. Each
+# stays, through frames and other scripts, until it is set again: velocity 0 0 and accel 0 0 stop the actor. Turning
+# the actor does not turn them. Each is kept within 4194304 either way.
 command velocity {x float} {y float}
 command accel {x float} {y float}
-# the place by a formula of t: two methods of t, the seconds from now as a float, each giving a number of points,
-# forward and down along the axes the actor has now, from where it is now. They are called as often as it is moved,
-# until a velocity, an accel, a steer or another path. They only work out: params are read as they are then; a step, a
-# question (game, rnd, key, timer, music, pocket count, its), a param or a variable of the game written is an error of
-# Tcl. A field read (x y vx vy now image amount rotation) is no number, and ends the path even when that error is
-# caught; a variable of the game read is not refused, though the place should not depend on it. A formula with an
-# error, one that runs past DGX_GE_TCL_CALL_STEPS steps, or one with no finite number ends the path: the actor stays
-# where it was, its velocity 0, and its script goes on. When the levels of light_depth are used up the interpreter
-# refuses the call, and the path ends too, though its formula is right
-command path {x method} {y method}
-command masks {list args mask}
-# what is held at a point: the picture it is shown by from now (-1 none; of a series its first); let go, and a shot of a
-# kind fired, at that velocity (points a second, x forward), whole points within 16 bits. One with pockets shoots what
-# it has there: none, nothing
-command carry {p point} {img image}
-command release {p point} {vx float 0} {vy float 0}
-command shoot {p point} {k kind} {vx float 0} {vy float 0}
-command signal {n int}
-command sound {n int}
-command tint {layer int} {rgb int} {amount int}
 
-# contacts with the terrain looked for, the event sent at the moment of one; a mask watched for touching anything solid
-# on a side within so many points: the events as it touches and as it lets go, one of them at least; -first: begun with
-# nothing within so many points (1..255; -1, none given: no matter), the event -off at once
+# The place by a formula. x and y are methods of one word, t, the seconds since the path began, a float: each gives
+# how many points forward and down of where it began the actor is, along the axes it had then. The engine calls them
+# whenever the actor is moved, until a velocity, an accel, a steer or another path, and the actor then goes on at the
+# speed it had; dx and dy move the whole path. The methods work out from t and the params alone: a question and a
+# field are errors in them too. A variable of the game can be read, but the place should not depend on it. An error in
+# one, or an answer that is no finite number, ends the path: the actor stays where it was, at rest, and its script
+# goes on.
+command path {x method} {y method}
+
+# The velocity steered, for actors that seek and flee. dx dy is the way to a place, forward and down, as sense gives
+# it, and vx vy the velocity of the one there. Each command changes the velocity once, by force at most, and makes it
+# no faster than speed, all in points a second; so it is said again at each step. It ends an accel and a path.
+#
+# toward the place; away from it; toward it, slower within radius points of it, to rest there
+command steer seek {speed float} {force float} {dx float} {dy float}
+command steer flee {speed float} {force float} {dx float} {dy float}
+command steer arrive {speed float} {force float} {radius float} {dx float} {dy float}
+# toward, or away from, where the one there will be by the time it is reached
+command steer pursue {speed float} {force float} {dx float} {dy float} {vx float} {vy float}
+command steer evade {speed float} {force float} {dx float} {dy float} {vx float} {vy float}
+# at an angle, degrees from forward, that the dice of the game move by up to spread either way. It answers the new
+# angle, a whole number -180..179, for the next time: set a [steer wander 60 10 30 $a]
+command steer wander {speed float} {force float} {spread float} {angle float}
+
+# --- masks, contacts, hits -------------------------------------------------------------------------------------------
+# A mask is a shape in the pictures, a number 0..15, that meets the masks of other actors and what is solid.
+
+# these masks are active from now, and no others; with none, none is
+command masks {list args mask}
+
+# The place of the actor watched, from now, for going into something solid. The game hears of it, and e, if given, is
+# sent to the actor at that moment, unless the game has moved the actor itself.
 command contact on {e event -1}
 command contact off
+# A mask watched for touching something solid on a side, no farther than -within points, 0..255: -on is sent to the
+# actor at the moment it touches, -off as it lets go; one of them at least is given. left, right, above and below are
+# sides of the scene; beside is left or right; front and back are by the way it faces. With -first, 1..255, which
+# needs -off, -off is sent at once when nothing is within so many points as the watch begins. Two masks may be watched
+# at a time (DGX_GE_ANIM_CONTACTS); a third is not, and the log says so once.
 command contact watch {m mask} {side enum inside below above left right beside front back any} {-within int 1} \
     {-on event -1} {-off event -1} {-first int -1}
 command contact unwatch {m mask}
 
-# what a mask does when it meets these masks of another: hits of one step go together, and hold until the next hit of
-# a later step, masks or another script; one step says DGX_GE_ANIM_HITS of them at most (4 unless a build says another)
+# What the mask m does when it meets one of the masks on of another actor: -damage, -32768..32767, taken off that one,
+# and -event sent to it; -recoil, an event too, is sent to this actor. The hits said in one step go together, 4 at
+# most (DGX_GE_ANIM_HITS). They hold until a later step says a hit, until masks, or until the script ends.
 command hit {m mask} {-damage int 0} {-event event -1} {-recoil event -1} {on args mask}
 
-# one thing of a kind out of the pockets into the hand at a point, while it holds nothing; what is held there put into
-# them; how many of a kind they have
-command pocket draw {p point} {k kind}
-command pocket stow {p point}
-command pocket count {k kind}
-command world keep
+# --- hands and pockets ----------------------------------------------------------------------------------------------
+# An actor holds things at points of its pictures, 0..255, at two of them at a time (DGX_GE_ANIM_CARRIED). Pockets, if
+# the game has given it any, hold more.
 
+# A picture in the hand at the point from now: how the thing held there is shown, or, with no thing there, all that is
+# held. -1 takes it away, and a thing is shown by its own picture again. Of a series it is the first. With no hand
+# free, nothing.
+command carry {p point} {img image}
+# What is held at the point let go, at that velocity, forward and down; nothing held, nothing done. Here and in shoot
+# the velocity is rounded to whole points a second, -32768..32767.
+command release {p point} {vx float 0} {vy float 0}
+# a shot of a kind fired from the point; an actor with pockets shoots one out of them, and nothing when they have none
+command shoot {p point} {k kind} {vx float 0} {vy float 0}
+# one of a kind taken out of the pockets and held at the point; nothing when something is held there or they have none
+command pocket draw {p point} {k kind}
+# what is held at the point put into the pockets; it stays in the hand when it does not fit
+command pocket stow {p point}
+
+# --- telling the game -----------------------------------------------------------------------------------------------
+
+# Something for the game, 0..255: what the number means is the game's to say. In the rules of keys it is told at the
+# moment of the tick.
+command signal {n int}
+# a sound of the game, 0..255
+command sound {n int}
+# The frame of the game tinted, until the next tint of that layer: layer 0..2, the color 0xRRGGBB, and how much of it,
+# 0..255, 0 none. The color and the amount are kept within their limits.
+command tint {layer int} {rgb int} {amount int}
+# out of the scene by an exit of the graph, for the rules of a map: told to the game as a signal of the number of the
+# exit
+command go {e exit}
+
+# While the actor is in this script the world keeps it where it lies, and gives its place to no newer thing.
+command world keep
+# an event for the actor that holds this one, which the game passes on
 command tell holder {e event}
+# Cells of the map, by their numbers of the game, which does it: the life of the cell sent an event, and value given
+# to it as its own param; a button in the cell pressed as if trodden on; what lies in it taken away.
 command cell tell {c int} {e event} {value int 0}
 command cell press {c int}
 command cell clear {c int}
 
+# Another actor of a kind appears and is sent e. x y is a point of the scene, not a way from this actor, rounded to
+# whole points; -left, it faces left. -with {name number ...} gives params of its kind by their names, whole numbers:
+# -with [list hp $n]. A name its kind has not is passed by, and the log says so once. Where the new actor lives is the
+# game's to say.
 command appear {k kind} {e event} {x float} {y float} {-left} {-with list {}}
+# the game takes this actor away; its script goes on until it does
 command vanish
 
-# the nearest one of a kind within a radius of so many points (rounded, 0..65535), -1 an actor of any kind, -2 a cell of
-# the grid; -seen: only one that a look reaches within it, by what the tiles veil; sense where: only one of which cond
-# gives a number that is not 0. Then into is called, whether one was found or not, with three whole numbers: how far it is,
-# -1 nobody, and the offset to it, forward and down, 0 0 with nobody. Both are methods of the class, exported.
-# cond has no parameters. It only works out: it reads the params and the fields and asks (its, game, rnd, key, ...); a
-# step, a param or a variable of the game written is an error of Tcl. When it fails (past DGX_GE_TCL_CALL_STEPS steps
-# too, as into does), or gives no finite number, no other is looked at, into is not called, and sense ends with an
-# error.
-# into may write params and variables of the game, told to the game before the next step; a step in it is an error. When it
-# fails, what it has written stays, and sense ends with an error.
-# Both take a level of light_depth beside that of the script. When the levels are used up the interpreter refuses the call,
-# and that ends the script with an error, though the method is right.
-# its, in these two: of the one looked at or found, a param by the name its kind gives it, or vx vy (floats, along the axes
-# of the one looking), image, script, flip, rotation; of a cell tile, mod, cell (its number of the game). A param that has
-# one of those names is read by it when the sense names a kind; of one of any kind (-1) the name is what every actor has.
-# Elsewhere, with nobody found, and for a name it has not, an error
+# --- sensing -------------------------------------------------------------------------------------------------------
+
+# The nearest one looked for, within radius points (rounded, 0..65535): of a kind, of any, or a cell. With -seen only
+# one that can be seen within the radius: tiles may veil it. sense where takes only one for which the method cond
+# gives a number that is not 0, as expr {...} does; return true is none. Then the engine calls the method into, found
+# or not, with three whole numbers: how far it is, -1 with nobody, and the way to it, forward and down, 0 0 with
+# nobody.
+#
+# cond takes no words. It asks, and reads the params and the fields. When it fails, nobody more is looked at, into is
+# not called, and sense is an error. into may write params and variables of the game besides, which is how the script
+# gets what it found. When it fails, what it has written stays, and sense is an error.
 command sense find {what kind} {radius float} {into method} {-seen}
 command sense where {what kind} {radius float} {cond method} {into method} {-seen}
+# In cond and into only: of the one looked at or found, a param by the name its kind gives it, or what every actor
+# has: vx vy (floats, forward and down of the one that looks), image, script, flip (1 or 0), rotation; of a cell tile,
+# mod and cell, its number. When both have a name, it is the param if the sense looks for a kind, and the other if it
+# looks for any. With nobody found, or a name the one found has not, it is an error.
 command its {name any}
 
-# the velocity steered (Reynolds) toward a place, away from it, toward it slowing within a radius, toward or away from where
-# one at a place with a velocity will be: no faster than speed (points a second), changed by force at most; dx dy and
-# vx vy along its axes, x forward. An accel and a path end. wander goes at an angle, moved by the dice of the game within
-# the spread both ways, and answers it, whole degrees -180..179, for the next: set a [steer wander 60 10 30 $a]
-command steer seek {speed float} {force float} {dx float} {dy float}
-command steer flee {speed float} {force float} {dx float} {dy float}
-command steer arrive {speed float} {force float} {radius float} {dx float} {dy float}
-command steer pursue {speed float} {force float} {dx float} {dy float} {vx float} {vy float}
-command steer evade {speed float} {force float} {dx float} {dy float} {vx float} {vy float}
-command steer wander {speed float} {force float} {spread float} {angle float}
+# --- questions ----------------------------------------------------------------------------------------------------
+# They make no step and tell the game nothing. They may be asked in the methods the engine calls too, but not in a
+# path.
 
-# transitions: to a script or a label, where a transition waiting for the end is taken; a branch point; the last
-# picture held. A jump made inside a catch or a try, or in a body that a command of C runs, takes effect only when that
-# procedure ends, as DGX has it for any jump. A jump made in a procedure or a method that the script called replaces
-# only that one, so the transitions belong in the method of the script itself
-command goto {target method}
-command branch
-command hold
-# the rules of a map: out by an exit of the graph, which the game takes
-command go {e exit}
-
-# --- questions -------------------------------------------------------------------------------------------------------
-
+# a question to the game: a number, whole or not; 0 when the game answers none
 command game {q game}
-# the dice of the game: 0..n
+# the dice of the game: a whole number 0..n; with n below 0, 0
 command rnd {n int}
+# how many of a kind the pockets have; 0 with no pockets
+command pocket count {k kind}
+
+# Of a button, 1 or 0: held now; held, and not used up by key use since it went down; gone down since the tick before.
+# tap is never used up: it is fresh while it is held.
 command key held {b button}
 command key fresh {b button}
 command key pressed {b button}
+# the sticks, -1..1, x to the right and y down, and the triggers lt and rt, 0..1: a float
 command key axis {a enum lx ly rx ry lt rt}
-# of the rules of keys, a method the engine runs once a tick, before the actor is moved on, for the script it is in; anywhere
-# else an error. key use: buttons used by a move, those of them held now: not fresh until let go (arrows: the four; fwd and
-# back as the actor faces now; tap is none); send: an event to the actor itself at the moment of the tick. When it leads
-# into a script at once, the steps of that one are made before send ends, and the rules go on, reading the actor as it is
-# then; their steps take a level of light_depth more. signal in the rules is told at the moment of the tick too, and an
-# event the game answers it with is taken at once. The rules read the params and the fields, ask (key, game, rnd, timer ms,
-# ...) and call other methods by my; any other step, a param or a variable of the game written is an error, which ends the
-# rules of this tick, not the script; what they have sent stays sent. So do too many steps
-# of Tcl in one tick (keys, below). return: no more of them; what they answer is nothing
+
+# --- the rules of keys --------------------------------------------------------------------------------------------
+# What the buttons make of a script is told by a method that the line keys names, called once a tick, before the actor
+# is moved on. It takes no words, and return ends it. It asks, and reads the params and the fields, and it may do
+# three things more: send, key use and signal. An error in it ends the rules of that tick alone: the script goes on,
+# and what they have sent stays sent.
+
+# these buttons, of those held, are used up: not fresh until they are let go. One at least, and not tap; fwd and back
+# are as the actor faces now.
 command key use {keys args button}
+# An event to this actor, now. When it leads to another script at once, the first step of that one is made before send
+# ends. The rules then go on, and read the actor as it has become. The same holds for an event the game answers a
+# signal with here.
 command send {e event}
 
-# --- declarations ----------------------------------------------------------------------------------------------------
+# --- declarations -----------------------------------------------------------------------------------------------
+# Lines of a file after the class they are about. They do not run: dgx_tclc checks them and writes them out (-p), for
+# the one who puts the kind together (dgx_ge_kind_parts_t). The methods they name are ones the class exports.
 
+# a name for some scripts, for the lines on below it
 declare group {name new group} {args method}
+# what an event leads to from a script or a group, and when; in a script with no line for it an event does nothing
 declare on {event event} {from method group} {to method} {when enum now branch end}
-# the method of the rules of keys of these scripts, run once a tick. It ends as by an error after DGX_GE_TCL_CALL_STEPS
-# steps of Tcl, those of the methods it calls among them: 1024, unless a build says another
+# the method of the rules of keys, and the scripts it is for
 declare keys {tick method} {args method group}
+# What is done with a thing of this kind when the event of a hit takes it: pockets, into those of the taker, with
+# -draw point also one into the hand; hand point, held there; search, the game shows what it holds. Then -event e for
+# the taker, and -talk t, a dialog to start. These words are written out as they are, not checked.
 declare take {event event} args
+# how many places the pockets of the kind have, and how many things of the kind go into one place
 declare pockets {n int}
 declare stack {n int}

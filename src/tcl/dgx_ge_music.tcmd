@@ -1,13 +1,18 @@
-# The music of a game: a music of the pack played (the one playing faded out first), stopped, its level by design (a
-# share of the player's volume), told to the game by the actor whose script says it, so only in a script an actor runs;
-# and the one playing now (-1 none), for any script.
+# The music of a game. music play, stop and volume are steps of the actor whose script says them, as those of
+# dgx_ge_actor.tcmd are: they tell the game, whose output of sound does it. -fade is in ms, 0..65535; with none, at
+# once.
 prefix dgx_ge_tcl_music_
 include dgx_ge_actor_tcl.h
 
-# the musics of the pack, which the packer gives in the module's CONSTANTS file
+# the musics of the pack, whose numbers its description file gives, as those of the pictures
 enum music
 
+# A music plays from its start. With a fade the one playing goes quieter over so many ms, and then this one comes in
+# over as many. The one that plays already goes on.
 command music play {m music} {-fade int 0}
+# silence, with a fade after the music has gone quieter over so many ms
 command music stop {-fade int 0}
+# the level of the music, 0..100 percent of the volume the player has set, reached over the ms of the fade
 command music volume {percent int} {-fade int 0}
+# A question: the number of the music that plays now, -1 none. A script of no actor may ask it too; a path may not.
 command music playing

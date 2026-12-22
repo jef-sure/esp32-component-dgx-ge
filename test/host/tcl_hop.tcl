@@ -168,6 +168,48 @@ oo::class create REFUSED {
     method shows {} {frame 7 500 -at {3 4}}
 }
 
+# what a script may keep over a frame and where one may stand, as the description of the commands tells it: those of the
+# first part go on to picture 9, each of the others stops with an error
+const PICTURES {4 5}
+oo::class create KEEPS {
+    variable n
+    method literal {} {foreach p {4 5} {frame $p 10}; frame 9 1000}
+    method constant {} {foreach p $PICTURES {frame $p 10}; frame 9 1000}
+    method words {} {set w two; set l {1 2}; set f 0.5; frame 1 10; if {$w eq "two" && $f == 0.5} {frame 9 1000}}
+    method picked {} {set p [lindex $PICTURES 1]; frame $p 10; frame 9 1000}
+    method four {} {set a 1; set b 2; set c 3; set d 9; frame 1 10; frame $d 1000}
+    method bodies {} {
+        while {$n < 1} {incr n; frame 1 10}
+        switch $n {1 {frame 2 10}}
+        catch {frame 3 10}
+        try {frame 4 10} finally {incr n}
+        frame 9 1000
+    }
+    method caught {} {if {[catch {dx 500}]} {dx 1}; frame 9 1000}
+    method moves {} {frame 1 10; my moved; frame 9 1000}
+    method moved {} {set a 1; set b 2; set c 3; set d [list 4 5]; set e "$a$b"; dx [llength $d]}
+
+    method made {} {frame 1 10; set l [list 1 $n]; frame 9 1000}
+    method text {} {frame 1 10; set s "a$n"; frame 9 1000}
+    method message {} {frame 1 10; catch {dx 500} m; frame 9 1000}
+    method read {} {set l {4 5}; frame 1 10; set n [lindex $l 0]; frame 9 1000}
+    method over {} {frame 1 10; set l {4 5}; foreach p $l {frame 9 1000}}
+    method five {} {set a 1; set b 2; set c 3; set d 4; set e 9; frame $e 1000}
+    method twice {} {foreach p {4 5} {foreach q {1 2} {frame 9 1000}}}
+    method called {} {frame 1 10; my shown}
+    method shown {} {frame 9 1000}
+    method held {} {frame 1 10; my holds}
+    method holds {} {hold}
+    method mapped {} {frame 1 10; lmap p {4 5} {frame 9 1000}}
+    method handled {} {frame 1 10; try {error no} on error {} {frame 9 1000}}
+    method nested {} {frame 1 10; list a [frame 9 1000]}
+    method answered {} {frame 1 10; catch {signal 1}; frame 9 1000}
+    method leads {} {frame 1 10; my led}
+    method led {} {goto literal}
+    method waits {} {frame 1 10; after 10; frame 9 1000}
+    method spins {} {frame 1 10; while 1 {}}
+}
+
 # a kind that writes the variables of the game, ::game: each before what the script says, and after all it says
 oo::class create GAME {
     variable n

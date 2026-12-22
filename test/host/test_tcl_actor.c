@@ -4,7 +4,8 @@
  * the class. The module is build/tcl_hop.dgxt, which the Makefile compiles from tcl_hop.tcl. Then actors of the class
  * STEP step by their light contexts: a frame pauses one for its time, the end of a method is the end of its script.
  * The variables of a game are linked to the scripts as ::game (tcl_game.tcmd names the first of them). The lives of
- * cells (tcl_lives.tcl) are played beside the same lives of DGAN (tcl_spike.anim, tcl_gate.anim).
+ * cells (tcl_lives.tcl) are played beside the same lives of DGAN (tcl_spike.anim, tcl_gate.anim). The example in the
+ * description of the actor's commands is compiled with the rest and played.
  */
 #include <math.h>
 #include <stdio.h>
@@ -985,6 +986,107 @@ static void pause_refused(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char
     advance_to(&a, 0, 200, 50, NULL, NULL);
     CHECK(a.holding && a.image == -1 && a.image_dx == 0 && a.params[0] == 1);
     CHECK(errors == 0);
+}
+
+/*
+ * What a script keeps over a frame and where a frame may stand (class KEEPS), as the description of the commands says: the
+ * right ones come to picture 9, each of the wrong ones holds before it, with one error that says why.
+ */
+static void kept_over_frames(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
+{
+    static const char *const names[] = {"literal", "constant", "words", "picked", "four",   "bodies", "caught", "moves",    "made",  "text",
+                                        "message", "read",     "over",  "five",   "twice",  "called", "held",   "mapped",   "handled", "nested",
+                                        "answered", "leads",   "waits", "spins"};
+    static const char *const wrong[] = {NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+                                        "variable \"l\" holds a list made", "variable \"s\" holds a value made", "variable \"m\" holds a value made",
+                                        "variable \"l\" holds a list made", "variable \"l\" holds a list made", "has 5 local variables, more than the 4",
+                                        "has 6 local variables, more than the 4", "in a procedure another one called", "in a procedure another one called",
+                                        "in the body of lmap", "in try after its body", "after other words", "a tailcall waits",
+                                        "in a procedure another one called", "cannot wait", "ran out of its 4096 steps"};
+    enum { SCRIPTS = sizeof names / sizeof names[0] };
+    _Static_assert(SCRIPTS == sizeof wrong / sizeof wrong[0], "what is wrong with every script");
+    /* event 0 leads out of the one that is answered */
+    static const uint8_t  rules[] = {0, 20, 0 + 1, DGX_GE_WHEN_NOW};
+    static dgx_tcl_proc_t methods[SCRIPTS];
+    static dgx_ge_anim_t  kind;
+
+    CHECK(!strcmp(names[20], "answered"));
+    kind_of(&kind, tcl, unit, procs, "KEEPS", methods, names, SCRIPTS, (dgx_ge_kind_parts_t){.params = 1, .rules = rules, .rule_count = 1, .events = 1});
+    for (int i = 0; i < SCRIPTS; i++) {
+        dgx_ge_actor_t a;
+        errors = 0, last_error[0] = 0;
+        dgx_ge_actor_start(&a, &kind, i, 0, 0, 0);
+        advance_to(&a, 0, 200, 10, answer, NULL);
+        const bool right = wrong[i] ? errors == 1 && a.holding && a.image != 9 && strstr(last_error, wrong[i]) : errors == 0 && !a.holding && a.image == 9;
+        if (!right) fprintf(stderr, "%s: picture %d, %d errors: %s\n", names[i], a.image, errors, last_error);
+        CHECK(right);
+    }
+    errors = 0;
+}
+
+/*
+ * The example in the description of the actor's commands (class WALKER), put together from its own lines on and keys as
+ * the -p file gives them, and played by the buttons: it stands, walks, is stopped at its branch, jumps and stands again.
+ */
+static void example_plays(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
+{
+    enum { STAND, WALK, JUMP, SCRIPTS };
+    enum { R = DGX_GE_KEY_RIGHT, A = DGX_GE_KEY_A };
+    static const char *const names[SCRIPTS] = {"stand", "walk", "jump"};
+    static const struct {
+        uint32_t ms, held;
+    } tape[] = {{0, 0}, {100, R}, {350, 0}, {600, A}, {650, 0}};
+    /* at that moment: its script, picture, place */
+    static const struct {
+        uint32_t ms;
+        int      script, image, x, y;
+    } seen[] = {{0, STAND, 1, 0, 0},   {100, WALK, 2, 0, 0},    {200, WALK, 3, 2, 0},   {300, WALK, 2, 4, 0},   {400, WALK, 3, 6, 0}, {490, WALK, 3, 6, 0},
+                {500, STAND, 1, 8, 0}, {600, JUMP, 0, 8, 0}, {640, JUMP, 0, 8, -6}, {710, JUMP, 0, 8, -10}, {810, STAND, 1, 8, 0}};
+    dgx_tcl_proc_t methods[SCRIPTS], keys[SCRIPTS] = {{0}};
+    uint8_t        rules[4 * 8];
+    int32_t        first = -1;
+    int            count = 0, numbers[SCRIPTS];
+    dgx_ge_anim_t  kind;
+    dgx_ge_actor_t a;
+    dgx_ge_input_t in = {0};
+    char           line[256];
+    FILE          *f = fopen(procs, "r");
+
+    for (int i = 0; i < SCRIPTS; i++) numbers[i] = method_number(procs, "WALKER", names[i]);
+    while (f && fgets(line, sizeof line, f)) {
+        int event, from, to, when, scripts[2];
+        if (sscanf(line, "declare WALKER on %d %d %d %d", &event, &from, &to, &when) == 4 && count < 8) {
+            uint8_t *r = rules + 4 * count++;
+            r[0] = (uint8_t)event, r[3] = (uint8_t)when;
+            for (int i = 0; i < SCRIPTS; i++) {
+                if (numbers[i] == from) r[1] = (uint8_t)i;
+                if (numbers[i] == to) r[2] = (uint8_t)(i + 1);
+            }
+        }
+        if (sscanf(line, "declare WALKER keys %d %d %d", &event, &scripts[0], &scripts[1]) == 3)
+            for (int i = 0; i < SCRIPTS; i++)
+                if (numbers[i] == scripts[0] || numbers[i] == scripts[1]) keys[i] = dgx_tcl_proc_at(tcl, unit, (uint32_t)event);
+        sscanf(line, "variable WALKER jumps 0 %d", &first);
+    }
+    if (f) fclose(f);
+    CHECK(count == 3 && keys[STAND].id && keys[WALK].id && !keys[JUMP].id && first == 0);
+    kind_of(&kind, tcl, unit, procs, "WALKER", methods, names, SCRIPTS,
+            (dgx_ge_kind_parts_t){.initial = &first, .params = 1, .rules = rules, .rule_count = (uint16_t)count, .events = 3, .keys = keys});
+    errors = 0;
+    dgx_ge_actor_start(&a, &kind, STAND, 0, 0, 0);
+    size_t held = 0, look = 0;
+    for (uint32_t t = 0; t <= 900; t += 10) {
+        while (held + 1 < sizeof tape / sizeof tape[0] && tape[held + 1].ms <= t) held++;
+        dgx_ge_input_update(&in, tape[held].held);
+        dgx_ge_actor_control(&a, &in, t, NULL, NULL);
+        dgx_ge_actor_advance(&a, t, NULL, NULL);
+        if (look == sizeof seen / sizeof seen[0] || seen[look].ms != t) continue;
+        const bool right = a.script == seen[look].script && a.image == seen[look].image && dgx_ge_actor_x(&a) == seen[look].x && dgx_ge_actor_y(&a) == seen[look].y;
+        if (!right) fprintf(stderr, "example at %u: script %d, picture %d, at %d %d\n", t, a.script, a.image, dgx_ge_actor_x(&a), dgx_ge_actor_y(&a));
+        CHECK(right);
+        look++;
+    }
+    CHECK(look == sizeof seen / sizeof seen[0] && a.params[0] == 1 && errors == 0);
 }
 
 /* signal 3 answered by moving the actor itself on to that very moment */
@@ -2784,6 +2886,8 @@ static void link_and_load(const char *path, const char *procs, const char *big, 
     jump_from_helper(&tcl, &unit, procs);
     pause_refused(&tcl, &unit, procs);
     advanced_in_say(&tcl, &unit, procs);
+    kept_over_frames(&tcl, &unit, procs);
+    example_plays(&tcl, &unit, procs);
     rehearse_silent(&tcl, &unit, procs);
     world_replay(&tcl, &unit, procs);
     lives_kinds(&tcl, &unit, procs);

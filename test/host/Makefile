@@ -482,10 +482,16 @@ GAME_GEN     := $(BUILD)/tcl_game_desc.h $(BUILD)/tcl_game_desc.c
 $(GAME_GEN) &: tcl_game.tcmd $(TCLC) | $(BUILD)
 	$(TCLC) -H $< -o $(BUILD)/tcl_game_desc
 
+# the kind the description of the actor's commands shows as its example (the lines of a comment set in by five spaces),
+# taken out of it to be compiled and played, so that it is right as it stands there
+$(BUILD)/tcl_example.tcl: $(ROOT)/src/tcl/dgx_ge_actor.tcmd | $(BUILD)
+	sed -n 's/^#     //p' $< > $@
+	grep -q '^oo::class create WALKER ' $@
+
 # the module of the test's scripts, compiled against the descriptions of the actor's commands, the names of hello's
 # pictures and the variables of the game, and the procedures it holds
-$(BUILD)/tcl_hop.dgxt $(BUILD)/tcl_hop.procs &: tcl_hop.tcl tcl_bitten.tcl tcl_hello.tcl tcl_lives.tcl tcl_hello.tcmd tcl_game.tcmd $(TCMDS) $(TCLC) | $(BUILD)
-	$(TCLC) $(addprefix -c ,$(TCMDS)) -c tcl_hello.tcmd -c tcl_game.tcmd -g -p $(BUILD)/tcl_hop.procs -o $(BUILD)/tcl_hop.dgxt tcl_hop.tcl tcl_bitten.tcl tcl_hello.tcl tcl_lives.tcl
+$(BUILD)/tcl_hop.dgxt $(BUILD)/tcl_hop.procs &: tcl_hop.tcl tcl_bitten.tcl tcl_hello.tcl tcl_lives.tcl $(BUILD)/tcl_example.tcl tcl_hello.tcmd tcl_game.tcmd $(TCMDS) $(TCLC) | $(BUILD)
+	$(TCLC) $(addprefix -c ,$(TCMDS)) -c tcl_hello.tcmd -c tcl_game.tcmd -g -p $(BUILD)/tcl_hop.procs -o $(BUILD)/tcl_hop.dgxt tcl_hop.tcl tcl_bitten.tcl tcl_hello.tcl tcl_lives.tcl $(BUILD)/tcl_example.tcl
 
 $(BUILD)/tcl_big.dgxt: tcl_big.tcl $(BIG_TCMD) $(ROOT)/src/tcl/dgx_ge_music.tcmd $(ROOT)/src/tcl/dgx_ge_timer.tcmd $(TCLC) | $(BUILD)
 	$(TCLC) -c $(BIG_TCMD) -c $(ROOT)/src/tcl/dgx_ge_music.tcmd -c $(ROOT)/src/tcl/dgx_ge_timer.tcmd -o $@ tcl_big.tcl
