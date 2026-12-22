@@ -709,9 +709,10 @@ the engine (the whole of the loop and its reasons are in
    (`DGX_GE_ANIM_SOUND`), a signal (`DGX_GE_ANIM_SIGNAL`), a shot, an actor
    that appears or vanishes, a timer started. The game does what only it can.
 
-The heart of the game of 2.2 (the whole file is about 150 lines). It was built and
-run with the hero's scripts in `.anim`; the lines that open those in Tcl came
-after, and are the ones of the next heading:
+The heart of the game of 2.2 (the whole file is about 150 lines). With the hero's
+scripts in `.anim` the whole game was built and run. With the scripts in Tcl this
+code was built and run on the computer, with stubs in place of the board and no
+sound. The lines that open the scripts are told of under the next heading:
 
 ```c
 #include "assets/mygame_pack.h"
@@ -722,7 +723,7 @@ after, and are the ones of the next heading:
 #include "dgx_ge_pockets.h"
 #include "dgx_ge_scripts.h"
 #include "dgx_ge_talk_view.h"
-/* … the other headers of the engine (dgx_ge_glue.h among them), esp_timer.h */
+/* … the other headers of the engine (dgx_ge_glue.h, dgx_ge_freertos.h and dgx_ge_input_di.h among them), esp_timer.h */
 
 extern const uint8_t pack_start[] asm("_binary_mygame_pack_start");
 extern const uint8_t pack_end[] asm("_binary_mygame_pack_end");
@@ -799,6 +800,7 @@ step explained, with a label, a sound, the pointer and a count kept in NVS.
 
 ### The scripts
 
+<!-- same -->
 ```c
 #include "dgx_ge_scripts.h"
 
@@ -1270,7 +1272,7 @@ after a change of the data. The same data packed again keep it, and the saves.
 | running | `the pack does not hold together` (the game's own log after `dgx_ge_pack_open` failed) | the bytes embedded are not a pack of this engine's version: a pack made by an older packer than the engine, or the wrong file embedded |
 | running | `scripts: …` in the log, `dgx_ge_scripts_open` gives `false` | the line says why: the pack at an address not divisible by 4 (`dgx_ge_embed_pack`), variables of the game not opened before, too little memory |
 | running | a kind does not open (`dgx_ge_kind` gives nothing) | the log says why: it is in Tcl and the kinds have no scripts (`kinds.scripts`), it is not of this version, it declares more params than the build keeps, or there is no place left for kinds (`kinds: no place for the kind of blob …`): raise the capacity given to `dgx_ge_kinds_init` |
-| running | an actor freezes, and the log has a line such as `HERO.tcl:15: can't read "stesp": no such variable` | an error in its script, at that line ([animation-en.md, 16](animation-en.md#16-when-something-is-wrong)) |
+| running | an actor freezes, and the log has a line such as `HERO.tcl:14: can't read "stesp": no such variable` | an error in its script, at that line ([animation-en.md, 16](animation-en.md#16-when-something-is-wrong)) |
 | running | an actor stands still | it is not moved on (`dgx_ge_actor_advance` with the game's clock), its script holds, or the event sent means nothing where it is (`dgx_ge_actor_event` returns false; its lines `on` decide) |
 | running | an actor is not seen | its set's colors not given to the frame, its layer, a later layer over it, or it is given outside `actors_begin` … `render` ([overview-en.md, If something goes wrong](overview-en.md#if-something-goes-wrong)) |
 | running | text of a dialog missing or with holes | the font was made without those letters: the pack's language changed and the fonts were not made again, or a font is not marked to have the pack's texts |

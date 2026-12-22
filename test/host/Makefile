@@ -582,7 +582,7 @@ $(BUILD)/test_examples: test_examples.c test_tcl.h $(SCRIPTS_SRCS) $(TCL_GEN) $(
 $(BUILD)/doc_c.h: $(ROOT)/docs/overview-en.md | $(BUILD)
 	sed -n '/^<!-- c -->$$/,/^```$$/p' $< | sed '/^<!-- c -->$$/d;/^```/d' > $@
 
-$(BUILD)/test_doc_c: test_doc_c.c test_tcl.h $(BUILD)/doc_c.h $(ROOT)/src/dgx_ge_tiles.c $(SCRIPTS_SRCS) $(TCL_GEN) $(HEADERS) | $(BUILD)
+$(BUILD)/test_doc_c: test_doc_c.c test_tcl.h $(BUILD)/doc_c.h $(ROOT)/src/dgx_ge_tiles.c $(SCRIPTS_SRCS) $(UI_LIB) $(TCL_GEN) $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) $(CFLAGS) test_doc_c.c $(ROOT)/src/dgx_ge_tiles.c $(SCRIPTS_SRCS) $(ENGINE_SRCS) $(DGX_SRCS) -lm -o $@
 
 $(BUILD)/translate/tcl_parity.dgxt $(BUILD)/translate/tcl_parity.procs &: $(TRANSLATED) $(BUILD)/parity/parity.tcmd tcl_game.tcmd $(TCMDS) $(TCLC)

@@ -675,7 +675,8 @@ def code_of(language, body):
 def same_examples():
     """
     The documents in Russian show the code of those in English, but for its comments: every example in Tcl, marked or a
-    piece, and the C that is built (<!-- c -->); in the document of the scripts whatever else has a language as well.
+    piece, and the C that is marked, built (<!-- c -->) or no more than the same in both (<!-- same -->); in the document
+    of the scripts whatever else has a language as well.
     """
     for name in ("animation", "workflow", "overview"):
         shown = []
@@ -684,7 +685,7 @@ def same_examples():
                 text = f.read()
             blocks = re.findall(r"^(?:<!-- (.*?) -->\n)?```(\w+)\n(.*?)^```$", text, flags=re.M | re.S)
             shown.append([(mark, kind, code_of(kind, body)) for mark, kind, body in blocks
-                          if name == "animation" or kind == "tcl" or mark == "c"])
+                          if name == "animation" or kind == "tcl" or mark in ("c", "same")])
         en, ru = shown
         check(len(en) > 0, f"{name}: no example is found")
         marks = [(mark, kind) for mark, kind, _ in en]
