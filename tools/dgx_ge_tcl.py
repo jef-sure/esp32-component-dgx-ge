@@ -270,12 +270,39 @@ def scripts_of(kind, module):
     return scripts
 
 
-def cells_of(kinds, module):
-    """The most local variables of what an actor is in as time goes by: a script, or a label, a method a goto leads to."""
-    labels = set(re.findall(r"\b(?:goto|tailcall\s+my)\s+(\w+)", "\n".join(module.texts.values())))
+def _goes_to(texts, commands):
+    """
+    The names of what the scripts of these texts may go on in, in place of the method that runs: the words after goto and
+    tailcall, as Tcl lets them be written ({Lab}, "Lab", ::far, on the next line after a backslash), and after the game's
+    own commands (.tcmd files) that take a method or a procedure, which may jump there. None when one is known only as the
+    script runs. A word too many does no harm, one missed does: such an actor stops with an error.
+    """
+    own = set()
+    for path in commands:
+        with open(path, encoding="utf-8") as f:
+            own.update(re.findall(r"^\s*command\s+(\w+)\b.*\{\w+\s+(?:method|proc)\b", f.read(), flags=re.M))
+    text = re.sub(r"^[ \t]*#.*", "", "\n".join(texts), flags=re.M)
+    names, starts = set(), "|".join(sorted({"goto", "tailcall"} | own))
+    # a command ends with its line, but for a backslash there, or with a semicolon
+    for m in re.finditer(rf"\b(?=({starts})\b((?:[^\\\n;]|\\.)*))", text, flags=re.S):
+        words = [w for w in re.split(r'(?:\\\r?\n|[\s{}"\]])+', m.group(2)) if w]
+        while words and words[0] in ("goto", "tailcall", "my"):
+            words.pop(0)
+        if any(re.match(r"[$\[*]|.*\\", w) for w in (words if m.group(1) in own else words[:1])) or not words:
+            return None
+        names.update(w.lstrip(":") for w in words)
+    return names
+
+
+def cells_of(kinds, module, commands=()):
+    """
+    The most local variables of what an actor is in as time goes by: a script, or what a script goes on in, a label (a
+    method a goto leads to) or a procedure a tailcall calls. commands: the .tcmd files of the game.
+    """
+    names = _goes_to(module.texts.values(), commands)
     cells = {number: count for _, number, count in module.procs.procs}
     entered = {proc for kind in kinds for _, proc in scripts_of(kind, module)}
-    entered |= {proc for kind in kinds for name, proc, _ in module.procs.classes[kind].methods if name in labels}
+    entered |= {number for name, number, _ in module.procs.procs if names is None or name in names}
     return max(1, *(cells[proc] for proc in entered))
 
 
@@ -550,7 +577,7 @@ class Scripts:
 
     def header(self, prefix):
         """The lines of the header for the build of the game: the cells of a script, the commands the firmware keeps."""
-        cells = cells_of([kind for kind, _ in self.kinds], self.module)
+        cells = cells_of([kind for kind, _ in self.kinds], self.module, self.commands)
         commands = sorted(u.split(" ", 1)[1] for u in self.module.used if u.startswith(("command ", "core ")))
         return [f"#define {prefix}_ACTOR_CELLS {cells}", f'#define {prefix}_TCL_COMMANDS "{",".join(commands)}"', "#if !DGX_GE_TCL",
                 '#error "the scripts of this pack are in Tcl, the build runs none: CONFIG_DGX_GE_TCL=y"',

@@ -655,6 +655,28 @@ def header():
     p = new_pack()
     p.add_kinds(files("header", DOOR=ONE % "hold"))
     check("#define K_ACTOR_CELLS 1" in p.header("K").splitlines(), "a cell at least")
+    # a label or a procedure the actor goes to, however it is written: its 5 variables counted; what is only called is not
+    jumps = ("proc far {{n 0}} {set b 2; set c 3; set d 4; set e 5; frame A 100}\nproc sum {} {set a 1; set b 2; set c 3; set d 4; set e 5; set f 6}\n"
+             "oo::class create THING {\n    method Low {} {set a 1; set b 2; set c 3; set d 4; set e 5; frame A 100}\n}\n"
+             "oo::class create DOOR {\n    superclass THING\n    method stand {} {\n        # no goto\n        sum; set x far; %s\n    }\n"
+             "    method Lab {} {set a 1; set b 2; set c 3; set d 4; set e 5; frame A 100}\n"
+             "    method Nook-2 {} {set a 1; set b 2; set c 3; set d 4; set e 5; frame A 100}\n}\n")
+    own = os.path.join(out, "leap.tcmd")
+    with open(own, "w") as f:
+        f.write("prefix game_\ncommand leap {to method}\ncommand spring up {to method} {n int 0}\n")
+    named = ("goto Lab", "goto {Lab}", 'goto "Lab"', "goto \\\n            Lab", "goto \\\n            {Lab}", '"goto" Lab', "::goto Lab", "goto Nook-2",
+             "goto Low", "if {$image > 1} {goto Lab}", "catch {goto Lab}", "tailcall my Lab", "tailcall my {Lab}", 'tailcall my "Lab"',
+             "tailcall my \\\n            Lab", "tailcall \\\n            my Lab", "tailcall \\\n            my \\\n            {Lab}", "{tailcall} {my} Low",
+             "tailcall far", "tailcall ::far 1", 'tailcall "far"', "catch {tailcall far}", "tailcall tailcall far", "leap Lab", "spring up {Lab} 3")
+    computed = ("goto L\\x61b", "tailcall $x", "tailcall [set x]", "tailcall {*}{far 1}", "set c tailcall; $c $x")  # any of them: the 6 of sum too
+    for go, cells in [(g, 5) for g in named] + [(g, 6) for g in computed]:
+        p = new_pack()
+        p.add_kinds(files("header", DOOR=jumps.replace("%s", go)), commands=[own])
+        got = [n for n in p.header("K").splitlines() if "define K_ACTOR_CELLS" in n]
+        equal(got, [f"#define K_ACTOR_CELLS {cells}"], f"the cells of what the actor goes to by {go!r}")
+    p = new_pack()
+    p.add_kinds(files("header", DOOR=jumps.replace("%s", "my Lab")))
+    check("#define K_ACTOR_CELLS 1\n" in p.header("K"), "a method called, and a word goto in a comment, count for nothing")
     # as C reads it, with a header of the engine that says only what is asked of it
     p = new_pack()
     p.add_kinds(files("header", DOOR=text))
