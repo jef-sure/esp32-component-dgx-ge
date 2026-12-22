@@ -39,6 +39,10 @@ TILES_MAGIC = 0x53544744  # "DGTS"
 TILES_VERSION = 9
 
 
+class _NameClash(ValueError):
+    """A name of the C header is given two things: there is no header of such a pack."""
+
+
 def _align4(data):
     return data + b"\0" * (-len(data) % 4)
 
@@ -2224,13 +2228,15 @@ class Pack:
     def names(self):
         """
         The fingerprint of the names and numbers of the pack (dgx_ge_pack_names): the CRC-32 of its C header, but for the
-        line that says it. A program built with another number was built with other numbers than the pack's.
+        line that says it. A program built with another number was built with other numbers than the pack's. 0 when the
+        header would give a name twice: there is none then.
         """
-        # nor the count of the colors: a picture painted anew with one more changes it, and the program need not be
-        # built again for that (dgx_ge_frame_pack_colors says when its room for them is too small)
-        left_out = (f"#define {self.prefix}_PACK_NAMES ", f"#define {self.prefix}_SET_COLOR_COUNT ")
-        lines = self.header(self.prefix, names=0).splitlines(True)
-        return zlib.crc32("".join(line for line in lines if not line.startswith(left_out)).encode())
+        try:
+            lines = self.header(self.prefix, names=0).splitlines(True)
+        except _NameClash:
+            return 0  # no header, so no program built with one; the pack is made as it is, header() refuses
+        own = f"#define {self.prefix}_PACK_NAMES "
+        return zlib.crc32("".join(line for line in lines if not line.startswith(own)).encode())
 
     def header(self, guard, names=None):
         """The C header of the pack; names: what it says their fingerprint is, self.names() when not given."""
@@ -2270,7 +2276,7 @@ class Pack:
         for name, value in self.constants.items():
             macro = f"{self.prefix}_{name_of(name)}"
             if macro in constant_of:
-                raise ValueError(f"constant {name}: its name in the header, {macro}, is the constant {constant_of[macro]}'s too (names "
+                raise _NameClash(f"constant {name}: its name in the header, {macro}, is the constant {constant_of[macro]}'s too (names "
                                  "alike in upper case); give one of them another name")
             constant_of[macro] = name
             constant_line[macro] = f"#define {macro} " + (str(value) if value >= 0 else f"({value})" if value > -2 ** 31 else "(-2147483647 - 1)")
@@ -2357,14 +2363,14 @@ class Pack:
                 macro = line.split()[1].split("(")[0]
                 if macro in seen and macro in constant_of:  # a constant is refused even with the same number: alike by chance
                     other = line if seen[macro] == constant_line[macro] else seen[macro]  # the line of the other thing
-                    raise ValueError(f"constant {constant_of[macro]}: its name in the header, {macro}, is another thing's: {other!r}; "
+                    raise _NameClash(f"constant {constant_of[macro]}: its name in the header, {macro}, is another thing's: {other!r}; "
                                      "give the constant another name")
                 if macro in seen and macro in variable_macros:  # alike by chance: still two things of one name
                     other = line if seen[macro] in variable_lines else seen[macro]
-                    raise ValueError(f"the header names a variable of the game and another thing {macro}: {other!r}; give one of them "
+                    raise _NameClash(f"the header names a variable of the game and another thing {macro}: {other!r}; give one of them "
                                      "another name")
                 if macro in seen and seen[macro] != line:
-                    raise ValueError(f"the header names two things {macro}: {seen[macro]!r} and {line!r} (names alike once letters "
+                    raise _NameClash(f"the header names two things {macro}: {seen[macro]!r} and {line!r} (names alike once letters "
                                      "other than A-Z and 0-9 are _)")
                 seen[macro] = line
         return "\n".join(lines).rstrip("\n") + "\n"  # a C file ends with a line's end

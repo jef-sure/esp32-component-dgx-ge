@@ -372,8 +372,8 @@ po = read_po(os.path.join(out, "t.po"))
 check(po.get(("d", "Hello")) == "Привет" and "charset=UTF-8" in po.get(("", ""), ""), f"a .po made from the template: {po}")
 
 # the fingerprint of the names of a pack (<PREFIX>_PACK_NAMES, dgx_ge_pack_names): a program knows by it that the pack it
-# finds has the numbers it was built with; it is the CRC-32 of the C header but for its own line and the count of the colors
-def built(colors=((255, 0, 0),), pixel=1, extra=None, ms=100, script="stand", const=5):
+# finds has the numbers it was built with; it is the CRC-32 of the C header but for its own line
+def built(colors=((255, 0, 0), (0, 0, 255)), pixel=1, extra=None, ms=100, script="stand", const=5):
     p = Pack("T")
     s = p.add_set("hero", list(colors))
     p.add_image("HERO", s, 2, 1, [pixel, 0], 4)
@@ -395,7 +395,7 @@ header = p.header("T")
 blob = p.build()
 names = names_of_header(header)
 check(struct.unpack_from("<H", blob, 6)[0] == 56 and struct.unpack_from("<I", blob, 52)[0] == names, f"the names in the pack: {blob[:56].hex()}")
-told = "".join(line for line in header.splitlines(True) if not line.startswith(("#define T_PACK_NAMES ", "#define T_SET_COLOR_COUNT ")))
+told = "".join(line for line in header.splitlines(True) if not line.startswith("#define T_PACK_NAMES "))
 check(names == zlib.crc32(told.encode()), f"the names are the CRC-32 of the header: {names:#x}, {zlib.crc32(told.encode()):#x}")
 zeroed = blob[:48] + bytes(4) + blob[52:]
 check(struct.unpack_from("<I", blob, 48)[0] == zlib.crc32(zeroed), "the fingerprint of the pack is of its bytes, the names among them")
@@ -406,14 +406,35 @@ q = built()
 q.write(os.path.join(out, "names.pack"), os.path.join(out, "names_pack.h"))
 with open(os.path.join(out, "names.pack"), "rb") as f, open(os.path.join(out, "names_pack.h"), encoding="utf-8") as h:
     check(f.read() == blob and h.read() == header, "the pack and its header as written")
-for what, other in (("a picture painted anew", built(pixel=0)), ("a picture painted with a new color", built(colors=((255, 0, 0), (0, 255, 0)))),
-                    ("another time of a frame", built(ms=200))):
+for what, other in (("a picture painted anew with the colors of its set", built(pixel=2)), ("another time of a frame", built(ms=200))):
     check(other.build() != blob and names_of_header(other.header("T")) == names, f"{what}: the names are not to change")
-for what, other in (("a new picture", built(extra="HAT")), ("a new script", built(script="run")), ("another constant of the game", built(const=6))):
+for what, other in (("a new picture", built(extra="HAT")), ("a new script", built(script="run")), ("another constant of the game", built(const=6)),
+                    ("a color more in a set", built(colors=((255, 0, 0), (0, 0, 255), (0, 255, 0))))):
     check(names_of_header(other.header("T")) != names, f"{what}: the names are to change")
 p = Pack("T")
 p.add_constants(PACK_NAMES=1)
 refused("a constant PACK_NAMES", lambda: p.header("T"), ("T_PACK_NAMES",))
+
+# a pack of names no header can give (two of them alike there) is made without one, as before, and has no names; the
+# header of it is refused, and nothing is written then
+pictures, constants = Pack("T"), Pack("T")
+s = pictures.add_set("hero", [(255, 0, 0)])
+for name in ("stand-1", "stand_1"):
+    pictures.add_image(name, s, 1, 1, [1], 4)
+constants.add_constants(speed=1, SPEED=1)
+for what, p, macro in (("two pictures", pictures, "T_IMG_STAND_1"), ("two constants", constants, "T_SPEED")):
+    path = os.path.join(out, "alike.pack")
+    try:
+        p.write(path)
+        with open(path, "rb") as f:
+            blob = f.read()
+        check(blob == p.build() and struct.unpack_from("<I", blob, 52)[0] == 0, f"{what} alike, no header: the names of {blob[:56].hex()}")
+        os.remove(path)
+    except ValueError as e:
+        check(False, f"{what} alike, no header: {e}")
+    refused(f"{what} alike, the header", lambda: p.header("T"), (macro,))
+    refused(f"{what} alike, written with a header", lambda: p.write(path, os.path.join(out, "alike_pack.h")), (macro,))
+    check(not os.path.exists(path), f"{what} alike: a pack written beside a refused header")
 
 print("test_pack_rules.py: ok" if not failed else "test_pack_rules.py:\n  " + "\n  ".join(failed))
 sys.exit(1 if failed else 0)

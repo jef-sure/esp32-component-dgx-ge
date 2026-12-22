@@ -15,8 +15,6 @@
 #define POINT_BYTES  8u
 #define MEETS_BYTES  64u
 
-static const char *TAG = "dgx_ge_pack";
-
 static inline uint16_t u16_at(const uint8_t *p)
 {
     return (uint16_t)(p[0] | p[1] << 8);
@@ -200,6 +198,6 @@ bool dgx_ge_pack_fits(const dgx_ge_pack_t *pack, uint32_t names)
 {
     const uint32_t its = dgx_ge_pack_names(pack);
     if (its && its == names) return true;
-    ESP_LOGE(TAG, "the pack is of another build of the game: its names are %08" PRIx32 ", the program's %08" PRIx32, its, names);
+    ESP_LOGE("dgx-ge", "the pack is of another build of the game: its names are %08" PRIx32 ", the program's %08" PRIx32, its, names);
     return false;
 }

@@ -126,10 +126,11 @@ uint32_t dgx_ge_pack_id(const dgx_ge_pack_t *pack);
 
 /*
  * The fingerprint of the names and numbers of the pack: the CRC-32 of the text
- * of its C header, without the line <PREFIX>_PACK_NAMES, which says it, and
- * without <PREFIX>_SET_COLOR_COUNT. A picture painted anew leaves it as it
- * was; a new picture, script or name, or another number of the game, changes
- * it, and the program is to be built again. 0: the pack has none.
+ * of its C header, without the line <PREFIX>_PACK_NAMES, which says it. A
+ * picture painted anew with the colors of its set leaves it as it was; a new
+ * picture, script or name, a color more in a set, or another number of the
+ * game, changes it, and the program is to be built again. 0: the pack has none
+ * (made before, or without a header, two names of it being alike there).
  */
 uint32_t dgx_ge_pack_names(const dgx_ge_pack_t *pack);
 
