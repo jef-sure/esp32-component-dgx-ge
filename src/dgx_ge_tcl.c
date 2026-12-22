@@ -67,6 +67,21 @@ bool dgx_ge_tcl_in_step(dgx_tcl_call_t *call, const char *name)
     return of_actor(call, name);
 }
 
+/*
+ * The beginning of every command that makes a step of the actor (all but the questions), before it looks at its words or
+ * at the actor: true, go on; false, the command returns *end. A script that may make no step here is an error. What the
+ * script has changed since its last step is told to the game first, and when an event at once in the answer leads into
+ * another script, that one goes on from here and this step is not made, as in the code.
+ */
+static bool begins(dgx_tcl_call_t *call, const char *name, dgx_tcl_status_t *end)
+{
+    *end = DGX_TCL_ERROR;
+    if (!dgx_ge_tcl_in_step(call, name)) return false;
+    if (!dgx_ge_actor_tcl_tell_changes(call->owner)) return true;
+    *end = into_script(call, call->owner);
+    return false;
+}
+
 /* an event the command tells: one there is, none of it an error too (255 is none in what is said) */
 static bool told_event(dgx_tcl_call_t *call, const char *name, int32_t word, int32_t *event)
 {
@@ -165,8 +180,9 @@ dgx_tcl_status_t dgx_ge_tcl_frame(dgx_tcl_call_t *call, int32_t img, int32_t ms,
     const size_t    words = dgx_tcl_list_count(at);
     int32_t         dx = 0, dy = 0;
     bool            ok;
+    dgx_tcl_status_t end;
 
-    if (!dgx_ge_tcl_in_step(call, "frame")) return DGX_TCL_ERROR;
+    if (!begins(call, "frame", &end)) return end;
     if (words != 0 && words != 2) return dgx_tcl_errorf(call, "frame -at: {dx dy}, not %d words", (int)words);
     if (words == 2 && (dgx_tcl_list_int(call, at, 0, &dx) != DGX_TCL_OK || dgx_tcl_list_int(call, at, 1, &dy) != DGX_TCL_OK)) return DGX_TCL_ERROR;
     if (dx < -128 || dx > 127 || dy < -128 || dy > 127) return dgx_tcl_errorf(call, "frame -at: %d %d, not within -128..127", (int)dx, (int)dy);
@@ -197,21 +213,26 @@ static bool a_move(dgx_tcl_call_t *call, const char *name, int32_t n)
 
 dgx_tcl_status_t dgx_ge_tcl_dx(dgx_tcl_call_t *call, int32_t n)
 {
-    if (!dgx_ge_tcl_in_step(call, "dx") || !a_move(call, "dx", n)) return DGX_TCL_ERROR;
+    dgx_tcl_status_t end;
+    if (!begins(call, "dx", &end)) return end;
+    if (!a_move(call, "dx", n)) return DGX_TCL_ERROR;
     move_by(call->owner, n * 256, 0);
     return DGX_TCL_OK;
 }
 
 dgx_tcl_status_t dgx_ge_tcl_dy(dgx_tcl_call_t *call, int32_t n)
 {
-    if (!dgx_ge_tcl_in_step(call, "dy") || !a_move(call, "dy", n)) return DGX_TCL_ERROR;
+    dgx_tcl_status_t end;
+    if (!begins(call, "dy", &end)) return end;
+    if (!a_move(call, "dy", n)) return DGX_TCL_ERROR;
     move_by(call->owner, 0, n * 256);
     return DGX_TCL_OK;
 }
 
 dgx_tcl_status_t dgx_ge_tcl_flip(dgx_tcl_call_t *call)
 {
-    if (!dgx_ge_tcl_in_step(call, "flip")) return DGX_TCL_ERROR;
+    dgx_tcl_status_t end;
+    if (!begins(call, "flip", &end)) return end;
     dgx_ge_actor_t *a = call->owner;
     a->flip           = !a->flip;
     return DGX_TCL_OK;
@@ -219,21 +240,24 @@ dgx_tcl_status_t dgx_ge_tcl_flip(dgx_tcl_call_t *call)
 
 dgx_tcl_status_t dgx_ge_tcl_rotate(dgx_tcl_call_t *call, float degrees, bool to)
 {
-    if (!dgx_ge_tcl_in_step(call, "rotate")) return DGX_TCL_ERROR;
+    dgx_tcl_status_t end;
+    if (!begins(call, "rotate", &end)) return end;
     dgx_ge_actor_tcl_rotate(call->owner, degrees, to);
     return DGX_TCL_OK;
 }
 
 dgx_tcl_status_t dgx_ge_tcl_velocity(dgx_tcl_call_t *call, float x, float y)
 {
-    if (!dgx_ge_tcl_in_step(call, "velocity")) return DGX_TCL_ERROR;
+    dgx_tcl_status_t end;
+    if (!begins(call, "velocity", &end)) return end;
     dgx_ge_actor_tcl_move_by(call->owner, x, y, false);
     return DGX_TCL_OK;
 }
 
 dgx_tcl_status_t dgx_ge_tcl_accel(dgx_tcl_call_t *call, float x, float y)
 {
-    if (!dgx_ge_tcl_in_step(call, "accel")) return DGX_TCL_ERROR;
+    dgx_tcl_status_t end;
+    if (!begins(call, "accel", &end)) return end;
     dgx_ge_actor_tcl_move_by(call->owner, x, y, true);
     return DGX_TCL_OK;
 }
@@ -257,16 +281,20 @@ static bool mask_bits(dgx_tcl_call_t *call, const char *name, dgx_tcl_ints_t lis
 
 dgx_tcl_status_t dgx_ge_tcl_masks(dgx_tcl_call_t *call, dgx_tcl_ints_t list)
 {
-    uint16_t bits;
-    if (!dgx_ge_tcl_in_step(call, "masks") || !mask_bits(call, "masks: mask", list, &bits)) return DGX_TCL_ERROR;
+    uint16_t         bits;
+    dgx_tcl_status_t end;
+    if (!begins(call, "masks", &end)) return end;
+    if (!mask_bits(call, "masks: mask", list, &bits)) return DGX_TCL_ERROR;
     dgx_ge_actor_tcl_masks(call->owner, bits);
     return DGX_TCL_OK;
 }
 
 dgx_tcl_status_t dgx_ge_tcl_carry(dgx_tcl_call_t *call, int32_t p, int32_t img)
 {
-    bool ok;
-    if (!dgx_ge_tcl_in_step(call, "carry") || !a_point(call, "carry: point", p)) return DGX_TCL_ERROR;
+    bool             ok;
+    dgx_tcl_status_t end;
+    if (!begins(call, "carry", &end)) return end;
+    if (!a_point(call, "carry: point", p)) return DGX_TCL_ERROR;
     const int32_t picture = picture_of(call, "carry", img, N_NOT_GIVEN, &ok);
     if (!ok) return DGX_TCL_ERROR;
     dgx_ge_actor_carry(call->owner, p, picture); /* no hand free: not held, as in the code */
@@ -285,7 +313,9 @@ static dgx_tcl_status_t told(dgx_tcl_call_t *call, bool led)
 /* a message of one number, within 0..255 */
 static dgx_tcl_status_t say(dgx_tcl_call_t *call, const char *name, dgx_ge_anim_say_t what, int32_t n)
 {
-    if (!dgx_ge_tcl_in_step(call, name) || !within(call, name, n, 0, 255)) return DGX_TCL_ERROR;
+    dgx_tcl_status_t end;
+    if (!begins(call, name, &end)) return end;
+    if (!within(call, name, n, 0, 255)) return DGX_TCL_ERROR;
     return told(call, dgx_ge_actor_tcl_say(call->owner, what, (uint8_t)n));
 }
 
@@ -306,17 +336,19 @@ static bool a_throw(dgx_tcl_call_t *call, const char *name, float x, float y, in
 
 dgx_tcl_status_t dgx_ge_tcl_release(dgx_tcl_call_t *call, int32_t p, float vx, float vy)
 {
-    int32_t x, y;
-    if (!dgx_ge_tcl_in_step(call, "release") || !a_point(call, "release: point", p) || !a_throw(call, "release", vx, vy, &x, &y)) return DGX_TCL_ERROR;
+    int32_t          x, y;
+    dgx_tcl_status_t end;
+    if (!begins(call, "release", &end)) return end;
+    if (!a_point(call, "release: point", p) || !a_throw(call, "release", vx, vy, &x, &y)) return DGX_TCL_ERROR;
     return told(call, dgx_ge_actor_tcl_release(call->owner, (uint8_t)p, x, y));
 }
 
 dgx_tcl_status_t dgx_ge_tcl_shoot(dgx_tcl_call_t *call, int32_t p, int32_t k, float vx, float vy)
 {
-    int32_t x, y;
-    if (!dgx_ge_tcl_in_step(call, "shoot") || !a_point(call, "shoot: point", p) || !a_kind(call, "shoot: kind", k) ||
-        !a_throw(call, "shoot", vx, vy, &x, &y))
-        return DGX_TCL_ERROR;
+    int32_t          x, y;
+    dgx_tcl_status_t end;
+    if (!begins(call, "shoot", &end)) return end;
+    if (!a_point(call, "shoot: point", p) || !a_kind(call, "shoot: kind", k) || !a_throw(call, "shoot", vx, vy, &x, &y)) return DGX_TCL_ERROR;
     return told(call, dgx_ge_actor_tcl_shoot(call->owner, (uint8_t)p, (uint16_t)k, x, y));
 }
 
@@ -332,22 +364,26 @@ dgx_tcl_status_t dgx_ge_tcl_sound(dgx_tcl_call_t *call, int32_t n)
 
 dgx_tcl_status_t dgx_ge_tcl_tint(dgx_tcl_call_t *call, int32_t layer, int32_t rgb, int32_t amount)
 {
-    if (!dgx_ge_tcl_in_step(call, "tint")) return DGX_TCL_ERROR;
+    dgx_tcl_status_t end;
+    if (!begins(call, "tint", &end)) return end;
     if (!within(call, "tint: layer", layer, 0, DGX_GE_TINT_GOING - 1)) return DGX_TCL_ERROR; /* the last is the transitions' */
     return told(call, dgx_ge_actor_tcl_tint(call->owner, (uint8_t)layer, rgb, amount));
 }
 
 dgx_tcl_status_t dgx_ge_tcl_on(dgx_tcl_call_t *call, int32_t e)
 {
-    int32_t event;
-    if (!dgx_ge_tcl_in_step(call, "contact on") || !named_event(call, "contact on", e, &event)) return DGX_TCL_ERROR;
+    int32_t          event;
+    dgx_tcl_status_t end;
+    if (!begins(call, "contact on", &end)) return end;
+    if (!named_event(call, "contact on", e, &event)) return DGX_TCL_ERROR;
     dgx_ge_actor_tcl_contact(call->owner, true, (uint8_t)event); /* none: 0xFF */
     return DGX_TCL_OK;
 }
 
 dgx_tcl_status_t dgx_ge_tcl_off(dgx_tcl_call_t *call)
 {
-    if (!dgx_ge_tcl_in_step(call, "contact off")) return DGX_TCL_ERROR;
+    dgx_tcl_status_t end;
+    if (!begins(call, "contact off", &end)) return end;
     dgx_ge_actor_tcl_contact(call->owner, false, 0xFF);
     return DGX_TCL_OK;
 }
@@ -373,8 +409,9 @@ dgx_tcl_status_t dgx_ge_tcl_watch(dgx_tcl_call_t *call, int32_t m, dgx_ge_tcl_si
 {
     static const char name[] = "contact watch";
     int32_t           on_event, off_event;
+    dgx_tcl_status_t  end;
 
-    if (!dgx_ge_tcl_in_step(call, name)) return DGX_TCL_ERROR;
+    if (!begins(call, name, &end)) return end;
     if (!within(call, "contact watch: mask", m, 0, 15) || !within(call, "contact watch: -within", reach, 0, 255) ||
         (first != -1 && !within(call, "contact watch: -first", first, 1, 255)) || !named_event(call, name, on, &on_event) ||
         !named_event(call, name, off, &off_event))
@@ -387,17 +424,20 @@ dgx_tcl_status_t dgx_ge_tcl_watch(dgx_tcl_call_t *call, int32_t m, dgx_ge_tcl_si
 
 dgx_tcl_status_t dgx_ge_tcl_unwatch(dgx_tcl_call_t *call, int32_t m)
 {
-    if (!dgx_ge_tcl_in_step(call, "contact unwatch") || !within(call, "contact unwatch: mask", m, 0, 15)) return DGX_TCL_ERROR;
+    dgx_tcl_status_t end;
+    if (!begins(call, "contact unwatch", &end)) return end;
+    if (!within(call, "contact unwatch: mask", m, 0, 15)) return DGX_TCL_ERROR;
     dgx_ge_actor_tcl_watch(call->owner, (uint8_t)m, 0, 0, 0xFF, 0xFF, 0);
     return DGX_TCL_OK;
 }
 
 dgx_tcl_status_t dgx_ge_tcl_hit(dgx_tcl_call_t *call, int32_t m, int32_t damage, int32_t event, int32_t recoil, dgx_tcl_ints_t on)
 {
-    uint16_t bits;
-    int32_t  sent, back;
+    uint16_t         bits;
+    int32_t          sent, back;
+    dgx_tcl_status_t end;
 
-    if (!dgx_ge_tcl_in_step(call, "hit")) return DGX_TCL_ERROR;
+    if (!begins(call, "hit", &end)) return end;
     if (!within(call, "hit: mask", m, 0, 15) || !mask_bits(call, "hit: mask", on, &bits) || !within(call, "hit: -damage", damage, INT16_MIN, INT16_MAX) ||
         !named_event(call, "hit", event, &sent) || !named_event(call, "hit", recoil, &back))
         return DGX_TCL_ERROR;
@@ -409,7 +449,9 @@ dgx_tcl_status_t dgx_ge_tcl_hit(dgx_tcl_call_t *call, int32_t m, int32_t damage,
 
 dgx_tcl_status_t dgx_ge_tcl_draw(dgx_tcl_call_t *call, int32_t p, int32_t k)
 {
-    if (!dgx_ge_tcl_in_step(call, "pocket draw") || !a_point(call, "pocket draw: point", p) || !a_kind(call, "pocket draw: kind", k)) return DGX_TCL_ERROR;
+    dgx_tcl_status_t end;
+    if (!begins(call, "pocket draw", &end)) return end;
+    if (!a_point(call, "pocket draw: point", p) || !a_kind(call, "pocket draw: kind", k)) return DGX_TCL_ERROR;
     dgx_ge_actor_t *a = call->owner;
     dgx_ge_pockets_draw(a, p, k, a->due_ms); /* none there, or no hand free: nothing, as in the code */
     return DGX_TCL_OK;
@@ -417,7 +459,9 @@ dgx_tcl_status_t dgx_ge_tcl_draw(dgx_tcl_call_t *call, int32_t p, int32_t k)
 
 dgx_tcl_status_t dgx_ge_tcl_stow(dgx_tcl_call_t *call, int32_t p)
 {
-    if (!dgx_ge_tcl_in_step(call, "pocket stow") || !a_point(call, "pocket stow: point", p)) return DGX_TCL_ERROR;
+    dgx_tcl_status_t end;
+    if (!begins(call, "pocket stow", &end)) return end;
+    if (!a_point(call, "pocket stow: point", p)) return DGX_TCL_ERROR;
     dgx_ge_pockets_stow(call->owner, p); /* nothing held there, or no room: nothing */
     return DGX_TCL_OK;
 }
@@ -430,45 +474,51 @@ dgx_tcl_status_t dgx_ge_tcl_count(dgx_tcl_call_t *call, int32_t k)
 
 dgx_tcl_status_t dgx_ge_tcl_keep(dgx_tcl_call_t *call)
 {
-    if (!dgx_ge_tcl_in_step(call, "world keep")) return DGX_TCL_ERROR;
+    dgx_tcl_status_t end;
+    if (!begins(call, "world keep", &end)) return end;
     ((dgx_ge_actor_t *)call->owner)->keep = true;
     return DGX_TCL_OK;
 }
 
 dgx_tcl_status_t dgx_ge_tcl_holder(dgx_tcl_call_t *call, int32_t e)
 {
-    int32_t event;
-    if (!dgx_ge_tcl_in_step(call, "tell holder")) return DGX_TCL_ERROR;
+    int32_t          event;
+    dgx_tcl_status_t end;
+    if (!begins(call, "tell holder", &end)) return end;
     if (!told_event(call, "tell holder", e, &event)) return DGX_TCL_ERROR;
     return told(call, dgx_ge_actor_tcl_say(call->owner, DGX_GE_ANIM_TELL, (uint8_t)event));
 }
 
 dgx_tcl_status_t dgx_ge_tcl_tell(dgx_tcl_call_t *call, int32_t c, int32_t e, int32_t value)
 {
-    int32_t event;
-    if (!dgx_ge_tcl_in_step(call, "cell tell")) return DGX_TCL_ERROR;
+    int32_t          event;
+    dgx_tcl_status_t end;
+    if (!begins(call, "cell tell", &end)) return end;
     if (!told_event(call, "cell tell", e, &event)) return DGX_TCL_ERROR;
     return told(call, dgx_ge_actor_tcl_say_with(call->owner, DGX_GE_ANIM_CELL, (uint8_t)event, (int32_t[4]){c, value}));
 }
 
 dgx_tcl_status_t dgx_ge_tcl_press(dgx_tcl_call_t *call, int32_t c)
 {
-    if (!dgx_ge_tcl_in_step(call, "cell press")) return DGX_TCL_ERROR;
+    dgx_tcl_status_t end;
+    if (!begins(call, "cell press", &end)) return end;
     return told(call, dgx_ge_actor_tcl_say_with(call->owner, DGX_GE_ANIM_PRESS, 0, (int32_t[4]){c}));
 }
 
 dgx_tcl_status_t dgx_ge_tcl_clear(dgx_tcl_call_t *call, int32_t c)
 {
-    if (!dgx_ge_tcl_in_step(call, "cell clear")) return DGX_TCL_ERROR;
+    dgx_tcl_status_t end;
+    if (!begins(call, "cell clear", &end)) return end;
     return told(call, dgx_ge_actor_tcl_say_with(call->owner, DGX_GE_ANIM_CLEAR, 0, (int32_t[4]){c}));
 }
 
 dgx_tcl_status_t dgx_ge_tcl_appear(dgx_tcl_call_t *call, int32_t k, int32_t e, float x, float y, bool left, dgx_tcl_list_t with)
 {
-    int32_t      event;
-    const size_t n = dgx_tcl_list_count(with);
+    const size_t     n = dgx_tcl_list_count(with);
+    int32_t          event;
+    dgx_tcl_status_t end;
 
-    if (!dgx_ge_tcl_in_step(call, "appear")) return DGX_TCL_ERROR;
+    if (!begins(call, "appear", &end)) return end;
     if (!within(call, "appear: kind", k, 0, UINT16_MAX) || !told_event(call, "appear", e, &event)) return DGX_TCL_ERROR;
     /* a place of whole points within 32 bits; not a number is none */
     if (!(fabsf(x) < 2147483648.0f && fabsf(y) < 2147483648.0f)) return dgx_tcl_errorf(call, "appear: no place %g %g", (double)x, (double)y);
@@ -484,7 +534,8 @@ dgx_tcl_status_t dgx_ge_tcl_appear(dgx_tcl_call_t *call, int32_t k, int32_t e, f
 
 dgx_tcl_status_t dgx_ge_tcl_vanish(dgx_tcl_call_t *call)
 {
-    if (!dgx_ge_tcl_in_step(call, "vanish")) return DGX_TCL_ERROR;
+    dgx_tcl_status_t end;
+    if (!begins(call, "vanish", &end)) return end;
     return told(call, dgx_ge_actor_tcl_say(call->owner, DGX_GE_ANIM_VANISH, 0));
 }
 
@@ -549,7 +600,8 @@ dgx_tcl_status_t dgx_ge_tcl_wander(dgx_tcl_call_t *call, float speed, float forc
  */
 dgx_tcl_status_t dgx_ge_tcl_goto(dgx_tcl_call_t *call, dgx_tcl_proc_t target)
 {
-    if (!dgx_ge_tcl_in_step(call, "goto")) return DGX_TCL_ERROR;
+    dgx_tcl_status_t end;
+    if (!begins(call, "goto", &end)) return end;
     dgx_ge_actor_t      *a    = call->owner;
     const dgx_ge_anim_t *kind = a->anim;
 
@@ -565,7 +617,8 @@ dgx_tcl_status_t dgx_ge_tcl_goto(dgx_tcl_call_t *call, dgx_tcl_proc_t target)
 /* a branch point: a transition waiting for one is taken here, the rest of the method not run */
 dgx_tcl_status_t dgx_ge_tcl_branch(dgx_tcl_call_t *call)
 {
-    if (!dgx_ge_tcl_in_step(call, "branch")) return DGX_TCL_ERROR;
+    dgx_tcl_status_t end;
+    if (!begins(call, "branch", &end)) return end;
     dgx_ge_actor_t *a = call->owner;
     return dgx_ge_actor_tcl_take_pending(a, false) ? into_script(call, a) : DGX_TCL_OK;
 }
@@ -576,7 +629,8 @@ dgx_tcl_status_t dgx_ge_tcl_branch(dgx_tcl_call_t *call)
  */
 dgx_tcl_status_t dgx_ge_tcl_hold(dgx_tcl_call_t *call)
 {
-    if (!dgx_ge_tcl_in_step(call, "hold")) return DGX_TCL_ERROR;
+    dgx_tcl_status_t end;
+    if (!begins(call, "hold", &end)) return end;
     dgx_ge_actor_t *a = call->owner;
     if (dgx_ge_actor_tcl_hold(a)) return into_script(call, a);
     a->holding = true;
@@ -649,7 +703,9 @@ dgx_tcl_status_t dgx_ge_tcl_send(dgx_tcl_call_t *call, int32_t e)
 /* a message of the music: its number, up to the most it may be, and the ms of the fade */
 static dgx_tcl_status_t music(dgx_tcl_call_t *call, const char *name, dgx_ge_anim_say_t what, int32_t n, int32_t most, int32_t fade)
 {
-    if (!dgx_ge_tcl_in_step(call, name) || !within(call, name, n, 0, most)) return DGX_TCL_ERROR;
+    dgx_tcl_status_t end;
+    if (!begins(call, name, &end)) return end;
+    if (!within(call, name, n, 0, most)) return DGX_TCL_ERROR;
     if (fade < 0 || fade > UINT16_MAX) return dgx_tcl_errorf(call, "%s: -fade %d, not within 0..65535", name, (int)fade);
     return told(call, dgx_ge_actor_tcl_say_with(call->owner, what, (uint8_t)n, (int32_t[4]){fade}));
 }
@@ -677,7 +733,9 @@ dgx_tcl_status_t dgx_ge_tcl_music_playing(dgx_tcl_call_t *call)
 /* a message of a timer of the pack, one of its 255 at most */
 static dgx_tcl_status_t timer(dgx_tcl_call_t *call, const char *name, dgx_ge_anim_say_t what, int32_t t)
 {
-    if (!dgx_ge_tcl_in_step(call, name) || !within(call, name, t, 0, 254)) return DGX_TCL_ERROR;
+    dgx_tcl_status_t end;
+    if (!begins(call, name, &end)) return end;
+    if (!within(call, name, t, 0, 254)) return DGX_TCL_ERROR;
     return told(call, dgx_ge_actor_tcl_say(call->owner, what, (uint8_t)t));
 }
 

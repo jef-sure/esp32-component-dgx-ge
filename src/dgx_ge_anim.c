@@ -693,11 +693,9 @@ static bool wait_now(dgx_ge_actor_t *a, int event)
 }
 
 #if DGX_GE_TCL
-static bool tell_changes(dgx_ge_actor_t *a);
-
 bool dgx_ge_actor_tcl_take_now(dgx_ge_actor_t *a)
 {
-    return tell_changes(a) || (a->now[0] && take_now(a, false));
+    return a->now[0] && take_now(a, false);
 }
 #endif
 
@@ -961,7 +959,9 @@ typedef struct in_step {
     dgx_ge_anim_say_fn    say;       /* who hears what the step says, for the commands of a kind of Tcl */
     void                 *ctx;
 #if DGX_GE_TCL
-    /* the variables of the game its script has changed that the game is still to be told of, a bit for each a message can name */
+    /* its script has changed something the game is still to be told of: params (untold of the actor), or variables of the
+       game, a bit for each a message can name */
+    bool                  changed;
     uint32_t              vars[256 / 32];
 #endif
 } in_step_t;
@@ -975,33 +975,29 @@ bool dgx_ge_actor_stepping(const dgx_ge_actor_t *a)
 }
 
 #if DGX_GE_TCL
-/*
- * What the script has changed since the last command, told to the game now: the params first, then the variables of the
- * game, each in the order of their numbers (one written twice in between, once). An event at once the answers give
- * leads into its script from here, as one after a step of the code that set a param or a variable: true then, the
- * command that tells them not made.
- */
-static bool tell_changes(dgx_ge_actor_t *a)
+bool dgx_ge_actor_tcl_tell_changes(dgx_ge_actor_t *a)
 {
-    const bool heard  = stepping && stepping->actor == a && !stepping->rehearsal && stepping->say;
-    const int  waited = now_waiting(a);
+    in_step_t *s = stepping;
+    if (!s || s->actor != a || !s->changed) return false; /* only changes of a step the game hears are marked */
+    s->changed       = false;
+    const int waited = now_waiting(a);
     for (int i = 0; i < DGX_GE_ANIM_PARAMS; ++i) {
         if (!(a->untold[i >> 3] >> (i & 7) & 1)) continue;
         a->untold[i >> 3] &= (uint8_t)~(1u << (i & 7));
-        if (heard) stepping->say(a, DGX_GE_ANIM_PARAM, (uint8_t)i, a->due_ms, stepping->ctx);
+        s->say(a, DGX_GE_ANIM_PARAM, (uint8_t)i, a->due_ms, s->ctx);
     }
-    for (int i = 0; heard && i < 256 / 32; ++i)
-        while (stepping->vars[i]) {
-            const int bit = __builtin_ctz(stepping->vars[i]);
-            stepping->vars[i] &= stepping->vars[i] - 1;
-            stepping->say(a, DGX_GE_ANIM_VAR, (uint8_t)(32 * i + bit), a->due_ms, stepping->ctx);
+    for (int i = 0; i < 256 / 32; ++i)
+        while (s->vars[i]) {
+            const int bit = __builtin_ctz(s->vars[i]);
+            s->vars[i] &= s->vars[i] - 1;
+            s->say(a, DGX_GE_ANIM_VAR, (uint8_t)(32 * i + bit), a->due_ms, s->ctx);
         }
     return now_waiting(a) > waited && take_now(a, false);
 }
 
 bool dgx_ge_actor_tcl_take_pending(dgx_ge_actor_t *a, bool at_end)
 {
-    return tell_changes(a) || take_pending(a, at_end);
+    return take_pending(a, at_end);
 }
 
 void dgx_ge_actor_tcl_enter(dgx_ge_actor_t *a, int script)
@@ -1011,20 +1007,22 @@ void dgx_ge_actor_tcl_enter(dgx_ge_actor_t *a, int script)
 
 bool dgx_ge_actor_tcl_hold(dgx_ge_actor_t *a)
 {
-    return tell_changes(a) || take_pending(a, true) || (a->now[0] && take_now(a, true));
+    return take_pending(a, true) || (a->now[0] && take_now(a, true));
 }
 
 void dgx_ge_actor_tcl_param_set(dgx_ge_actor_t *a, int param, int32_t value)
 {
     /*
      * told to the game as a step of the code tells it, but not by a rehearsal (which has no one to hear) nor outside a
-     * step; and not from here, where the interpreter writes the variable: at the next command, or as the light context
-     * stops (tell_changes)
+     * step; and not from here, where the interpreter writes the variable: before the next step of the script is made, or
+     * as the light context stops (dgx_ge_actor_tcl_tell_changes)
      */
     const bool    heard = stepping && stepping->actor == a && !stepping->rehearsal && stepping->say;
     const int32_t was   = a->params[param];
     set_param(a, param, value, NULL, NULL);
-    if (heard && a->params[param] != was) a->untold[param >> 3] |= (uint8_t)(1u << (param & 7));
+    if (!heard || a->params[param] == was) return;
+    a->untold[param >> 3] |= (uint8_t)(1u << (param & 7));
+    stepping->changed = true;
 }
 
 bool dgx_ge_actor_tcl_var_set(const void *owner, int var, bool changes)
@@ -1034,7 +1032,7 @@ bool dgx_ge_actor_tcl_var_set(const void *owner, int var, bool changes)
     while (s && s->actor != owner) s = s->up;
     if (!s) return true;
     if (s->rehearsal) return false;
-    if (s->say && changes) s->vars[var >> 5] |= 1u << (var & 31);
+    if (s->say && changes) s->vars[var >> 5] |= 1u << (var & 31), s->changed = true;
     return true;
 }
 
@@ -1091,7 +1089,6 @@ bool dgx_ge_actor_tcl_hit(dgx_ge_actor_t *a, const dgx_ge_hit_t *hit)
 
 bool dgx_ge_actor_tcl_say(dgx_ge_actor_t *a, dgx_ge_anim_say_t what, uint8_t value)
 {
-    if (tell_changes(a)) return true;
     const int waited = now_waiting(a);
     if (stepping && stepping->actor == a && stepping->say) stepping->say(a, what, value, a->due_ms, stepping->ctx);
     return now_waiting(a) > waited && take_now(a, false);
@@ -1099,7 +1096,6 @@ bool dgx_ge_actor_tcl_say(dgx_ge_actor_t *a, dgx_ge_anim_say_t what, uint8_t val
 
 bool dgx_ge_actor_tcl_say_with(dgx_ge_actor_t *a, dgx_ge_anim_say_t what, uint8_t value, const int32_t said[4])
 {
-    if (tell_changes(a)) return true; /* before the numbers: these are other messages */
     int32_t was[4];
     memcpy(was, said_args, sizeof was);
     memcpy(said_args, said, sizeof said_args);
@@ -1117,7 +1113,6 @@ bool dgx_ge_actor_tcl_tint(dgx_ge_actor_t *a, uint8_t layer, int32_t rgb, int32_
 
 bool dgx_ge_actor_tcl_appear(dgx_ge_actor_t *a, uint16_t kind, uint8_t event, float x, float y, bool left, dgx_tcl_call_t *call, dgx_tcl_list_t with)
 {
-    if (tell_changes(a)) return true; /* before the params it gives: what is said there may be an appear */
     int32_t said[4];
     appear_numbers(said, x, y, kind, left);
     const with_t was = appear_with((with_t){.call = call, .words = with});
@@ -1128,13 +1123,11 @@ bool dgx_ge_actor_tcl_appear(dgx_ge_actor_t *a, uint16_t kind, uint8_t event, fl
 
 bool dgx_ge_actor_tcl_release(dgx_ge_actor_t *a, uint8_t point, int32_t vx, int32_t vy)
 {
-    if (tell_changes(a)) return true; /* before it is let go: led away by them, it still holds it */
     return let_go(a, point, vx, vy) && dgx_ge_actor_tcl_say(a, DGX_GE_ANIM_RELEASE, point);
 }
 
 bool dgx_ge_actor_tcl_shoot(dgx_ge_actor_t *a, uint8_t point, uint16_t kind, int32_t vx, int32_t vy)
 {
-    if (tell_changes(a)) return true; /* before one is taken out of the pockets */
     return shoot(a, kind, vx, vy) && dgx_ge_actor_tcl_say(a, DGX_GE_ANIM_SHOOT, point);
 }
 
@@ -1146,7 +1139,7 @@ bool dgx_ge_actor_tcl_shoot(dgx_ge_actor_t *a, uint8_t point, uint16_t kind, int
  * context (the error function of the interpreter told): the actor holds as well. A command hold pauses it for good,
  * the actor at its hold. A command that leads into another script (goto, branch, an event at once) jumps to its method
  * inside the light context that runs; one that comes from outside, an event sent, enters the light context anew here.
- * What the method changed after its last command, params and variables of the game, is told as the light context stops.
+ * What the method changed after its last step, params and variables of the game, is told as the light context stops.
  */
 static bool tcl_steps(dgx_ge_actor_t *a)
 {
@@ -1160,8 +1153,8 @@ static bool tcl_steps(dgx_ge_actor_t *a)
         }
         int32_t                      ms   = 0;
         const dgx_tcl_light_status_t done = dgx_tcl_light_resume(anim->tcl, &a->steps.light, a, DGX_GE_TCL_STEPS, &ms);
-        /* what it changed after the last command, told as it stops (a command that pauses it told those before) */
-        const bool led = tell_changes(a);
+        /* what it changed after the last step, told as it stops (a command that pauses it told those before) */
+        const bool led = dgx_ge_actor_tcl_tell_changes(a);
         switch (done) {
         case DGX_TCL_LIGHT_PAUSED:
             if (a->holding) return false; /* at its hold, until an event its rules name */

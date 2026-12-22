@@ -36,6 +36,8 @@ enum button {left 0} {right 1} {up 2} {down 3} {action 4} {a 4} {start 5} {selec
     {rb 12} {lt 13} {rt 14} {l3 15} {r3 16} {tap 29} {fwd 30} {back 31} {arrows 32}
 
 # --- steps -----------------------------------------------------------------------------------------------------------
+# Before each of them is made the game is told of the params and the variables of the game changed since the one before;
+# when it answers with an event at once, the script that leads to goes on, and the step is not made.
 
 # a picture for so many ms, moved from the actor forward and down: the step ends, the light context pauses. A series of
 # pictures, which lie one after another in the pack, is one number too: its first | (how many << 16); -n: which of it,

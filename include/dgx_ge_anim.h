@@ -318,7 +318,7 @@ typedef struct dgx_ge_actor {
     uint16_t             made; /* the frames shown since the script was entered, counted round: its place in the script, as pc is for a kind of code */
     /*
      * The params its script has changed that the game is still to be told of, a bit each: a write runs inside the
-     * interpreter, where the game may not step an actor of Tcl, so it is told at the next command of the step.
+     * interpreter, where the game may not step an actor of Tcl, so it is told before the next step is made.
      */
     uint8_t              untold[(DGX_GE_ANIM_PARAMS + 7) / 8];
     /*

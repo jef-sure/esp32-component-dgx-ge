@@ -97,8 +97,9 @@ extern dgx_ge_vars_t *dgx_ge_game_vars;
  * at that store: at another, the expressions would read and write that one, the scripts of Tcl still the first.
  *
  * A script of an actor writes as the scripts of code do: a rehearsal writes none, and goes on as though it had; a
- * change tells the game (DGX_GE_ANIM_VAR) at the next command of the step that says something, or as the step stops,
- * each variable once, by their numbers, after the params changed. A script of no actor writes them and tells nobody.
+ * change tells the game (DGX_GE_ANIM_VAR) before the next command that does something is made (dx, sound, frame; not a
+ * question, as rnd), or as the script stops, each variable once, by their numbers, after the params changed. A script of
+ * no actor writes them and tells nobody.
  */
 bool dgx_ge_game_vars_link(struct dgx_tcl_t *tcl, const dgx_tcl_struct_t *desc);
 #endif

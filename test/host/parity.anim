@@ -265,6 +265,31 @@ script shoots
     frame WALK_2 20ms
     goto shoots
 
+# changes each followed by a step that says nothing: of a param before a move, a turn, a thing drawn; of a variable of the game
+script hurries
+    add hurts 1
+    dx 5
+    add steps 1
+    flip
+    frame STAND 20ms
+    add game_var.score 1
+    dy 3
+    add hurts 1
+    rotate 90
+    add steps -1
+    masks FEET
+    frame WALK_1 20ms
+    goto hurries
+
+script arms
+    add hurts 1
+    draw hand WALKER
+    frame STAND 20ms
+    add hurts 1
+    stow hand
+    frame WALK_1 20ms
+    goto arms
+
 # one that holds a thing like itself, which tells it something from the middle of a step of its own: it puts the thing
 # away, or lets it go, and draws another; the thing goes on with that step
 script holds
@@ -418,7 +443,7 @@ script rests
     frame STAND 500ms
     hold
 
-group up: stand, walk, turned, tints, tells, cells, appears, gifts, kept, timers, musics, leaves, dice, edges, asks, keys, waits, bag, hands, draws, shoots, scores, strikes, rests
+group up: stand, walk, turned, tints, tells, cells, appears, gifts, kept, timers, musics, leaves, dice, edges, asks, keys, waits, bag, hands, draws, shoots, hurries, arms, scores, strikes, rests
 
 on stop: walk -> stand branch
 on stop: turned -> stand end

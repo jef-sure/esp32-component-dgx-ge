@@ -206,6 +206,30 @@ oo::class create PARITY {
         frame WALK_2 20
     }
 
+    method hurries {} {
+        incr hurts
+        dx 5
+        incr steps
+        flip
+        frame STAND 20
+        incr ::game(score)
+        dy 3
+        incr hurts
+        rotate 90
+        incr steps -1
+        masks FEET
+        frame WALK_1 20
+    }
+
+    method arms {} {
+        incr hurts
+        pocket draw hand WALKER
+        frame STAND 20
+        incr hurts
+        pocket stow hand
+        frame WALK_1 20
+    }
+
     method holds {} {frame STAND 1000; hold}
     method stows {} {pocket stow hand; pocket draw hand WALKER; frame WALK_1 1000; hold}
     method throws {} {release hand 10 0; pocket draw hand WALKER; frame WALK_2 1000; hold}
@@ -345,6 +369,52 @@ oo::class create SAYS {
     method bears_other {} {appear WALKER stop 1 2 -left -with {hurts 9}; frame STAND 100}
     method bears_strange {} {appear WALKER go 1 2 -with {steps 4 wings 2 hurts 6}; frame STAND 100}
     method dyes {} {tint 1 10 20; frame STAND 100}
+}
+
+# a param changed, then each step of the actor there is: the game may answer the change with an event at once, before the
+# step is made
+oo::class create CHANGES {
+    variable steps hurts
+    method led {} {frame FALLEN 100; hold}
+    method shows {} {incr hurts; frame STAND 200 -at {1 2}}
+    method moves_x {} {incr hurts; dx 5; frame STAND 200}
+    method moves_y {} {incr hurts; dy 5; frame STAND 200}
+    method flips {} {incr hurts; flip; frame STAND 200}
+    method rotates {} {incr hurts; rotate 90; frame STAND 200}
+    method flies {} {incr hurts; velocity 5 6; frame STAND 200}
+    method falls {} {incr hurts; accel 5 6; frame STAND 200}
+    method masked {} {incr hurts; masks BODY; frame STAND 200}
+    method carries {} {incr hurts; carry hand BLADE_1; frame STAND 200}
+    method releases {} {incr hurts; release hand 5 6; frame STAND 200}
+    method shoots {} {incr hurts; shoot hand WALKER 5 6; frame STAND 200}
+    method signals {} {incr hurts; signal 1; frame STAND 200}
+    method sounds {} {incr hurts; sound 1; frame STAND 200}
+    method tints {} {incr hurts; tint 1 2 3; frame STAND 200}
+    method contact_on {} {incr hurts; contact on hit; frame STAND 200}
+    method contact_off {} {incr hurts; contact off; frame STAND 200}
+    method watches {} {incr hurts; contact watch TIP below -on hit; frame STAND 200}
+    method unwatches {} {incr hurts; contact unwatch FEET; frame STAND 200}
+    method hits {} {incr hurts; hit TIP BODY; frame STAND 200}
+    method draws {} {incr hurts; pocket draw off WALKER; frame STAND 200}
+    method stows {} {incr hurts; pocket stow hand; frame STAND 200}
+    method keeps {} {incr hurts; world keep; frame STAND 200}
+    method tells {} {incr hurts; tell holder hit; frame STAND 200}
+    method tells_cell {} {incr hurts; cell tell 1 hit; frame STAND 200}
+    method presses {} {incr hurts; cell press 1; frame STAND 200}
+    method clears {} {incr hurts; cell clear 1; frame STAND 200}
+    method appears {} {incr hurts; appear WALKER go 1 2; frame STAND 200}
+    method vanishes {} {incr hurts; vanish; frame STAND 200}
+    method leads {} {incr hurts; goto signals}
+    method branches {} {incr hurts; branch; frame STAND 200}
+    method holds {} {incr hurts; hold}
+    method leaves {} {incr hurts; go door; frame STAND 200}
+    method plays {} {incr hurts; music play theme; frame STAND 200}
+    method hushes {} {incr hurts; music stop; frame STAND 200}
+    method loudens {} {incr hurts; music volume 50; frame STAND 200}
+    method starts {} {incr hurts; timer start bomb; frame STAND 200}
+    method stops {} {incr hurts; timer stop bomb; frame STAND 200}
+    method waits {} {incr hurts; timer hold bomb; frame STAND 200}
+    method goes {} {incr hurts; timer go bomb; frame STAND 200}
 }
 
 # words out of range, each an error of its command the game hears nothing of

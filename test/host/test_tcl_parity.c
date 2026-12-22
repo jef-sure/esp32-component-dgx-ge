@@ -34,6 +34,7 @@ typedef struct {
 typedef struct {
     int      what, value;
     uint32_t at_ms;
+    uint32_t state; /* of the actor as it says it: what its steps have made of it till then (state_of) */
     int32_t  said[4];
     /* of an appear: how many params the one that appeared was given, and all it has then, now and as it entered its script */
     int      given;
@@ -230,6 +231,38 @@ static int make_child(dgx_ge_actor_t *child, const dgx_ge_actor_t *parent, uint3
     return dgx_ge_anim_said_params(child);
 }
 
+/* whole numbers put into one, by their order */
+static uint32_t mixed(uint32_t h, int n, const int32_t *v)
+{
+    for (int i = 0; i < n; i++) h = (h ^ (uint32_t)v[i]) * 16777619u, h ^= h >> 15;
+    return h;
+}
+#define MIX(h, ...) mixed(h, (int)(sizeof((int32_t[]){__VA_ARGS__}) / sizeof(int32_t)), (int32_t[]){__VA_ARGS__})
+
+/* what the steps make of an actor, besides its params and the script it is in, as one number: another after any of them that changes something */
+static uint32_t made_of(const dgx_ge_actor_t *a)
+{
+    uint32_t h = MIX(2166136261u, a->x, a->y, a->vx, a->vy, a->ax, a->ay, a->flip, a->turn, a->masks, a->contact, a->contact_event, a->released.image,
+                     a->released.vx, a->released.vy, a->shot.kind, a->shot.vx, a->shot.vy);
+    for (int i = 0; i < DGX_GE_ANIM_CONTACTS; i++)
+        h = MIX(h, a->contacts[i].mask, a->contacts[i].from, a->contacts[i].reach, a->contacts[i].on, a->contacts[i].off, a->contacts[i].first);
+    for (int i = 0; i < DGX_GE_ANIM_CARRIED; i++) h = MIX(h, a->carried[i], a->carried_at[i], a->items[i] != NULL);
+    for (int i = 0; a->pockets && i < a->pockets->capacity; i++) h = MIX(h, a->pockets->places[i].kind, a->pockets->places[i].count);
+    return h;
+}
+
+/* the same with what a script's own steps change: its picture, its hits, that it is kept, the script and when it was entered */
+static uint32_t state_of(const dgx_ge_actor_t *a)
+{
+    uint32_t h = MIX(made_of(a), a->image, a->image_dx, a->image_dy, a->script, (int32_t)a->entered_ms, a->keep);
+    for (int mask = 0; mask < 16; mask++)
+        for (int on = 0; on < 16; on++) {
+            dgx_ge_hit_t hit;
+            if (dgx_ge_actor_hit(a, mask, on, &hit)) h = MIX(h, mask, on, hit.damage, hit.event, hit.recoil);
+        }
+    return h;
+}
+
 /*
  * A message written into the log, with the numbers it has; none of them left for the next one, of either machine. An
  * appear makes an actor, which gets its params and is told its event: what that one says is written after.
@@ -241,7 +274,7 @@ static void write_down(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t va
     CHECK(log->count < MESSAGES);
     if (log->count >= MESSAGES) return;
     message_t *m = &log->messages[log->count++];
-    *m           = (message_t){.what = what, .value = value, .at_ms = at_ms};
+    *m           = (message_t){.what = what, .value = value, .at_ms = at_ms, .state = state_of(actor)};
     for (int i = 0; i < numbers_of(what); i++) m->said[i] = dgx_ge_anim_said(i);
     /* these two have their numbers in the actor, which another of the same step may write over */
     if (what == DGX_GE_ANIM_RELEASE) m->said[0] = actor->released.image, m->said[1] = actor->released.vx, m->said[2] = actor->released.vy;
@@ -261,6 +294,12 @@ static bool of_change(const message_t *m)
     return m->what == DGX_GE_ANIM_PARAM || m->what == DGX_GE_ANIM_VAR;
 }
 
+/* two changes told with no step between them */
+static bool of_one_run(const message_t *x, const message_t *y)
+{
+    return of_change(x) && of_change(y) && x->at_ms == y->at_ms && x->state == y->state;
+}
+
 static int message_order(const void *x, const void *y)
 {
     const message_t *a = x, *b = y;
@@ -270,17 +309,18 @@ static int message_order(const void *x, const void *y)
 
 /*
  * The log as the two machines must agree on it. DGAN tells of a param or a variable of the game at once, at every
- * write; Tcl at the next command that speaks or as the step stops, the params by their numbers, then the variables by
- * theirs, each once however often it was written. So where changes of these are told one after another, with no other
- * message between them, those of one moment may come in any order and any number of times: they are put in order, each
- * kept once. Nothing else is allowed for: a change told on the other side of another message, at another moment, or by
- * one machine alone, and any other message out of its place, is a difference.
+ * write; Tcl before the next step of the script is made or as it stops, the params by their numbers, then the variables
+ * by theirs, each once however often it was written. So where changes of these are told one after another, with no step
+ * of the actor between them (at one moment, the actor in one state), they may come in any order and any number of times:
+ * they are put in order, each kept once. Nothing else is allowed for: a change told after what another step did, or on
+ * the other side of another message, at another moment, or by one machine alone, and any other message out of its place,
+ * is a difference.
  */
 static void settle(log_t *log)
 {
     int kept = 0;
     for (int i = 0, end; i < log->count; i = end) {
-        for (end = i + 1; of_change(&log->messages[i]) && end < log->count && of_change(&log->messages[end]);) ++end;
+        for (end = i + 1; end < log->count && of_one_run(&log->messages[i], &log->messages[end]);) ++end;
         qsort(log->messages + i, (size_t)(end - i), sizeof log->messages[0], message_order);
         for (int k = i; k < end; k++)
             if (k == i || message_order(&log->messages[k], &log->messages[kept - 1])) log->messages[kept++] = log->messages[k];
@@ -290,7 +330,7 @@ static void settle(log_t *log)
 
 static bool messages_differ(const message_t *x, const message_t *y)
 {
-    return x->what != y->what || x->value != y->value || x->at_ms != y->at_ms || memcmp(x->said, y->said, sizeof x->said) || x->given != y->given ||
+    return x->what != y->what || x->value != y->value || x->at_ms != y->at_ms || x->state != y->state || memcmp(x->said, y->said, sizeof x->said) || x->given != y->given ||
            memcmp(x->params, y->params, sizeof x->params) || memcmp(x->entered, y->entered, sizeof x->entered);
 }
 
@@ -307,7 +347,7 @@ static void print_message(const char *whose, const log_t *log, int i)
     if (i >= log->count) fprintf(stderr, "    %s: nothing\n", whose);
     else {
         const message_t *m = &log->messages[i];
-        fprintf(stderr, "    %s: what %d value %d at %u, said %d %d %d %d\n", whose, m->what, m->value, m->at_ms, (int)m->said[0], (int)m->said[1], (int)m->said[2], (int)m->said[3]);
+        fprintf(stderr, "    %s: what %d value %d at %u in state %08x, said %d %d %d %d\n", whose, m->what, m->value, m->at_ms, m->state, (int)m->said[0], (int)m->said[1], (int)m->said[2], (int)m->said[3]);
         if (m->what != DGX_GE_ANIM_APPEAR) return;
         fprintf(stderr, "        given %d params:", m->given);
         for (int k = 0; k < PARITY_PARAMS; k++) fprintf(stderr, " %s %d (entered %d)", parity_params[k], (int)m->params[k], (int)m->entered[k]);
@@ -325,6 +365,7 @@ static int field_differs(const char *script, uint32_t t, const char *field, long
 
 static const char  *ended;      /* the script the last run came to */
 static const log_t *last_heard; /* what the actor of Tcl told in the last run */
+static int         ended_x, ended_y; /* where the actor of Tcl was then */
 static int         drawn, flown; /* the things looked at in the last run, a moment each: all, and those let go that fly */
 static int         struck; /* the moments of the last run at which some mask did something to another */
 
@@ -458,6 +499,7 @@ static void same(const char *script, const step_t *tape, int n, uint32_t until_m
         visited[a.script] = true;
     }
     ended      = parity_scripts[a.script];
+    ended_x    = dgx_ge_actor_x(&b), ended_y = dgx_ge_actor_y(&b);
     last_heard = &heard_tcl;
     CHECK(differ == 0);
     CHECK(sent == n); /* a moment of the tape out of order, or past the end, or no multiple of 5 ms, is never sent */
@@ -611,6 +653,12 @@ static void logs_compared(void)
     const log_t log = LOG(PARAM(1, 0), PARAM(0, 0), PARAM(1, 0), SIGNAL(4, 0), PARAM(0, 100), SIGNAL(4, 100), SIGNAL(5, 100));
     const log_t by_number = LOG(PARAM(0, 0), PARAM(1, 0), SIGNAL(4, 0), PARAM(0, 100), SIGNAL(4, 100), SIGNAL(5, 100));
     CHECK(logs_differ(&log, &by_number) == -1);
+    /* a step between two changes: each told on its own side of it, the one after it not before, nor the one before it after */
+#define PARAM_IN(number, in) {.what = DGX_GE_ANIM_PARAM, .value = number, .state = in}
+    const log_t moved = LOG(PARAM_IN(1, 1), PARAM_IN(0, 1), PARAM_IN(1, 2), SIGNAL(4, 0)), moved_by_number = LOG(PARAM_IN(0, 1), PARAM_IN(1, 1), PARAM_IN(1, 2), SIGNAL(4, 0));
+    CHECK(moved.count == 4 && logs_differ(&moved, &moved_by_number) == -1);
+    const log_t moved_first = LOG(PARAM_IN(0, 2), PARAM_IN(1, 2), SIGNAL(4, 0)), moved_last = LOG(PARAM_IN(0, 1), PARAM_IN(1, 1), PARAM_IN(1, 1), SIGNAL(4, 0));
+    CHECK(logs_differ(&moved, &moved_first) == 0 && logs_differ(&moved, &moved_last) == 2);
     const log_t past_signal = LOG(PARAM(0, 0), SIGNAL(4, 0), PARAM(1, 0), PARAM(0, 100), SIGNAL(4, 100), SIGNAL(5, 100));
     CHECK(logs_differ(&log, &past_signal) == 1);
     const log_t not_told = LOG(PARAM(0, 0), PARAM(1, 0), SIGNAL(4, 0), SIGNAL(4, 100), SIGNAL(5, 100));
@@ -783,6 +831,51 @@ static void out_of_range(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char 
         CHECK(refused);
     }
     errors = 0;
+}
+
+/*
+ * A param changed before each step of the actor there is: the game hears of it before the step does anything, and when
+ * it answers with an event at once, the actor is in the new script and the step was not made.
+ */
+static void changes_first(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs, const uint8_t *event_of, uint16_t event_names)
+{
+    static const char *const names[] = {"led",       "shows",      "moves_x",     "moves_y",  "flips",     "rotates", "flies",   "falls",
+                                        "masked",    "carries",    "releases",    "shoots",   "signals",   "sounds",  "tints",   "contact_on",
+                                        "contact_off", "watches",  "unwatches",   "hits",     "draws",     "stows",   "keeps",   "tells",
+                                        "tells_cell", "presses",   "clears",      "appears",  "vanishes",  "leads",   "branches", "holds",
+                                        "leaves",    "plays",      "hushes",      "loudens",  "starts",    "stops",   "waits",   "goes"};
+    enum { STEPS = sizeof names / sizeof names[0] };
+    static const uint8_t  rules[] = {PARITY_EV_HIT, 0, 0 + 1, DGX_GE_ANIM_RULE_GROUP | DGX_GE_WHEN_NOW}, groups[(STEPS + 7) / 8] = {0xFE, 0xFF, 0xFF, 0xFF, 0xFF};
+    static dgx_tcl_proc_t methods[STEPS];
+    static log_t          log;
+    dgx_ge_anim_t         kind;
+
+    kind_of(&kind, tcl, unit, procs, "CHANGES", methods, names, STEPS,
+            (dgx_ge_kind_parts_t){.initial     = parity_initial,
+                                  .params      = PARITY_PARAMS,
+                                  .rules       = rules,
+                                  .rule_count  = 1,
+                                  .groups      = groups,
+                                  .group_count = 1,
+                                  .events      = PARITY_EVENTS,
+                                  .event_of    = event_of,
+                                  .event_names = event_names});
+    errors = 0;
+    for (int i = 1; i < STEPS; i++) {
+        dgx_ge_actor_t a;
+        start_laden(&a, &kind, i);
+        /* something for contact off and unwatch to take away */
+        a.contact = true, a.contact_event = PARITY_EV_STOP;
+        a.contacts[0].mask = 1, a.contacts[0].from = DGX_GE_TOUCH_BELOW, a.contacts[0].reach = 1, a.contacts[0].on = PARITY_EV_STOP, a.contacts[0].off = 0xFF;
+        const uint32_t before = made_of(&a), in = state_of(&a);
+        log.count = 0, log.answered = DGX_GE_ANIM_PARAM + 1;
+        dgx_ge_actor_advance(&a, 0, write_down, &log);
+        const bool first = log.count == 1 && log.messages[0].what == DGX_GE_ANIM_PARAM && log.messages[0].value == 1 && log.messages[0].state == in &&
+                           made_of(&a) == before && a.script == 0 && a.image == 5 && a.due_ms == 100 && !a.holding;
+        if (!first) fprintf(stderr, "%s: the step was made before the change was told: %d messages, script %s, picture %d\n", names[i], log.count, names[a.script], a.image);
+        CHECK(first);
+    }
+    CHECK(errors == 0);
 }
 
 /* the numbers of the message being said are these */
@@ -1077,6 +1170,19 @@ int main(int argc, char **argv)
     CHECK(!strcmp(ended, "fallen"));
     SAME_ON("drops", 1000);
     ground_ms = 0;
+    /* a change before a step that says nothing: told first, and answered at once the step is not made */
+    pockets_ms = 0;
+    SAME_ON("hurries", 500, {330, PARITY_EV_HIT});
+    CHECK(told_of(DGX_GE_ANIM_PARAM) == 35); /* four each round of 40 ms, two of the ninth, and one of fallen */
+    ANSWERED_ON("hurries", DGX_GE_ANIM_PARAM);
+    CHECK(ended_x == 160 && ended_y == 100 && told_of(DGX_GE_ANIM_PARAM) == 2);
+    ANSWERED_ON("hurries", DGX_GE_ANIM_VAR);
+    CHECK(ended_x == 165 && ended_y == 100);
+    SAME_ON("arms", 500);
+    CHECK(drawn > 0);
+    ANSWERED_ON("arms", DGX_GE_ANIM_PARAM);
+    CHECK(drawn == 0 && store.places[0].count == 3 && store_tcl.places[0].count == 3);
+    pockets_ms = 100;
     SAME_ON("holds", 200, {150, PARITY_EV_HIT});
     SAME_ON("holds", 200, {150, PARITY_EV_STOP});
     hand_in_step();
@@ -1094,6 +1200,7 @@ int main(int argc, char **argv)
                                   .event_names = event_names});
     event_to_another();
     out_of_range(&tcl, &unit, argv[2], event_of, event_names);
+    changes_first(&tcl, &unit, argv[2], event_of, event_names);
     said_restored();
     unknown_param();
 

@@ -34,9 +34,18 @@ bool dgx_ge_tcl_event(dgx_tcl_call_t *call, const char *name, int32_t word, int3
 /*
  * May the command `name` do what only a step of the script may: true in one; false, the error of Tcl set, in a script
  * that no actor runs (call->owner NULL), "<name>: no actor runs this script", and in a method the engine calls for its
- * answer, "<name>: not in a method the engine calls". Every command of a step asks this before it looks at the actor.
+ * answer, "<name>: not in a method the engine calls". Every command of a step begins with this, and then with
+ * dgx_ge_actor_tcl_tell_changes, before it looks at the actor.
  */
 bool dgx_ge_tcl_in_step(dgx_tcl_call_t *call, const char *name);
+
+/*
+ * What the script has changed since the last step it made, told to the game now, before the next is made: the params
+ * first, then the variables of the game, each in the order of their numbers (one written twice in between, once). An
+ * event at once the answers give leads into its script from here, as one after a step of the code that set a param or a
+ * variable: true then, and the step that was to be made is not. With nothing changed it is one test.
+ */
+bool dgx_ge_actor_tcl_tell_changes(dgx_ge_actor_t *a);
 
 /*
  * For the commands of src/dgx_ge_tcl.c, at a frame: the next event at once waiting taken, in turn, where the script
@@ -103,9 +112,8 @@ bool dgx_ge_actor_tcl_shoot(dgx_ge_actor_t *a, uint8_t point, uint16_t kind, int
 
 /*
  * A param of the actor set at the moment of the step: the game told of a change, unless the step is a rehearsal; told
- * at the next command, or as the light context stops, since the write runs inside the interpreter, where the game may
- * not step an actor of Tcl. Each of the functions above, and the say, tells those first, and after them the variables
- * of the game changed (dgx_ge_actor_tcl_var_set).
+ * before the next step of the script is made, or as the light context stops (dgx_ge_actor_tcl_tell_changes), since the
+ * write runs inside the interpreter, where the game may not step an actor of Tcl.
  */
 void dgx_ge_actor_tcl_param_set(dgx_ge_actor_t *a, int param, int32_t value);
 
