@@ -933,13 +933,153 @@ from where it entered it and writes nothing, so a score is not added twice.
 
 Three kinds of names a script gets from the game stay apart:
 `[game <name>]` is a question the game answers by its function
-([animation-en.md, 14](animation-en.md#14-the-variables-of-the-game-and-its-answers)),
+([below](#what-the-game-does-for-its-scripts)),
 a constant (`Pack.add_constants`, `$<NAME>` in a script) is a number fixed when the pack is built, and a variable is a number the engine
 keeps and scripts change. The packer refuses a variable named like a
 constant, a number of `add_game` or a question, and a variable that is
 not declared. Leave variables out of a `path`, whose place is worked
 out by its time alone. There are none in tiles: a tile is laid again only when its cell changes,
 so it would show a value long gone.
+
+#### What the game does for its scripts
+
+A script asks, looks around and says that another actor should appear. The
+engine does not know the game's world, so the C of the game answers. The pieces
+below are whole and belong together; `dgx_ge_anim.h` describes each call.
+
+**The answers to questions.** `[game danger]` in the script of a coin calls one
+function of the game:
+
+<!-- c -->
+```c
+enum { ACTORS = 32 };
+static dgx_ge_pack_t        pack;
+static dgx_ge_kinds_t       kinds;
+static dgx_ge_grid_t        grid;           /* the tiles (2.6) */
+static dgx_ge_collisions_t *bodies;         /* the bodies of the actors, by their places in actors (2.8) */
+static dgx_ge_actor_t       actors[ACTORS]; /* a place is free while its anim is NULL */
+static bool                 gone[ACTORS];   /* said vanish: its place is freed after the pass */
+static int                  guards;         /* how many guards are about */
+static uint32_t             seed = 1;       /* of the dice */
+
+static float answer(int what, const dgx_ge_actor_t *who, void *ctx)
+{
+    if (who && who->anim->id == MYGAME_BLOB_COIN && what == MYGAME_COIN_GAME_DANGER) return guards;
+    return 0;
+}
+
+static void begin(void) /* once, before the first actor */
+{
+    dgx_ge_expr_ask     = answer;
+    dgx_ge_expr_ask_ctx = NULL; /* comes to answer as ctx */
+    dgx_ge_dice         = &seed;
+}
+```
+
+`what` is the number of the question, `<P>_<KIND>_GAME_<NAME>` in the header.
+Each kind numbers its own questions from 0, so look at the kind of the one who
+asks first: `who->anim->id` is its blob. `who` is good only during the call. If
+the function sends the actor an event, that event waits
+([animation-en.md, 7](animation-en.md#7-events)).
+
+What else a script can ask is given to the engine once in the same way:
+
+| In a script | In the C | Not given |
+| --- | --- | --- |
+| `[game …]` | `dgx_ge_expr_ask`, `dgx_ge_expr_ask_ctx` | 0 |
+| `[rnd …]` | `dgx_ge_dice`, a pointer to a number of the game, the seed | 0, always |
+| `[key …]` in a script | `dgx_ge_expr_input`, the input of the player (2.14) | 0 |
+| `[timer ms …]` | `dgx_ge_timers_seen`, the timers of the game | -1 |
+| `[music playing]` | `dgx_ge_expr_sound`, the output of sounds (2.16) | -1 |
+| `$::game(…)` | the variables given as the scripts are opened (above) | the scripts do not open |
+| `contact`, `sense` | `actor.terrain`, for each actor (below) | nothing is touched, nobody is found |
+
+**What is solid, and who is near.** `contact` and `sense` ask the terrain of the
+actor, a structure of functions. For a level of tiles and actors in a registry of
+bodies the engine has the answers, and the game puts them together:
+
+<!-- c -->
+```c
+/* the sides a mask of the actor, put at x, y (1/256 of a point), touches: contact watch */
+static uint8_t sides(const dgx_ge_actor_t *actor, int32_t x, int32_t y, int mask, int reach, void *ctx)
+{
+    if (actor->image < 0) return 0;
+    const unsigned orient = dgx_ge_actor_orient(actor);
+    int32_t        dx = actor->image_dx, dy = actor->image_dy; /* the -at of its frame */
+    dgx_ge_orient_apply(orient, &dx, &dy);
+    const dgx_ge_body_t body = {&pack, actor->image, (x >> 8) + dx, (y >> 8) + dy, (uint8_t)orient, (uint16_t)(1u << mask)};
+    return (uint8_t)dgx_ge_grid_touch_sides(ctx, &body, mask, reach);
+}
+
+/* the nearest one a sense looks for: a cell of the grid, or an actor, but not the one looking (its owner in bodies) */
+static bool sense(const dgx_ge_actor_t *actor, const dgx_ge_sense_t *query, dgx_ge_sensed_t *found, void *ctx)
+{
+    if (query->cells) return dgx_ge_sense_cells(ctx, actor, query, found);
+    return dgx_ge_sense_bodies(bodies, (uint16_t)(actor - actors + 1), actor, query, found);
+}
+
+static const dgx_ge_terrain_t ground = {
+    .touches = dgx_ge_grid_touches,  /* contact on: the place of the actor in something solid */
+    .sides   = sides,                /* contact watch: a mask of it */
+    .sense   = sense,                /* sense */
+    .sight   = dgx_ge_grid_sight_of, /* sense … -seen: what the tiles hide */
+    .ctx     = &grid,
+};
+```
+
+The terrain is given to an actor after its start, `actor.terrain = &ground`.
+`contact watch` feels the bodies of tiles (`bodies` of a tile of
+`Pack.add_tileset`); a tile that has only its solid sides (`solid`) stops
+`contact on` alone. A game without tiles writes `touches` and `sides` itself: is this point in something
+solid, which sides of this mask touch it. `.contact` is for a game that wants to
+answer a contact in C, a ball that bounces: it is called first, and if it has moved
+the actor, no event is sent. `sense` finds actors that are in the registry with
+their kinds known, that is, opened by `dgx_ge_kind`. The number of a cell found
+is `row * cols + col`; a game that numbers the cells of its map otherwise sets
+`found->cell`.
+
+**Actors that appear and vanish** come to `say`:
+
+<!-- c -->
+```c
+static void say(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
+{
+    if (what == DGX_GE_ANIM_APPEAR) {
+        const dgx_ge_anim_t *kind = dgx_ge_kind(&kinds, dgx_ge_anim_said(2));
+        for (int i = 0; kind && i < ACTORS; ++i) {
+            dgx_ge_actor_t *child = &actors[i];
+            if (child->anim) continue;
+            dgx_ge_actor_start(child, kind, 0, dgx_ge_anim_said(0), dgx_ge_anim_said(1), at_ms); /* in script 0, at x, y */
+            child->flip    = dgx_ge_anim_said(3) != 0;                                           /* -left */
+            child->terrain = &ground;
+            dgx_ge_anim_said_params(child);                                                      /* -with */
+            dgx_ge_actor_event(child, value, at_ms, say, ctx);                                   /* its event */
+            return;
+        }
+    }
+    if (what == DGX_GE_ANIM_VANISH)
+        for (int i = 0; i < ACTORS; ++i)
+            if (actor == &actors[i]) gone[i] = true;
+    /* … sounds, signals, timers */
+}
+
+static void play(uint32_t now) /* a pass */
+{
+    for (int i = 0; i < ACTORS; ++i)
+        if (actors[i].anim) dgx_ge_actor_advance(&actors[i], now, say, NULL);
+    for (int i = 0; i < ACTORS; ++i) {
+        if (gone[i]) actors[i].anim = NULL, gone[i] = false;
+        if (actors[i].anim) dgx_ge_collisions_set_actor(bodies, i, &pack, &actors[i], (uint16_t)(i + 1), 1);
+        else dgx_ge_collisions_remove(bodies, i);
+    }
+}
+```
+
+The order matters. The numbers of `dgx_ge_anim_said()` and the params of `-with`
+are there only during this call, and only until another actor makes a step: read
+them before the event is sent. An actor that vanishes is still in the middle of
+its step when it says so, so its place is freed after the pass. A game with a
+crowd (`dgx_ge_crowd.h`) has all this done by it.
 
 #### Scripts in plain words
 

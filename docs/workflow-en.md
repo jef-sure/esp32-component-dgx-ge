@@ -511,6 +511,7 @@ begins so:
 ```c
 /* Made by dgx_ge_pack.py: the numbers of mygame.pack. Do not edit. */
 #pragma once
+#define MYGAME_PACK_NAMES 0x33820f58u
 
 #define MYGAME_SET_HERO 0
 #define MYGAME_SET_LAND 1
@@ -533,7 +534,8 @@ begins so:
 #define MYGAME_BLOB_COUNT 8
 ```
 
-(After `MYGAME_SET_COUNT` the header also gives `MYGAME_SET_COLOR_COUNT`:
+(`MYGAME_PACK_NAMES` is the fingerprint of the names, above. After
+`MYGAME_SET_COUNT` the header also gives `MYGAME_SET_COLOR_COUNT`:
 the colors of all the sets together, the bytes their maps take; section 5.)
 
 The kinds of names:
@@ -1043,8 +1045,10 @@ the older language. A setting that does not fit the pack stops the build:
 ```
 
 Scripts in Tcl need a newer DGX than 0.12.23. With an older one the build stops
-and says `scripts in Tcl need a newer DGX than this build has`; the packer says `the
-scripts in Tcl need a newer DGX than …`, with its folder. A game with `.anim`
+and says `scripts in Tcl need a newer DGX than this build has`. The packer says `the
+scripts in Tcl need a newer DGX than …`, with its folder, or, of a DGX that has no
+Tcl compiler to build at all, `the DGX in … has no compiler of Tcl
+(tools/dgx_tclc_build.py): the scripts of kinds in Tcl need a newer one`. A game with `.anim`
 alone builds with the DGX it had.
 
 ### The pack in a partition of its own
@@ -1256,7 +1260,7 @@ after a change of the data. The same data packed again keep it, and the saves.
 | the build, configuring | `no sdkconfig.defaults.<board> here: run board_select.py <board> . of jef-sure/boards` | the board named is not among the project's: `board_select.py <board> .` |
 | the build, configuring | `the board <board> was asked for, but the configuration chose …` | the `sdkconfig` in `build/<board>` is another board's, or the build was not started by the board's preset: remove that `sdkconfig`, build with `idf.py --preset <board> build` |
 | the packer | `ValueError: HERO.tcl:13: …` | a mistake in a script, with its line ([animation-en.md, 16](animation-en.md#16-when-something-is-wrong)) |
-| the packer | `ValueError: the scripts in Tcl need a newer DGX than …` | the DGX in that folder is older than the engine needs for Tcl: take a newer one |
+| the packer | `ValueError: the scripts in Tcl need a newer DGX than …`, or `ValueError: the DGX in … has no compiler of Tcl (tools/dgx_tclc_build.py): the scripts of kinds in Tcl need a newer one` | the DGX in that folder is older than the engine needs for Tcl: take a newer one |
 | the packer | `ValueError` that names `DGX_DIR` | the packer was run by hand and does not know where DGX is: `DGX_DIR=<dgx> python3 tools/pack.py …` |
 | compiling | `#error "the scripts of this pack are in Tcl, the build runs none: CONFIG_DGX_GE_TCL=y"`, or one that names `CONFIG_DGX_GE_ANIM=y` | the pack has scripts of a language whose machine is turned off (section 6) |
 | compiling | `#error "the actors of this pack keep N params, the build fewer (DGX_GE_ANIM_PARAMS)…"` | the build was not told the pack's params: `dgx_ge_params_of_pack` in `main/CMakeLists.txt` |

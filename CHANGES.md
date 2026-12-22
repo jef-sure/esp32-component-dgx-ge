@@ -62,7 +62,8 @@ alone builds with the DGX it had. The other components as in 0.7.7.
 - **Tests:** `test_tcl_actor.c`, `test_tcl_parity.c` (the same scripts on both
   machines, step by step), `test_scripts.c`, `test_kinds.py`, `test_build.py`; the
   examples of the documents are built by the packer and played
-  (`test_examples.c`); `answered` in `test_show.c`.
+  (`test_examples.c`), and the C the overview shows for them compiled and played
+  (`test_doc_c.c`); `answered` in `test_show.c`.
 
 ## 0.7.7 - 2026-12-10
 

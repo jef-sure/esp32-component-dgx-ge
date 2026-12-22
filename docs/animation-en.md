@@ -160,7 +160,9 @@ The words of `frame`:
 - `frame BIRD_WING 70 -n $i`: one picture of a **series**. Pictures named
   `BIRD_WING_1`, `BIRD_WING_2`, `BIRD_WING_3` that lie one after another in the
   pack are the series `BIRD_WING`, and `-n` says which: 0 is the first. A number
-  past the end gives the last one.
+  past the end gives the last one. No picture may have the bare name: with a
+  `BIRD_WING` in the pack beside them, `BIRD_WING` is that one picture, and
+  `-n` stops the script on the board: the log says it `is no series of pictures`.
 
 A picture's name in the pack is the name of its set and of its file:
 `BIRD/wing_1.png` is `BIRD_WING_1`. A name is a number to the script, so a
@@ -464,8 +466,33 @@ on scared graze flees now
 ```
 
 A kind with a `superclass` has all the methods of that class, its params and its
-events. It adds its own, and a method it writes again takes the place of the
-other. Here only `Pictures` differs: it gives the series `SHEEP_POSE`.
+events. It may add methods and params, and a method it writes again takes the
+place of the other. Here only `Pictures` differs: it gives the series
+`SHEEP_POSE`.
+
+**Events it cannot add.** All the events its kinds need stand in the `enum event`
+of the shared file, those of one kind alone too. An `enum event` in `SHEEP.tcl`
+stops the build: `the members of enum "event" are given by BEAST.tcl`. The same
+goes for `enum game` (section 14) once the shared file has one.
+
+**A param of the shared class is named again** by a kind whose own methods use it:
+
+```tcl
+oo::class create SHEEP {
+    superclass BEAST
+    variable hp                 ;# the hp of BEAST, the same param
+    method Pictures {} {return $SHEEP_POSE}
+    method eats {} {
+        frame SHEEP_POSE 500 -n 0
+        incr hp
+        goto graze
+    }
+}
+```
+
+Do not forget that line. Without it `hp` in `eats` is a local name: `incr hp` counts
+there from nothing, the sheep's `hp` stays what it was, and no error tells you,
+neither in the build nor in the log.
 
 **The lines after the class are not shared**: `on`, `group`, `keys`, `take`,
 `pockets`, `stack` belong to the class they follow. Each kind writes its own, as
@@ -551,8 +578,8 @@ would begin at the end of the script, at 240. A leg is never cut in mid-air.
 Some things worth knowing:
 
 - **One transition waits, no more.** A later event that is answered by `branch`
-  or `end` takes the place of the one waiting. One answered by `now` goes first
-  of all.
+  or `end` takes the place of the one waiting. One answered by `now` is taken at
+  once, and the one waiting is forgotten.
 - **An actor that holds** answers any event at once, whatever its line says.
 - **Two answers to one event** for the same script are an error of the build.
   The order of the lines means nothing.
@@ -567,8 +594,10 @@ Some things worth knowing:
 - **An event sent while a question is asked.** The game may send an event from
   the function that answers a script's question (`[game near]`, section 14), or
   from its answer to a `sense`. A question is no step, so even an event for `now`
-  waits a little: it is taken at the next frame, or at the next command that does
-  something, and that command is not done.
+  waits: it is taken at the next `frame` or `hold`, or at the end of the script. All
+  that stands before that is still done, `dx`, `sound`, `signal`, `incr`. If a
+  `goto` to another script comes first, the event is looked up in that script, and
+  is lost when no line answers it there.
 - **Names of events are the pack's.** `taken` in the file of the flask and
   `taken` in the file of the sword are one event with one number.
 
@@ -695,8 +724,9 @@ on landed flies lies now
 
 `contact on landed` asks the engine to watch the actor's place. At the moment it
 goes into something solid, the engine puts the actor at that place and sends it
-`landed`. What is solid is the game's to say (`actor.terrain`, for tiles the
-engine has it ready).
+`landed`. What is solid is the game's to say, in its C: the terrain it gives the
+actor. For tiles the engine has it ready
+([overview-en.md, 2.7](overview-en.md#what-the-game-does-for-its-scripts)).
 
 Take short frames in flight. The engine looks at the ends of steps and at each
 picture of the display. A thing that flies through a thin wall between two looks
@@ -951,7 +981,9 @@ method writes into params what the script wants to know.
 
 `sense where SHEEP 120 weak saw` takes only a sheep for which `weak` gives a
 number that is not 0. **It must be a number.** An `expr` gives one; so does
-`return 1`. `return true` is not a number and finds nobody.
+`return 1`. `return true` is not a number but an error: the log says `gave no
+finite number` and `sense where: its condition failed`, and the actor stands
+(section 16).
 
 `[its hp]` is a param of the one looked at, by the name its kind gave it. It works
 in these two methods only. Besides the params there are `its vx`, `its vy`,
@@ -963,8 +995,12 @@ such a name, it is the param. When you look for anybody at all, `sense find any
 `sense find cell 30 saw` looks for a cell of the map; of a cell there are `its
 tile`, `its mod` and `its cell`, its number.
 
-The names of these methods begin with a small letter, for the engine calls them
-from outside. What they may do:
+Whom there is to find is told by the C of the game, by the terrain it gives the
+actor ([overview-en.md, 2.7](overview-en.md#what-the-game-does-for-its-scripts)).
+
+**The names of these methods begin with a small letter**, for the engine calls
+them from outside. One with a capital, `Saw`, builds, and stops the script at the
+`sense`: `procedure "Saw" is no method class "WOLF" exports`. What they may do:
 
 - `weak` asks, and reads params and fields. It writes nothing.
 - `saw` may write params and variables of the game too.
@@ -1105,7 +1141,14 @@ A script does not call the game's C. It says something, and the game's function
 
 Much of it the engine does itself when the game passes it on:
 `dgx_ge_anim_said_sound`, `dgx_ge_frame_said`, `dgx_ge_timers_said`. What the
-game writes is in [overview-en.md](overview-en.md#27-actors-and-scripts).
+game writes for `appear` and `vanish` is in
+[overview-en.md, 2.7](overview-en.md#what-the-game-does-for-its-scripts).
+
+**An actor that appears** begins in the first script of its class (of a class with
+a `superclass`, the first of that one), as the C shown there starts it. Then the
+event comes, and its lines `on` lead it on: a spark begins in `waits`, and `flies`
+takes it to `flight` at the same moment. With no line for the event in the first
+script it stays in that script.
 
 In the bomb, `-with [list rise [expr {20 * $i}]]` makes the list of names and
 numbers as the script runs. In `{rise 20}` everything is taken as it is written,
@@ -1164,8 +1207,10 @@ reads it as `$::game(score)` and writes it by `set ::game(score) 0` or
 be written out: a variable the pack has not stops the build.
 
 A **question** is something only the game knows. `enum game danger` names it, and
-`[game danger]` asks: the game's function answers with a number, whole or not (0
-when it has no answer). Questions are best kept few.
+`[game danger]` asks: a function in the C of the game answers with a number, whole
+or not (0 when there is none). How it is written is in
+[overview-en.md, 2.7](overview-en.md#what-the-game-does-for-its-scripts).
+Questions are best kept few.
 
 The questions a script can ask in all: `game`, `rnd`, `key`, `pocket count`,
 `timer ms`, `music playing`, and `its` while sensing.

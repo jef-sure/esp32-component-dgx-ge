@@ -639,6 +639,11 @@ def example_pack(files_of, name):
     p.add_variable("score", 0)
     p.add_timer("fuse", once="3s", event="burst")
     p.add_music("theme", TUNE)
+    # a floor, and the feet it is felt with: for the C of the overview (test_doc_c.c)
+    p.add_tileset("GROUND", 8, 8, [{"name": "floor", "bodies": [{"dx": 0, "dy": 0, "w": 8, "h": 8}], "pieces": []}], ["back"])
+    for i, called in enumerate(PICTURES):
+        if called.startswith("WALKER"):
+            p.add_mask(i, 1, 0, 0, 1, 1, [1])
     kinds, bases = [], []
     for file, text in files_of.items():
         path = os.path.join(out, "examples", name + "_files", file + ".tcl")
