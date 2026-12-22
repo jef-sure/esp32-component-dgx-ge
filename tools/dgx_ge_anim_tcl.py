@@ -1,356 +1,177 @@
 """
-The translator of animations of DGX-GE from their language (.anim, tools/dgx_ge_anim.py) into Tcl of DGX: a kind
-becomes a class of owners, its scripts the exported methods of the class, its labels unexported ones, its params the
-variables of the class, its rules declarations beside the class. The commands the methods call are described in
-src/tcl/dgx_ge_actor.tcmd (and dgx_ge_music.tcmd, dgx_ge_timer.tcmd).
+The translator of animations of DGX-GE from their language (.anim, tools/dgx_ge_anim.py) into scripts in Tcl, for a
+person to go on with by hand: a kind becomes a class of its name, its scripts the exported methods of the class. The
+commands the methods call are described in src/tcl/dgx_ge_actor.tcmd (and dgx_ge_music.tcmd, dgx_ge_timer.tcmd).
 
-    python3 tools/dgx_ge_anim_tcl.py kid.anim -o kid.tcl [--class kid] [--names names.tcmd]
+    python3 tools/dgx_ge_anim_tcl.py KID.anim -o KID.tcl [--class KID]
 
-The text is taken as the assembler takes it; what the assembler refuses is not looked for here, so a text is assembled
-first (or comes from a pack that assembles). --names writes the names of the pack the text uses (pictures, masks,
-points, kinds, musics, dialogs, timers, constants of the game, variables of the game), each with a number made up, as
-a description file: what dgx_tclc needs to check the translation alone; the packer writes the true one.
+The packer builds the translation (Pack.add_kinds, or a <KIND>.tcl beside the pictures of a document), and gives it the
+numbers of all it names: pictures, masks, points, kinds, talks, timers, tunes, constants and variables of the game. A text
+is taken as the assembler takes it: what the assembler refuses is not looked for here, so translate one that assembles.
 
 How the language goes over:
 
     event hit, jump              enum event hit jump  (with every event the text sends, declared or not)
     game distance sees           enum game distance sees;  game.sees: [game sees]
-    define g 3 * tick            const g [expr {3 * $tick}];  a division in floats, as anim counts
-    table chance 75 100          const chance {75 100};  chance[i]: [lindex $chance $i]
-    param hp 3                   variable hp, and constructor {} {set hp 3}
-    pockets 6, stack 10          pockets 6, stack 10
-    script stand / label tick    method stand {} {...} / method tick {} {...} with unexport tick
-    (the end of a block)         tailcall my <the next block>: running on, as anim does, no transition
-    goto L, goto L if c          goto L, if {c} {goto L}
+    define g 3 * tick            const g [expr {3 * $tick}]
+    table chance 75 100          const chance {75 100};  chance[i]: [lindex $chance $i], 0 outside the table
+    param hp 3                   variable hp, and set hp 3 in the constructor
+    script stand                 method stand {} {...};  its end is the end of the script, which begins again: goto stand
+                                 is not written there
+    label tick                   method Tick {} {...}: a capital, so the class does not export it;  goto tick: goto Tick
+    (into the next block)        tailcall my <the next one>: the script the actor is in stays, as in .anim
+    goto L if c                  if {c} {goto L}
     frame P 83ms at 2, -1        frame P 83 -at {2 -1};  frame (E) T: frame [expr {E}] T
-    set p e, add p e             set p ..., incr p ...  (rounded, as anim rounds into a param)
+    set p e, add p e             set p ..., incr p ...  (rounded, as .anim rounds into a param)
     set game_var.v e             set ::game(v) ...
-    path x: E1, y: E2            path <m>_x<k> <m>_y<k> and two methods of t
-    hit 2 on 1 damage 3          hit 2 -damage 3 1  (a line each; those of one step go together)
+    path x: E1, y: E2            path stand_x stand_y, two methods of t
+    hit 2 on 1 damage 3          hit 2 -damage 3 1
     contact 1 below on e off f   contact watch 1 below -on e -off f;  contact 1 off: contact unwatch 1
     draw, stow, count(K)         pocket draw, pocket stow, [pocket count K]
     keep                         world keep
     tell cell c, e, v            cell tell c e v;  press, clear: cell press, cell clear
     appear K, e, x, y, left with p = v      appear K e x y -left -with [list p v]
     sense K within r where C into d, dx, p = its.q
-                                 sense where K r <m>_where<k> <m>_into<k>, a method of the condition and one of
-                                 (d dx dy) that writes the params and, found, the copies
+                                 sense where K r stand_fits stand_found: a method of the condition and one that writes
+                                 the params and, when there is one found, the copies
     steer wander s, f, w angle p set p [steer wander s f w $p]
     music theme 500ms            music play theme -fade 500;  music volume 30% 500ms: music volume 30 -fade 500
     timer(N), axis(lx), key(a), fresh(a), pressed(a), music, rnd(n)
                                  [timer ms N], [key axis lx], [key held a], [key fresh a], [key pressed a],
                                  [music playing], [rnd n]
-    bits(x), smoothstep(s)       bits(x), smoothstep(s): functions of expr in DGX
+    a / b                        with a point (5.0 / 2, double($a) / $b): Tcl divides whole numbers whole
     group air: jump, fall        group air jump fall
     on hit: air -> knocked now   on hit air knocked now
     take on t: pockets draw hand, event e, talk T     take t pockets -draw hand -event e -talk T
-    keys stand, run + lines      keys keys_stand stand run, and method keys_stand {} {...}: a line
-                                 "a, b if c" is if {c} {a; b}; stop is return 1, event e is send e, use is
-                                 key use; include p is if {[my keys_p]} {return 1}; the method ends with return 0
+    keys stand, run              keys keys_stand stand run, and method keys_stand {} {...}: a line "a, b if c" is
+                                 if {c} {a; b}; event e is send e, use is key use, stop is return
+    keys alive (a piece)         method Keys_alive {} {...} that answers 1 when a stop of its ends the rules;
+                                 include alive: if {[my Keys_alive]} {return}
+
+Comments stay beside what they told about. A name that cannot stay is changed, and a line on stderr says so: a script
+named as a command of Tcl (set, next) and a param named as a field of the actor (image, amount, rotation) get an
+underscore. What Tcl would do otherwise than .anim did has a comment "TODO: ..." before it and a line on stderr; what
+cannot be said in Tcl at all ends the translation with its line. Two things are not looked for: a constant of the pack a
+text divides by is taken for one above 0, and a number past 32 bits, which stops at the end of them in .anim, is an
+error in Tcl.
 """
 
 import argparse
 import math
+import os
 import re
 import sys
 
-KEYS_WORDS = ("event", "use", "signal", "stop", "include")
-STATEMENTS = ("keys", "script", "label", "on", "group", "event", "param", "define", "table", "game", "pockets", "stack",
-              "take")
-FIELDS = {"x": "int", "y": "int", "vx": "float", "vy": "float", "now": "float", "image": "int", "amount": "int",
-          "rotation": "int"}
-FUNCS = {"min": 2, "max": 2, "abs": 1, "sin": 1, "cos": 1, "sqrt": 1, "exp": 1, "rnd": 1, "smoothstep": 1,
-         "xor": 2, "bits": 1, "bit": 1, "field": 3}
-KEY_HOW = {"key": "held", "fresh": "fresh", "pressed": "pressed"}
-ITS_TYPES = {"vx": "float", "vy": "float"}
-STEER = {"seek": (2, "to", 2), "flee": (2, "from", 2), "arrive": (3, "to", 2), "pursue": (2, "to", 4),
-         "evade": (2, "from", 4), "wander": (3, "angle", 1)}
-TCL_WORDS = {"set", "incr", "if", "for", "foreach", "while", "proc", "return", "expr", "list", "my", "next", "self",
-             "variable", "method", "constructor", "destructor", "unexport", "export", "superclass", "tailcall"}
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from dgx_ge_anim import COMPARE, FUNCS, KEY_HOW, KEYS_WORDS, STEER, AnimError, Expr, half_away, split_top, without_ms  # noqa: E402
+
+INF = math.inf
+WIDTH = 120  # of a line of a list of names: longer ones go on in the next
+HITS_MAX = 4  # DGX_GE_ANIM_HITS, unless a game says another
+DECLARATIONS = ("keys", "script", "label", "on", "group", "event", "param", "define", "table", "game", "pockets", "stack", "take")
+# what an actor has besides its params: the type and the least and the most of it
+FIELDS = {"x": ("int", -INF, INF), "y": ("int", -INF, INF), "vx": ("float", -INF, INF), "vy": ("float", -INF, INF), "now": ("float", 0, INF),
+          "image": ("int", -1, 65534), "amount": ("int", 0, INF), "rotation": ("int", 0, 270)}
+HIDDEN = ("image", "amount", "rotation")  # the fields .anim lets a param be named as
+# the scripts that would read as commands of Tcl in a line of their own
+TCL_WORDS = {"set", "incr", "if", "for", "foreach", "while", "proc", "return", "expr", "list", "my", "next", "self", "variable", "method",
+             "constructor", "destructor", "destroy", "create", "new", "unexport", "export", "superclass", "tailcall"}
 
 # the precedence of the operators of expr of Tcl, the higher the tighter
-PREC = {"?": 1, "||": 2, "&&": 3, "|": 4, "^": 5, "&": 6, "==": 7, "!=": 7, "<": 8, ">": 8, "<=": 8, ">=": 8,
-        "<<": 9, ">>": 9, "+": 10, "-": 10, "*": 11, "/": 11, "%": 11, "unary": 12, "atom": 13}
-
-
-class TclError(Exception):
-    pass
-
-
-def split_top(text, sep=","):
-    parts, depth, start = [], 0, 0
-    for i, c in enumerate(text):
-        if c in "([":
-            depth += 1
-        elif c in ")]":
-            depth -= 1
-        elif c == sep and depth == 0:
-            parts.append(text[start:i])
-            start = i + 1
-    parts.append(text[start:])
-    return [p.strip() for p in parts]
-
-
-def without_ms(text):
-    text = text.strip()
-    m = re.search(r"([A-Za-z0-9_]*)ms$", text)
-    return text[:-2].rstrip() if m and (not m.group(1) or m.group(1)[0].isdigit()) else text
-
-
-def is_number(text):
-    return re.fullmatch(r"-?(0[xX][0-9a-fA-F]+|\d+\.?\d*|\.\d+)", text) is not None
+PREC = {"?": 1, "||": 2, "&&": 3, "|": 4, "^": 5, "&": 6, "==": 7, "!=": 7, "in": 7, "<": 8, ">": 8, "<=": 8, ">=": 8,
+        "<<": 9, ">>": 9, ">>>": 9, "+": 10, "-": 10, "*": 11, "/": 11, "%": 11, "unary": 12, "atom": 13}
 
 
 class V:
-    """A translated expression: its text in expr, the precedence of its top, its type (int, float, num: not known)."""
+    """
+    An expression in Tcl: its text, the precedence of its top, its type (int, float, num: not known), the least and the
+    most it can be, its value when it is known here, whether it is the same worked out twice (no dice in it), and
+    whether a constant may be made of it (no functions).
+    """
 
-    def __init__(self, text, prec, kind, literal=None):
-        self.text, self.prec, self.kind, self.literal = text, prec, kind, literal
+    def __init__(self, text, prec, kind, low=-INF, high=INF, value=None, pure=True, folds=False):
+        self.text, self.prec, self.kind, self.low, self.high = text, PREC[prec], kind, low, high
+        self.value, self.pure, self.folds = value, pure, folds
+        if value is not None:
+            self.low = self.high = value
 
     def at(self, prec):
         return self.text if self.prec >= prec else f"({self.text})"
 
+    def is_number(self):
+        return re.fullmatch(r"-?(0[xX][0-9a-fA-F]+|\d+(\.\d+)?(e[-+]?\d+)?)", self.text) is not None
 
-class Translator:
-    def __init__(self, text, cls, where_name="anim"):
-        self.text = text
-        self.cls = cls
-        self.src = where_name
-        self.events = []          # every event the file names, the declared first
-        self.games = []
-        self.params = []          # (name, value text, note)
-        self.param_names = set()
-        self.defines = {}         # name -> type
-        self.tables = {}          # name -> values
-        self.top = []             # lines before the class: enums, consts
-        self.blocks = []          # [name, is_label, [lines], script it is in]
-        self.extra = []           # methods made for path and sense: (name, args, body lines)
-        self.decls = []           # declarations after the class
-        self.groups = {}
-        self.keys = []            # (names, lines)
-        self.reads = set()        # fields the methods read
-        self.names = {k: set() for k in ("image", "mask", "point", "kind", "music", "talk", "timer", "exit", "const", "var")}
-        self.counter = {}
-        self.const_ctx = False
-        self.its = None
-        self.pending = []         # comments on lines of their own, for the statement after them
+    def is_word(self):
+        return self.is_number() or self.prec == PREC["atom"] and self.text[0] in "$["
 
-    # --- expressions ---------------------------------------------------------------------------------------------
 
-    def expr(self, text, where, t=False, its=None):
-        self.tokens = re.findall(r"0[xX][0-9a-fA-F]+|\d+\.?\d*|\.\d+|[A-Za-z_]\w*|<=|>=|==|!=|[-+*/%&|(),<>?:\[\]]|\S",
-                                 text)
-        self.i, self.where, self.allow_t, self.its = 0, where, t, its
-        if not self.tokens:
-            raise TclError(f"{where}: an expression is missing")
-        v = self.choice()
-        if self.i != len(self.tokens):
-            raise TclError(f"{where}: '{self.tokens[self.i]}' does not belong in '{text}'")
-        return v
+def number(value):
+    """A number worked out here as a text."""
+    whole = float(value).is_integer() and abs(value) < 2 ** 31
+    text = str(int(value)) if whole else f"{value:.9g}" if "." in f"{value:.9g}" or "e" in f"{value:.9g}" else f"{value:.1f}"
+    return V(text, "atom" if value >= 0 else "unary", "int" if whole else "float", value=value, folds=True)
 
-    def peek(self):
-        return self.tokens[self.i] if self.i < len(self.tokens) else None
 
-    def take(self, want=None):
-        tok = self.peek()
-        if tok is None or (want and tok != want):
-            raise TclError(f"{self.where}: expected {want or 'more'} in the expression")
-        self.i += 1
-        return tok
+class Formula(Expr):
+    """An expression of .anim, by the grammar of the assembler, whose tree keeps the names it was written with."""
 
-    @staticmethod
-    def join(a, b):
-        if a == b:
-            return a
-        return "float" if "float" in (a, b) and "num" not in (a, b) else "num"
+    def __init__(self, text, translator, where, path=False):
+        self.translator = translator
+        super().__init__(text, {}, {}, path, where)
 
-    def binary(self, op, a, b, kind):
-        p = PREC[op]
-        return V(f"{a.at(p)} {op} {b.at(p + 1)}", p, kind)
+    def name_in_brackets(self):
+        self.take("(")
+        name = self.take()
+        self.take(")")
+        return name
 
-    def whole(self, v):
-        """A whole number of it, as anim takes one for % & | and the bits: cut toward zero."""
-        if v.kind == "int":
-            return v
-        if v.literal is not None:
-            return V(str(int(float(v.literal))), PREC["atom"], "int", str(int(float(v.literal))))
-        return V(f"int({v.text})", PREC["atom"], "int")
+    def member(self):
+        self.take(".")
+        return self.take()
 
-    def choice(self):
-        node = self.logic()
-        if self.peek() == "?":
-            self.take()
-            yes = self.choice()
-            self.take(":")
-            no = self.choice()
-            node = V(f"{node.at(2)} ? {yes.at(1)} : {no.at(1)}", 1, self.join(yes.kind, no.kind))
-        return node
-
-    def logic(self):
-        node = self.both()
-        while self.peek() == "or":
-            self.take()
-            node = self.binary("||", node, self.both(), "int")
-        return node
-
-    def both(self):
-        node = self.negation()
-        while self.peek() == "and":
-            self.take()
-            node = self.binary("&&", node, self.negation(), "int")
-        return node
-
-    def negation(self):
-        if self.peek() == "not":
-            self.take()
-            inner = self.negation()
-            return V(f"!{inner.at(PREC['unary'])}", PREC["unary"], "int")
-        node = self.bits()
-        if self.peek() in ("<", "<=", ">", ">=", "==", "!="):
-            op = self.take()
-            node = self.binary(op, node, self.bits(), "int")
-        return node
-
-    def bits(self):
-        node = self.sum()
-        while self.peek() in ("&", "|"):
-            op = self.take()
-            node = self.binary(op, self.whole(node), self.whole(self.sum()), "int")
-        return node
-
-    def sum(self):
-        node = self.product()
-        while self.peek() in ("+", "-"):
-            op = self.take()
-            other = self.product()
-            node = self.binary(op, node, other, "int" if node.kind == other.kind == "int" else self.join(node.kind, other.kind))
-        return node
-
-    def product(self):
-        node = self.unary()
-        while self.peek() in ("*", "/", "%"):
-            op = self.take()
-            other = self.unary()
-            if op == "%":
-                node = self.binary("%", self.whole(node), self.whole(other), "int")
-            elif op == "/":
-                # anim divides in floats: a whole number over a whole number made a float first
-                if "float" not in (node.kind, other.kind):
-                    node = self.floated(node)
-                node = self.binary("/", node, other, "float")
-            else:
-                node = self.binary("*", node, other, "int" if node.kind == other.kind == "int" else self.join(node.kind, other.kind))
-        return node
-
-    def floated(self, v):
-        if v.literal is not None and re.fullmatch(r"-?\d+", v.literal):
-            return V(v.literal + ".0", PREC["atom"] if not v.literal.startswith("-") else PREC["unary"], "float", v.literal + ".0")
-        if self.const_ctx:
-            # const folds no function: a float by a product
-            return V(f"{v.at(PREC['*'])} * 1.0", PREC["*"], "float")
-        return V(f"double({v.text})", PREC["atom"], "float")
-
-    def unary(self):
-        if self.peek() == "-":
-            self.take()
-            inner = self.unary()
-            if inner.literal is not None and not inner.literal.startswith("-"):
-                return V("-" + inner.literal, PREC["unary"], inner.kind, "-" + inner.literal)
-            return V(f"-{inner.at(PREC['unary'])}", PREC["unary"], inner.kind)
-        if self.peek() == "+":
-            self.take()
-            return self.unary()
-        return self.atom()
-
-    def call(self, text, kind):
-        return V(f"[{text}]", PREC["atom"], kind)
-
-    def word_of(self, v, want="num"):
-        """An operand of a command from an expression: a number or a variable as it is, else [expr {...}]."""
-        if want == "int" and v.kind != "int":
-            if v.literal is not None:
-                return str(half_away(float(v.literal)))
-            return f"[expr {{round({v.text})}}]"
-        if v.literal is not None or re.fullmatch(r"\$[\w:()]+|\[[^\[\]]*\]", v.text):
-            return v.text
-        return f"[expr {{{v.text}}}]"
-
-    def inner_word(self, where, *args):
-        """A word for a command in brackets inside an expression: what is between the parentheses of a function."""
-        start = self.i
-        depth = 0
-        while self.i < len(self.tokens):
-            tok = self.tokens[self.i]
-            if tok == "(":
-                depth += 1
-            elif tok == ")":
-                if depth == 0:
-                    break
-                depth -= 1
-            self.i += 1
-        text = " ".join(self.tokens[start:self.i])
-        return text
+    def asked(self, what, text, kind, low=-INF, high=INF, pure=True):
+        """What a command answers: not in a path, whose place Tcl works out by t, the params and the constants alone."""
+        if self.allow_t:
+            raise AnimError(f"{self.where}: {what} in a path: a path in Tcl reads t, params and constants, keep it in a param before")
+        return ("text", V(text, "atom", kind, low, high, pure=pure))
 
     def atom(self):
-        tok = self.take()
+        t, tok = self.translator, self.take()
         if tok == "(":
             node = self.choice()
             self.take(")")
-            return V(node.text, node.prec, node.kind, node.literal)
-        if re.fullmatch(r"0[xX][0-9a-fA-F]+", tok):
-            return V(tok, PREC["atom"], "int", tok)
-        if re.fullmatch(r"\d+", tok):
-            return V(tok, PREC["atom"], "int", tok)
-        if re.fullmatch(r"\d+\.?\d*|\.\d+", tok):
-            text = ("0" + tok if tok.startswith(".") else tok + ("0" if tok.endswith(".") else ""))
-            return V(text, PREC["atom"], "float", text)
-        if self.peek() == "(" and tok in ("count", "timer", "axis") + tuple(KEY_HOW) and not self.is_name(tok):
-            self.take("(")
-            name = self.take()
-            self.take(")")
-            if tok == "count":
-                if not name.isdigit():
-                    self.names["kind"].add(name)
-                return self.call(f"pocket count {name}", "int")
-            if tok == "timer":
-                self.names["timer"].add(name)
-                return self.call(f"timer ms {name}", "int")
-            if tok == "axis":
-                return self.call(f"key axis {name}", "float")
-            return self.call(f"key {KEY_HOW[tok]} {name}", "int")
-        if tok == "in" and self.peek() == "(":
+            return node
+        if re.fullmatch(r"0[xX][0-9a-fA-F]+", tok) and int(tok, 16) < 2 ** 31:
+            return ("text", V(tok, "atom", "int", value=int(tok, 16), folds=True))
+        if re.match(r"\.?\d", tok):
+            value = int(tok, 16) if tok[:2] in ("0x", "0X") else float(tok)
+            if tok.isdigit() and value < 2 ** 31:
+                return ("text", V(str(int(value)), "atom", "int", value=int(value), folds=True))
+            text = "0" + tok if tok.startswith(".") else tok + "0" if tok.endswith(".") else tok if "." in tok else f"{int(value)}.0"
+            return ("text", V(text, "atom", "float", value=value, folds=True))
+        after = self.peek()
+        if tok == "in" and after == "(":
             self.take("(")
             name = self.take()
             self.take(",")
-            value = self.whole(self.choice())
+            value = self.choice()
             self.take(")")
-            return V(f"{value.at(PREC['==']+1)} in ${name}", PREC["=="], "int")
-        if tok == "its" and self.peek() == ".":
-            self.take(".")
-            name = self.take()
-            return self.call(f"its {name}", ITS_TYPES.get(name, "int"))
-        if tok == "game" and self.peek() == ".":
-            self.take(".")
-            name = self.take()
-            return self.call(f"game {name}", "num")
-        if tok == "game_var" and self.peek() == ".":
-            self.take(".")
-            name = self.take()
-            self.names["var"].add(name)
-            return V(f"$::game({name})", PREC["atom"], "int")
-        if tok in self.tables and self.peek() == "[":
+            return ("in", name, value)
+        if tok == "its" and after == ".":
+            name = t.its_name(self.member(), self.where)
+            return self.asked(f"its.{name}", f"[its {name}]", "float" if name in ("vx", "vy") else "int")
+        if tok == "game" and after == ".":
+            name = self.member()
+            return self.asked(f"game.{name}", f"[game {name}]", "num")
+        if tok == "game_var" and after == ".":
+            name = self.member()
+            return self.asked(f"game_var.{name}", f"$::game({name})", "int")
+        if tok in t.tables and after == "[":
             self.take("[")
             index = self.choice()
             self.take("]")
-            if index.literal is not None:
-                k = int(float(index.literal))
-                values = self.tables[tok]
-                value = values[k] if 0 <= k < len(values) else "0"
-                return V(value, PREC["atom"], "int", value)
-            index = self.whole(index)
-            iw = index.text if re.fullmatch(r"\$\w+|\d+", index.text) else f"[expr {{{index.text}}}]"
-            return self.call(f"lindex ${tok} {iw}", "int")
-        if tok in FUNCS and self.peek() == "(" and not self.is_name(tok):
+            return ("table", tok, index)
+        if tok in FUNCS and after == "(":
             self.take("(")
             args = [self.choice()]
             while self.peek() == ",":
@@ -358,54 +179,353 @@ class Translator:
                 args.append(self.choice())
             self.take(")")
             if len(args) != FUNCS[tok]:
-                raise TclError(f"{self.where}: {tok} takes {FUNCS[tok]}")
-            if tok == "rnd":
-                return self.call(f"rnd {self.word_of(args[0], 'int')}", "int")
-            if tok == "xor":
-                return self.binary("^", self.whole(args[0]), self.whole(args[1]), "int")
-            if tok == "bit":
-                n = self.whole(args[0])
-                return V(f"1 << {n.at(PREC['<<'] + 1)}", PREC["<<"], "int")
-            if tok == "field":
-                x, first, count = (self.whole(a) for a in args)
-                return V(f"({x.at(PREC['>>'])} >> {first.at(PREC['>>'] + 1)}) & ((1 << {count.at(PREC['<<'] + 1)}) - 1)",
-                         PREC["&"], "int")
-            if tok == "bits":
-                return V(f"bits({self.whole(args[0]).text})", PREC["atom"], "int")
-            kind = "float" if tok in ("sin", "cos", "sqrt", "exp", "smoothstep") else (
-                args[0].kind if tok == "abs" else self.join(args[0].kind, args[1].kind) if tok in ("min", "max") else "num")
-            if tok in ("min", "max") and args[0].kind == args[1].kind == "int":
-                kind = "int"
-            return V(f"{tok}({', '.join(a.text for a in args)})", PREC["atom"], kind)
-        if tok == "music" and not self.is_name(tok):
-            return self.call("music playing", "int")
+                raise AnimError(f"{self.where}: {tok} takes {FUNCS[tok]}")
+            if tok == "rnd" and self.allow_t:
+                self.asked("rnd", "", "int")
+            return ("op", tok, args)
+        if tok in t.consts:
+            return ("text", t.consts[tok])
+        if tok in t.params:
+            return ("text", V(f"${t.params[tok]}", "atom", "int"))
+        if after == "(" and tok in ("count", "timer", "axis", *KEY_HOW):
+            name = self.name_in_brackets()
+            asked = f"{tok}({name})"
+            if tok == "count":
+                return self.asked(asked, f"[pocket count {name}]", "int", 0, INF)
+            if tok == "timer":
+                return self.asked(asked, f"[timer ms {name}]", "int", -1, INF)
+            if tok == "axis":
+                return self.asked(asked, f"[key axis {name}]", "float", -1, 1)
+            how = {"key": "held"}.get(tok, tok)
+            return self.asked(asked, f"[key {how} {name}]", "int", 0, 1)
+        if tok == "music":
+            return self.asked(tok, "[music playing]", "int", -1, 255)
         if tok == "t" and self.allow_t:
-            return V("$t", PREC["atom"], "float")
-        if tok in self.defines:
-            return V(f"${tok}", PREC["atom"], self.defines[tok])
-        if tok in self.param_names:
-            return V(f"${tok}", PREC["atom"], "int")
+            return ("text", V("$t", "atom", "float", 0, INF))
         if tok in FIELDS:
-            self.reads.add(tok)
-            return V(f"${tok}", PREC["atom"], FIELDS[tok])
-        if tok in self.tables:
-            raise TclError(f"{self.where}: table {tok} is read by index, {tok}[i]")
-        # a name of the pack: a constant of the game (TICK_MS) or a picture in a frame's expression
-        self.names["const"].add(tok)
-        return V(f"${tok}", PREC["atom"], "int")
+            node = self.asked(tok, f"${tok}", *FIELDS[tok])
+            t.reads.add(tok)
+            return node
+        if tok in t.tables or not re.fullmatch(r"[A-Za-z_]\w*", tok):
+            raise AnimError(f"{self.where}: '{tok}' is no number, define, param or function")
+        # a constant of the pack, or a picture where a frame works one out: above 0, as the head of this file says
+        return ("text", V(f"${tok}", "atom", "int", folds=True))
 
-    def is_name(self, tok):
-        return tok in self.defines or tok in self.param_names
 
-    def word(self, text, where, want="num"):
-        return self.word_of(self.expr(text, where), want)
+class Formulas:
+    """The trees of Formula as texts of expr."""
 
-    # --- a text ----------------------------------------------------------------------------------------------------
+    def __init__(self, translator, where, constant=False):
+        self.translator, self.where, self.constant = translator, where, constant
 
-    def uniq(self, base):
-        n = self.counter.get(base, 0) + 1
-        self.counter[base] = n
-        return f"{base}{n}"
+    def todo(self, text):
+        self.translator.todo(text, self.where)
+
+    def of(self, node):
+        if node[0] == "text":
+            return node[1]
+        if node[0] == "in":
+            value = self.of(node[2])
+            if value.kind != "int":
+                self.todo(f"in looks for {value.text} as it is written: 2.0 is not found where 2 is")
+            return V(f"{value.at(PREC['in'] + 1)} in ${node[1]}", "in", "int", 0, 1, pure=value.pure)
+        if node[0] == "table":
+            return self.element(node[1], self.whole(self.of(node[2])))
+        op, args = node[1], [self.of(a) for a in node[2]]
+        out = self.operator(op, args)
+        if op != "rnd" and all(a.value is not None for a in args):
+            out.value = out.low = out.high = self.worked_out(op, [a.value for a in args])
+        out.pure = out.pure and all(a.pure for a in args)
+        out.folds = out.folds and all(a.folds for a in args)
+        return out
+
+    @staticmethod
+    def worked_out(op, values):
+        return Expr._calc({"field": "bitfield"}.get(op, op), values)
+
+    # --- types and places ------------------------------------------------------------------------------------------
+
+    @staticmethod
+    def join(a, b):
+        """The type of one of the two."""
+        return a.kind if a.kind == b.kind else "num"
+
+    @staticmethod
+    def of_both(a, b):
+        """The type of what is worked out of both."""
+        return "int" if a.kind == b.kind == "int" else "float" if "float" in (a.kind, b.kind) else "num"
+
+    @staticmethod
+    def binary(op, a, b, kind, low=-INF, high=INF):
+        return V(f"{a.at(PREC[op])} {op} {b.at(PREC[op] + 1)}", op, kind, low, high, folds=True)
+
+    def whole(self, v):
+        """A whole number of it, as .anim takes one for %, &, |, the bits and an index: cut toward zero."""
+        if v.kind == "int":
+            return v
+        if v.is_number():
+            return number(int(v.value))
+        cut = [b if abs(b) == INF else int(b) for b in (v.low, v.high)]
+        return V(f"int({v.text})", "atom", "int", *cut, value=None if v.value is None else int(v.value), pure=v.pure)
+
+    def floated(self, v):
+        """The same number with a point."""
+        if re.fullmatch(r"-?\d+", v.text):
+            return V(v.text + ".0", "atom" if v.text[0] != "-" else "unary", "float", value=v.value, folds=True)
+        if self.constant:  # a constant folds no function
+            return V(f"{v.at(PREC['*'])} * 1.0", "*", "float", v.low, v.high, v.value, v.pure, v.folds)
+        return V(f"double({v.text})", "atom", "float", v.low, v.high, v.value, v.pure)
+
+    def unless_zero(self, v, divisor, what):
+        """v, or 0 when the divisor is 0, as in .anim: in Tcl that is an error."""
+        if divisor.value == 0:
+            return number(0)
+        # one of constants of the pack is taken for one above 0
+        if divisor.low > 0 or divisor.high < 0 or divisor.folds:
+            return v
+        if not divisor.pure:
+            self.todo(f"{what} by {divisor.text}, dice in it: by 0 it was 0, in Tcl it is an error")
+            return v
+        return V(f"{divisor.at(PREC['!='] + 1)} != 0 ? {v.at(PREC['?'])} : {'0' if v.kind == 'int' else '0.0'}", "?", v.kind, min(v.low, 0), max(v.high, 0))
+
+    # --- the operators ---------------------------------------------------------------------------------------------
+
+    def operator(self, op, args):
+        if op in COMPARE or op in ("and", "or"):
+            return self.binary({"and": "&&", "or": "||"}.get(op, op), *args, "int", 0, 1)
+        if op in ("sin", "cos", "exp", "smoothstep"):
+            low, high = {"sin": (-1, 1), "cos": (-1, 1), "exp": (0, INF), "smoothstep": (0, 1)}[op]
+            return V(f"{op}({args[0].text})", "atom", "float", low, high)
+        return {"+": self.plus, "-": self.minus, "*": self.times, "/": self.divided, "%": self.rest, "&": self.both_bits, "|": self.any_bits,
+                "xor": self.other_bits, "neg": self.negative, "not": self.opposite, "?": self.choice, "min": self.least, "max": self.most,
+                "abs": self.size, "sqrt": self.root, "rnd": self.dice, "bits": self.ones, "bit": self.one_bit, "field": self.field}[op](*args)
+
+    def plus(self, a, b):
+        return self.binary("+", a, b, self.of_both(a, b), a.low + b.low, a.high + b.high)
+
+    def minus(self, a, b):
+        return self.binary("-", a, b, self.of_both(a, b), a.low - b.high, a.high - b.low)
+
+    def times(self, a, b):
+        ends = [0 if 0 in (x, y) else x * y for x in (a.low, a.high) for y in (b.low, b.high)]  # 0 of an endless one is 0
+        return self.binary("*", a, b, self.of_both(a, b), min(ends), max(ends))
+
+    def divided(self, a, b):
+        if "float" not in (a.kind, b.kind):
+            if b.is_number():
+                b = self.floated(b)
+            else:
+                a = self.floated(a)
+        low = 0 if a.low >= 0 and b.low >= 0 else -INF
+        return self.unless_zero(self.binary("/", a, b, "float", low), b, "division")
+
+    def rest(self, a, b):
+        a, b = self.whole(a), self.whole(b)
+        above = b.low >= 0 or b.folds and b.value is None
+        most = max(abs(b.low), abs(b.high)) - 1
+        if a.low >= 0 and above:
+            v = self.binary("%", a, b, "int", 0, min(a.high, most))
+        else:  # of a number below 0 the rest is below 0 too in .anim, % of Tcl has the sign of the divisor
+            v = V(f"int(fmod({a.text}, {b.text}))", "atom", "int", 0 if a.low >= 0 else -most, most)
+        return self.unless_zero(v, b, "the rest of a division")
+
+    @staticmethod
+    def of_bits(op, a, b, low=-INF, high=INF):
+        """An operator of bits, what it is of in parentheses: few remember that + goes before & and == too."""
+        return V(f"{a.at(PREC['unary'])} {op} {b.at(PREC['unary'])}", op, "int", low, high, folds=True)
+
+    def both_bits(self, a, b):
+        a, b = self.whole(a), self.whole(b)
+        tops = [v.high for v in (a, b) if v.low >= 0]
+        return self.of_bits("&", a, b, *((0, min(tops)) if tops else ()))
+
+    def any_bits(self, a, b, op="|"):
+        a, b = self.whole(a), self.whole(b)
+        top = INF if INF in (a.high, b.high) else (1 << max(int(a.high), int(b.high), 0).bit_length()) - 1
+        return self.of_bits(op, a, b, *((0, top) if min(a.low, b.low) >= 0 else ()))
+
+    def other_bits(self, a, b):
+        return self.any_bits(a, b, "^")
+
+    def negative(self, a):
+        return V(f"-{a.at(PREC['unary'] + 1)}", "unary", a.kind, -a.high, -a.low, folds=True)
+
+    def opposite(self, a):
+        return V(f"!{a.at(PREC['unary'])}", "unary", "int", 0, 1, folds=True)
+
+    def choice(self, c, a, b):
+        return V(f"{c.at(PREC['?'] + 1)} ? {a.at(PREC['?'])} : {b.at(PREC['?'])}", "?", self.join(a, b), min(a.low, b.low), max(a.high, b.high), folds=True)
+
+    def least(self, a, b):
+        return V(f"min({a.text}, {b.text})", "atom", self.join(a, b), min(a.low, b.low), min(a.high, b.high))
+
+    def most(self, a, b):
+        return V(f"max({a.text}, {b.text})", "atom", self.join(a, b), max(a.low, b.low), max(a.high, b.high))
+
+    def size(self, a):
+        return V(f"abs({a.text})", "atom", a.kind, 0 if a.low <= 0 <= a.high else min(abs(a.low), abs(a.high)), max(abs(a.low), abs(a.high)))
+
+    def root(self, a):
+        """0 of a number below 0, as in .anim: in Tcl that is an error."""
+        return V(f"sqrt({a.text})" if a.low >= 0 else f"sqrt(max(0, {a.text}))", "atom", "float", 0, INF)
+
+    def dice(self, a):
+        a = self.whole(a)
+        return V(f"[rnd {self.word(a)}]", "atom", "int", 0, max(a.high, 0), pure=False)
+
+    def ones(self, a):
+        return V(f"bits({self.whole(a).text})", "atom", "int", 0, 32)
+
+    def one_bit(self, n):
+        n = self.whole(n)
+        return self.within(n, 30, V(f"1 << {n.at(PREC['<<'] + 1)}", "<<", "int", 0, 1 << 30), "bit")
+
+    def field(self, x, first, count):
+        x, first, count = self.whole(x), self.whole(first), self.whole(count)
+        if first.value is None or count.value is None:
+            self.todo("field of places not known here: outside 0..31 it was 0, and so many bits as 31 or more were all there are")
+            return V(f"({x.at(PREC['>>>'])} >>> {first.at(PREC['>>>'] + 1)}) & ((1 << {count.at(PREC['<<'] + 1)}) - 1)", "&", "int", 0, INF)
+        if not 0 <= first.value <= 31 or count.value <= 0:
+            return number(0)
+        moved = V(f"{x.at(PREC['>>>'])} >>> {first.value}", ">>>", "int", 0, INF) if first.value else x
+        if first.value + count.value >= 32:
+            if not first.value and x.low < 0:
+                self.todo(f"field of all the bits of {x.text}: one below 0 was a number above 2^31, and here is as it is")
+            return moved
+        mask = (1 << count.value) - 1
+        return self.of_bits("&", moved, V(str(mask) if mask < 10 else hex(mask), "atom", "int"), 0, mask)
+
+    def element(self, table, index):
+        """A number of a table, 0 outside it."""
+        values = self.translator.tables[table]
+        v = V(f"[lindex ${table} {self.word(index)}]", "atom", "int", min(values), max(values))
+        if index.value is not None:
+            return V(v.text, "atom", "int", value=values[index.value]) if 0 <= index.value < len(values) else number(0)
+        return self.within(index, len(values) - 1, v, f"{table}[...]")
+
+    def within(self, n, most, v, what):
+        """v, which is of the whole number n, when that is 0..most, else 0."""
+        tests = [f"{n.at(PREC['<'] + 1)} {test}" for test, needed in ((">= 0", n.low < 0), (f"<= {most}", n.high > most)) if needed]
+        if not tests:
+            return v
+        if not n.pure:
+            self.todo(f"{what} of {n.text}, dice in it: outside 0..{most} it was 0, here it is not")
+            return v
+        return V(f"{' && '.join(tests)} ? {v.at(PREC['?'])} : 0", "?", "int", min(v.low, 0), max(v.high, 0))
+
+    # --- words of commands -----------------------------------------------------------------------------------------
+
+    @staticmethod
+    def word(v, whole=False):
+        """The word of a command: a number or a variable as it is, else [expr {...}]; whole: rounded, a half away from zero."""
+        if whole and v.kind != "int":
+            return str(half_away(v.value)) if v.is_number() else f"[expr {{round({v.text})}}]"
+        return v.text if v.is_word() else f"[expr {{{v.text}}}]"
+
+
+class Block:
+    """A script or a label of the text: the lines of its method, and where it goes on, for what the whole text says of them."""
+
+    def __init__(self, name, label, comments):
+        self.name, self.label, self.comments = name, label, comments
+        self.lines = []
+        self.steps = []         # in order: ("hit", its line in lines), ("goto", target, always, its line), ("clear",) of the hits before
+        self.active = set() if label else {name}   # the scripts an actor may be in as it runs this
+        self.hits = False       # hits of the step may be said before it begins
+
+    def last(self):
+        """What its last statement does: goto, hold, or None: it runs on into the next."""
+        what = self.steps[-1] if self.steps else ("",)
+        return what if what[0] == "hold" or what[0] == "goto" and what[2] else None
+
+
+class Translator:
+    def __init__(self, text, cls, source):
+        self.text, self.cls, self.source = text, cls, source
+        self.notes = []          # what a person must know of the translation, for stderr
+        self.todos = []          # the same of the statement being translated, for a comment before it
+        self.comments = []       # the comments on lines of their own since the last statement, None a blank line
+        self.title = []          # the comments of the whole text
+        self.head = []           # the constants, with their comments
+        self.events, self.games = [], []
+        self.event_comments = []
+        self.consts = {}         # name -> V
+        self.tables = {}         # name -> its numbers
+        self.params = {}         # name -> its name in Tcl
+        self.initial = []        # the lines of the constructor
+        self.reads = set()       # the fields of the actor the text reads
+        self.blocks = []
+        self.helpers = {}        # (arguments, lines) -> the name of the method made for a path or a sense
+        self.declared = []       # the declarations after the class: (what, their lines)
+        self.keys = []           # (names, [lines], comments): a line is (comments before it, what keys_line gives, that beside it)
+        self.names = {}          # of a script or a label -> its name in Tcl
+        self.group_names = {}    # the same of groups
+        self.pieces = {}         # the same of the pieces of keys, those an include names
+        self.exported = []       # methods a class does not export by itself
+        self.taken = set()       # the names of methods and groups
+        self.other = None        # the kind the statement being translated is about
+        self.where = source      # the line being read
+
+    # --- what a person is told -------------------------------------------------------------------------------------
+
+    def note(self, text, where=None):
+        self.notes.append(f"{where or self.source}: {text}")
+
+    def todo(self, text, where):
+        self.todos.append(text)
+        self.note(f"TODO: {text}", where)
+
+    @staticmethod
+    def comment(text):
+        """The text of a comment as it may stand in a method: a brace without its pair or a \\ at the end would break the file."""
+        depth = 0
+        for c in text:
+            depth += (c == "{") - (c == "}")
+            if depth < 0:
+                break
+        return (re.sub(r"[{}]", r"\\\g<0>", text) if depth else text).rstrip("\\").rstrip()
+
+    def flush(self):
+        """The comments since the last statement as lines, a blank one where the text has it."""
+        lines = ["" if c is None else f"# {self.comment(c)}" for c in self.comments]
+        self.comments = []
+        return lines
+
+    def flush_todos(self):
+        lines = [f"# TODO: {self.comment(t)}" for t in dict.fromkeys(self.todos)]
+        self.todos = []
+        return lines
+
+    # --- expressions -----------------------------------------------------------------------------------------------
+
+    def value(self, text, where, path=False):
+        return Formulas(self, where).of(Formula(text, self, where, path).tree)
+
+    def word(self, text, where, whole=False):
+        return Formulas.word(self.value(text, where), whole)
+
+    def words(self, texts, where):
+        return " ".join(self.word(t, where) for t in texts)
+
+    def constant(self, text, where):
+        """A constant of Tcl, made of numbers, constants and operators alone: else worked out here, and the text it was."""
+        v = Formulas(self, where, constant=True).of(Formula(text, self, where).tree)
+        if v.folds:
+            return v, ""
+        if v.value is None:
+            raise AnimError(f"{where}: '{text}': a constant in Tcl is made of numbers, constants and operators, with no function: write its value")
+        return number(v.value), text
+
+    def whole_constant(self, text, where):
+        """A constant that is a whole number, rounded as .anim rounds: its word, and the text when the word does not say it."""
+        v, said = self.constant(text, where)
+        if v.kind == "int":
+            return Formulas.word(v), said
+        if v.value is None:
+            raise AnimError(f"{where}: '{text}': a constant in Tcl is not rounded: write the whole number")
+        return str(half_away(v.value)), "" if v.is_number() else text
+
+    # --- names -----------------------------------------------------------------------------------------------------
 
     def event(self, name):
         if name not in self.events:
@@ -413,468 +533,575 @@ class Translator:
         return name
 
     def mask(self, name):
-        if not is_number(name):
-            self.names["mask"].add(name)
+        return f"${name}" if name in self.consts else name
+
+    def its_name(self, name, where):
+        """
+        What its or appear -with names, of the kind self.other. Of a kind of another file amount can be only a param, which
+        has another name there once that kind is in Tcl.
+        """
+        if self.other == self.cls:
+            return self.params.get(name, name)
+        if name != "amount":
+            return name
+        self.todo("the param amount of the other kind is amount_ once that kind is in Tcl", where)
+        return "amount_"
+
+    def new_name(self, name):
+        """The name, or one like it that no method and no group has."""
+        made, n = name, 2
+        while made in self.taken:
+            made, n = f"{name}{n}", n + 1
+        self.taken.add(made)
+        return made
+
+    def argument(self, name):
+        """The name of an argument of a method, none of a param or a constant."""
+        while name in self.params.values() or name in self.consts or name in self.tables:
+            name += "_"
         return name
 
-    def picture(self, name):
-        if name != "none" and not is_number(name):
-            self.names["image"].add(name)
-        return name
+    def helper(self, name, arguments, lines):
+        """A method a path or a sense is given, exported: the actor calls it. One for all that are the same."""
+        key = arguments, tuple(lines)
+        if key not in self.helpers:
+            self.helpers[key] = self.exports(self.new_name(name))
+        return self.helpers[key]
 
-    def point(self, name):
-        self.names["point"].add(name)
-        return name
+    def exports(self, method):
+        if not method[0].islower():
+            self.exported.append(method)
+        return method
 
-    def kind(self, name):
-        if not is_number(name):
-            self.names["kind"].add(name)
-        return name
+    def find_names(self):
+        """The scripts, labels, groups and pieces of keys, before any line names one."""
+        scripts, labels, groups, keys = [], [], [], []
+        for number_, raw in enumerate(self.text.splitlines(), 1):
+            word, _, rest = raw.split("#", 1)[0].strip().partition(" ")
+            where = f"{self.source}:{number_}"
+            if word == "group":
+                groups.append((rest.partition(":")[0].strip(), where))
+            elif word == "script":
+                scripts.append((rest.strip(), where))
+            elif word == "label":
+                labels.append((rest.strip(), where))
+            elif word == "keys":
+                keys.append([n.strip() for n in rest.split(",")])
+        for name, where in scripts:
+            made = name + "_" if name in TCL_WORDS else name
+            self.names[name] = self.exports(self.new_name(made))
+            if made != name:
+                self.note(f"the script {name} is {self.names[name]} here, {name} is a command of Tcl: the names of the header follow", where)
+        for name, where in groups:
+            if name not in self.group_names:
+                self.group_names[name] = self.new_name(name if name not in self.taken else name + "_")
+                if self.group_names[name] != name:
+                    self.note(f"the group {name} is {self.group_names[name]} here: a script has that name", where)
+        for name, _ in labels:
+            made = name[0].upper() + name[1:]
+            self.names[name] = self.new_name(made if made not in self.taken else made + "_")
+        named = set(self.group_names) | {n for n, _ in scripts}
+        self.pieces = {names[0]: self.new_name(f"Keys_{names[0]}") for names in keys if len(names) == 1 and names[0] not in named}
 
-    def run(self):
-        current = None      # the block steps go into
-        in_keys = None
-        hit_open = False
-        for number, raw in enumerate(self.text.splitlines(), 1):
-            where = f"{self.src}:{number}"
-            line, _, note = raw.partition("#")
-            line = line.strip()
-            note = note.strip()
+    # --- the text --------------------------------------------------------------------------------------------------
+
+    def translated(self):
+        self.find_names()
+        try:
+            self.read()
+        except (AttributeError, IndexError, KeyError, ValueError) as e:
+            raise AnimError(f"{self.where}: not a statement as the assembler of .anim takes it") from e
+        self.ends()
+        self.hits_together()
+        return self.written()
+
+    def read(self):
+        """Every line of the text, a statement each."""
+        block, in_keys, begun = None, None, False
+        for number_, raw in enumerate(self.text.splitlines(), 1):
+            where = self.where = f"{self.source}:{number_}"
+            line, _, beside = raw.partition("#")
+            line, beside = line.strip(), beside.strip()
             if not line:
-                if note:
-                    self.pending.append(note)
+                self.comments.append(beside if "#" in raw else None)
                 continue
+            if not begun:
+                begun = True
+                self.first_comments()
             word, _, rest = line.partition(" ")
             rest = rest.strip()
-            if word != "hit":
-                hit_open = False
             if in_keys is not None and word in KEYS_WORDS:
-                in_keys += [(None, c) for c in self.flush()]
-                in_keys.append((self.keys_line(line, where), note))
+                in_keys.append((self.flush(), self.keys_line(line, where), self.comment(beside)))
                 continue
-            if word in STATEMENTS:
+            if word in DECLARATIONS:
                 in_keys = None
             if word == "keys":
-                in_keys = []
-                self.keys.append(([n.strip() for n in rest.split(",")], in_keys, self.flush() + ([note] if note else [])))
-                current = None
-                continue
-            if word in ("event", "define", "table", "game"):
-                self.top += [f"# {c}" for c in self.flush()]
-            elif word in ("pockets", "stack", "group", "take", "on"):
-                self.decls += [f"# {c}" for c in self.flush()]
-            if word == "event":
-                for e in (x.strip() for x in rest.split(",")):
-                    self.event(e)
-            elif word == "define":
-                m = re.fullmatch(r"(\w+)\s+(.+)", rest)
-                self.const_ctx = True
-                v = self.expr(m.group(2), where)
-                self.const_ctx = False
-                value = v.literal if v.literal is not None else f"[expr {{{v.text}}}]"
-                self.defines[m.group(1)] = v.kind
-                self.top.append(f"const {m.group(1)} {value}" + (f"  ;# {note}" if note else ""))
-            elif word == "table":
-                m = re.fullmatch(r"(\w+)\s+(.+)", rest)
-                values = split_top(m.group(2)) if "," in m.group(2) else m.group(2).split()
-                values = [self.constant_word(v, where) for v in values]
-                self.tables[m.group(1)] = values
-                self.top.append(f"const {m.group(1)} {{{' '.join(values)}}}" + (f"  ;# {note}" if note else ""))
-            elif word == "game":
-                self.games += rest.split()
-            elif word == "param":
-                m = re.fullmatch(r"(\w+)\s+(.+)", rest)
-                self.params.append((m.group(1), self.constant_word(m.group(2), where), self.flush() + ([note] if note else [])))
-                self.param_names.add(m.group(1))
-            elif word in ("pockets", "stack"):
-                self.decls.append(f"{word} {self.constant_word(rest, where)}")
-            elif word == "group":
-                name, _, members = rest.partition(":")
-                self.groups[name.strip()] = [m.strip() for m in members.split(",") if m.strip()]
-            elif word == "take":
-                self.take_rule(rest, where)
-            elif word == "on":
-                m = re.fullmatch(r"(\w+)\s*:\s*(\w+)\s*->\s*(\w+)\s+(now|branch|end)", rest)
-                if not m:
-                    raise TclError(f"{where}: on <event>: <script or group> -> <script> now|branch|end")
-                self.decls.append(("on", self.event(m.group(1)), m.group(2), m.group(3), m.group(4)))
+                in_keys, block = [], None
+                self.keys.append(([n.strip() for n in rest.split(",")], in_keys, self.flush() + self.beside(beside)))
             elif word in ("script", "label"):
-                current = [rest, word == "label", [], self.flush() + ([note] if note else [])]
-                self.blocks.append(current)
+                if block:
+                    self.last_comments(block)
+                block = Block(rest, word == "label", self.flush() + self.beside(beside))
+                self.blocks.append(block)
+            elif word in DECLARATIONS:
+                self.declaration(word, rest, beside, where)
+            elif block is None:
+                raise AnimError(f"{where}: '{word}' outside a script")
             else:
-                if current is None:
-                    raise TclError(f"{where}: '{word}' outside a script")
-                current[2] += [f"# {c}" for c in self.flush()]
-                out = self.step(word, rest, where, current, hit_open)
-                hit_open = word == "hit"
-                for k, o in enumerate(out):
-                    current[2].append(o + (f"  ;# {note}" if note and k == len(out) - 1 else ""))
-        self.decls += [f"# {c}" for c in self.flush()]
-        return self.write()
+                block.lines += self.flush()
+                made = self.step(word, rest, where, block)
+                self.enter(block, word, rest)
+                block.lines += self.flush_todos() + made[:-1] + [made[-1] + self.after(beside)]
 
-    def flush(self):
-        out, self.pending = self.pending, []
+    def beside(self, text):
+        return [f"# {self.comment(text)}"] if text else []
+
+    def after(self, *texts):
+        said = self.comment("; ".join(t for t in texts if t))
+        return f"  ;# {said}" if said else ""
+
+    def first_comments(self):
+        """The paragraphs the text begins with, but the one its first statement follows, are of the whole."""
+        while None in self.comments:
+            at = self.comments.index(None)
+            self.title += [f"# {self.comment(c)}" for c in self.comments[:at]] + [""]
+            self.comments = self.comments[at + 1:]
+
+    def last_comments(self, block):
+        """Comments right after the last statement of a block, with a blank line after them, are of that block."""
+        if None in self.comments[1:] and self.comments[0] is not None:
+            at = self.comments.index(None)
+            rest, self.comments = self.comments[at:], self.comments[:at]
+            block.lines += self.flush()
+            self.comments = rest
+
+    def declaration(self, word, rest, beside, where):
+        if word == "event":
+            self.event_comments += self.flush() + self.beside(beside)
+            for name in rest.split(","):
+                self.event(name.strip())
+        elif word == "game":
+            self.event_comments += self.flush() + self.beside(beside)
+            self.games += rest.split()
+        elif word == "define":
+            name, text = rest.split(None, 1)
+            v, said = self.constant(text, where)
+            self.head += self.flush() + self.flush_todos() + [f"const {name} {Formulas.word(v)}" + self.after(said, beside)]
+            self.consts[name] = V(f"${name}", "atom", v.kind, v.low, v.high, v.value, folds=True)
+        elif word == "table":
+            name, text = rest.split(None, 1)
+            values = [self.constant(v, where)[0].value for v in (split_top(text) if "," in text else text.split())]
+            if None in values:
+                raise AnimError(f"{where}: table {name}: a list of constants in Tcl is of numbers alone: write the value of the pack's constant")
+            self.tables[name] = [half_away(v) for v in values]
+            self.head += self.flush() + [f"const {name} {{{' '.join(map(str, self.tables[name]))}}}" + self.after(beside)]
+        elif word == "param":
+            name, text = rest.split(None, 1)
+            made, said = self.whole_constant(text, where)
+            self.params[name] = name + "_" if name in HIDDEN else name
+            if name in HIDDEN:
+                self.note(f"the param {name} is {name}_ here, {name} is of the actor: so must say the kinds that read its.{name} or give it "
+                          "(appear ... with), and the names of the header follow", where)
+            self.initial += self.flush() + self.flush_todos() + [f"set {self.params[name]} {made}" + self.after(said, beside)]
+        else:
+            self.declared.append((word, self.flush() + self.wrapped(self.rule(word, rest, where), self.after(beside))))
+
+    def rule(self, word, rest, where):
+        """A declaration after the class."""
+        if word in ("pockets", "stack"):
+            return [word, self.whole_constant(rest, where)[0]]
+        if word == "group":
+            name, _, members = rest.partition(":")
+            members = [m.strip() for m in members.split(",") if m.strip()]
+            return ["group", self.group_names[name.strip()]] + [self.names.get(m, m) for m in members]
+        if word == "on":
+            m = re.fullmatch(r"(\w+)\s*:\s*(\w+)\s*->\s*(\w+)\s+(now|branch|end)", rest)
+            event, source, target, when = m.groups()
+            return ["on", self.event(event), self.source_of(source), self.names.get(target, target), when]
+        m = re.fullmatch(r"on\s+(\w+)\s*:\s*(.+)", rest)
+        how, *more = split_top(m.group(2))
+        out = ["take", self.event(m.group(1))] + how.split()
+        if "draw" in out[3:]:
+            out[3] = "-draw"
+        for part in more:
+            what, name = part.split()
+            out += [f"-{what}", self.event(name) if what == "event" else name]
         return out
 
-    def constant_word(self, text, where):
-        v = self.expr(text.strip(), where)
-        return self.word_of(v)
+    def source_of(self, name):
+        """A group or a script by its name, the group first, as in .anim."""
+        return self.group_names.get(name) or self.names.get(name, name)
 
-    def take_rule(self, rest, where):
-        m = re.fullmatch(r"on\s+(\w+)\s*:\s*(.+)", rest)
-        parts = split_top(m.group(2))
-        words = parts[0].split()
-        out = ["take", self.event(m.group(1)), words[0]]
-        if words[0] == "pockets" and len(words) == 3:
-            out += ["-draw", self.point(words[2])]
-        elif words[0] == "hand":
-            out.append(self.point(words[1]))
-        for part in parts[1:]:
-            what, _, name = part.partition(" ")
-            name = name.strip()
-            if what == "event":
-                out += ["-event", self.event(name)]
-            else:
-                if not name.isdigit():
-                    self.names["talk"].add(name)
-                out += ["-talk", name]
-        self.decls.append(" ".join(out))
+    @staticmethod
+    def wrapped(words, after=""):
+        """The words of a declaration as lines."""
+        lines = [words[0]]
+        for w in words[1:]:
+            if len(lines[-1]) + len(w) + 3 > WIDTH:
+                lines[-1] += " \\"
+                lines.append("   ")
+            lines[-1] += " " + w
+        # a comment beside a line that goes on would be a part of it
+        return lines[:-1] + [lines[-1] + after]
 
-    # --- steps -----------------------------------------------------------------------------------------------------
+    # --- the steps of a script -------------------------------------------------------------------------------------
 
-    def step(self, word, rest, where, current, hit_open):
+    def step(self, word, rest, where, block):
+        """A statement of a script as lines of its method."""
         args = rest.replace(",", " ").split()
-        w = lambda text, want="num": self.word(text, where, want)  # noqa: E731
-        if word == "frame":
-            if rest.startswith("("):
-                depth = 0
-                for k, c in enumerate(rest):
-                    depth += c == "("
-                    depth -= c == ")"
-                    if depth == 0:
-                        end = k
-                        break
-                pic = self.expr(rest[1:end], where)
-                return [f"frame {self.word_of(pic, 'int')} {self.time(rest[end + 1:], where)}"]
-            m = re.fullmatch(r"(\w+)\s+(.+?)(?:\s+at\s+(.+))?", rest)
-            out = f"frame {self.picture(m.group(1))} {self.time(m.group(2), where)}"
-            if m.group(3):
-                at = [w(a, "int") for a in split_top(m.group(3))]
-                out += f" -at {{{' '.join(at)}}}" if all(is_number(a) for a in at) else f" -at [list {' '.join(at)}]"
-            return [out]
-        if word in ("dx", "dy", "signal", "sound"):
-            return [f"{word} {w(rest, 'int')}"]
-        if word in ("flip", "branch", "hold", "vanish"):
+
+        def w(text, whole=False):
+            return self.word(text, where, whole)
+
+        def given(texts, whole=False):
+            """Values of a list: as it is written when they are numbers."""
+            made = [w(t, whole) for t in texts]
+            return made, all(re.fullmatch(r"-?[\d.]+", m) for m in made)
+
+        def pair(text):
+            """The two operands of a statement, by a comma when there is one."""
+            return split_top(text) if "," in text else text.split()
+
+        if word in ("branch", "flip", "hold", "vanish"):
             return [word]
         if word == "keep":
             return ["world keep"]
-        if word == "timer":
-            action, name = rest.split()
-            self.names["timer"].add(name)
-            return [f"timer {action} {name}"]
-        if word == "tint":
-            layer, rgb, amount = split_top(rest)
-            return [f"tint {w(layer, 'int')} {w(rgb, 'int')} {w(amount, 'int')}"]
+        if word in ("dx", "dy", "signal", "sound"):
+            return [f"{word} {w(rest, True)}"]
+        if word == "frame":
+            return [self.frame(rest, where, given)]
+        if word in ("set", "add"):
+            name, text = rest.split(None, 1)
+            to = f"::game({name[9:]})" if name.startswith("game_var.") else self.params.get(name, name)
+            return [f"{'set' if word == 'set' else 'incr'} {to} {w(text, True)}"]
+        if word == "goto":
+            m = re.fullmatch(r"(\w+)\s+if\s+(.+)", rest)
+            if m:
+                return [f"if {{{self.value(m.group(2), where).text}}} {{goto {self.names.get(m.group(1), m.group(1))}}}"]
+            return [f"goto {self.names.get(rest, rest)}"]
+        if word in ("velocity", "accel"):
+            return [f"{word} {self.words(pair(rest), where)}"]
         if word == "rotate":
             m = re.fullmatch(r"(to\s+)?(.+)", rest)
             return [f"rotate {w(m.group(2))}" + (" -to" if m.group(1) else "")]
-        if word in ("set", "add") and rest.startswith("game_var."):
-            m = re.fullmatch(r"game_var\.(\w+)\s+(.+)", rest)
-            self.names["var"].add(m.group(1))
-            return [f"{'set' if word == 'set' else 'incr'} ::game({m.group(1)}) {w(m.group(2), 'int')}"]
-        if word in ("set", "add"):
-            m = re.fullmatch(r"(\w+)\s+(.+)", rest)
-            return [f"{'set' if word == 'set' else 'incr'} {m.group(1)} {w(m.group(2), 'int')}"]
-        if word == "music":
-            words = rest.split()
-
-            def ms(text):
-                m = re.fullmatch(r"(\d+)(ms|s)", text)
-                return str(int(m.group(1)) * (1000 if m.group(2) == "s" else 1))
-            if words[0] == "volume":
-                out = f"music volume {words[1].rstrip('%')}"
-                return [out + (f" -fade {ms(words[2])}" if len(words) == 3 else "")]
-            if words[0] == "stop":
-                return ["music stop" + (f" -fade {ms(words[1])}" if len(words) == 2 else "")]
-            self.names["music"].add(words[0])
-            return [f"music play {words[0]}" + (f" -fade {ms(words[1])}" if len(words) == 2 else "")]
-        if word in ("velocity", "accel"):
-            xy = split_top(rest) if "," in rest else rest.split()
-            return [f"{word} {w(xy[0])} {w(xy[1])}"]
-        if word == "contact" and rest.split()[0] not in ("on", "off"):
-            words = rest.split()
-            mask = self.mask(words[0])
-            if words[1:] == ["off"]:
-                return [f"contact unwatch {mask}"]
-            out = f"contact watch {mask} {words[1]}"
-            i = 2
-            if words[i] == "within":
-                out += f" -within {w(words[i + 1], 'int')}"
-                i += 2
-            first = None
-            if len(words) >= i + 3 and words[-3:-1] == ["first", "within"]:
-                first = w(words[-1], "int")
-                words = words[:-3]
-            while i < len(words):
-                out += f" -{words[i]} {self.event(words[i + 1])}"
-                i += 2
-            if first is not None:
-                out += f" -first {first}"
-            return [out]
-        if word == "contact":
-            words = rest.split()
-            return ["contact " + " ".join([words[0]] + [self.event(e) for e in words[1:]])]
         if word == "path":
             m = re.fullmatch(r"x\s*:\s*(.+)", rest)
-            xy = split_top(m.group(1))
-            ex = self.expr(xy[0], where, t=True)
-            ey = self.expr(re.sub(r"^y\s*:\s*", "", xy[1]), where, t=True)
-            name = self.uniq(f"{current[0]}_path")
-            self.extra.append((f"{name}x", "t", [f"expr {{{ex.text}}}"]))
-            self.extra.append((f"{name}y", "t", [f"expr {{{ey.text}}}"]))
-            return [f"path {name}x {name}y"]
-        if word == "hit":
-            words = rest.split()
-            mask, i, on = self.mask(words[0]), 2, []
-            while i < len(words) and words[i] not in ("damage", "event", "recoil"):
-                on.append(self.mask(words[i]))
-                i += 1
-            opts = []
-            while i < len(words):
-                if words[i] == "damage":
-                    opts.append(f"-damage {w(words[i + 1], 'int')}")
-                else:
-                    opts.append(f"-{words[i]} {self.event(words[i + 1])}")
-                i += 2
-            return [" ".join(["hit", mask] + opts + on)]
-        if word == "carry":
-            return [f"carry {self.point(args[0])} {self.picture(args[1])}"]
-        if word == "release":
-            parts = rest.split(None, 1)
-            xy = (split_top(parts[1]) if "," in parts[1] else parts[1].split()) if len(parts) > 1 else []
-            return [" ".join(["release", self.point(parts[0])] + [w(v) for v in xy])]
-        if word == "shoot":
-            m = re.fullmatch(r"(\w+)\s+(\w+)\s*(.*)", rest)
-            tail = m.group(3).strip()
-            xy = (split_top(tail) if "," in tail else tail.split()) if tail else []
-            return [" ".join(["shoot", self.point(m.group(1)), self.kind(m.group(2))] + [w(v) for v in xy])]
-        if word == "stow":
-            return [f"pocket stow {self.point(args[0])}"]
-        if word == "draw":
-            return [f"pocket draw {self.point(args[0])} {self.kind(args[1])}"]
-        if word == "tell" and rest.split()[0] == "cell":
-            xs = split_top(rest[4:].strip())
-            out = f"cell tell {w(xs[0], 'int')} {self.event(xs[1])}"
-            return [out + (f" {w(xs[2], 'int')}" if len(xs) == 3 else "")]
-        if word == "tell":
-            return [f"tell holder {self.event(rest.split()[1])}"]
-        if word in ("press", "clear"):
-            return [f"cell {word} {w(rest, 'int')}"]
-        if word == "appear":
-            body, split, given = re.sub(r"\s+with\s+", "\0", rest, count=1).partition("\0")
-            xs = split_top(body)
-            out = f"appear {self.kind(xs[0])} {self.event(xs[1])} {w(xs[2])} {w(xs[3])}"
-            if len(xs) == 5:
-                out += " -left"
-            if split:
-                pairs = []
-                for item in split_top(given):
-                    name, _, value = item.partition("=")
-                    pairs += [name.strip(), w(value.strip(), "int")]
-                out += f" -with {{{' '.join(pairs)}}}" if all(is_number(p) for p in pairs[1::2]) else f" -with [list {' '.join(pairs)}]"
-            return [out]
-        if word == "sense":
-            return self.sense(rest, where, current)
+            x, y = split_top(m.group(1))
+            made = [self.helper(f"{block.name}_{axis}", "t", [f"expr {{{self.value(text, where, path=True).text}}}"])
+                    for axis, text in (("x", x), ("y", re.sub(r"^y\s*:\s*", "", y)))]
+            return [f"path {' '.join(made)}"]
         if word == "steer":
-            way, _, tail = rest.partition(" ")
-            before, link, after = STEER[way]
-            m = re.fullmatch(rf"(.+?)\s+{link}\s+(.+)", tail.strip())
-            first, second = split_top(m.group(1)), split_top(m.group(2))
+            way, tail = rest.split(None, 1)
+            m = re.fullmatch(rf"(.+?)\s+{STEER[way][2]}\s+(.+)", tail)
+            numbers = self.words(split_top(m.group(1)), where)
             if way == "wander":
-                return [f"set {second[0]} [steer wander {' '.join(w(v) for v in first)} ${second[0]}]"]
-            return [f"steer {way} {' '.join(w(v) for v in first + second)}"]
+                angle = self.params.get(m.group(2), m.group(2))
+                return [f"set {angle} [steer wander {numbers} ${angle}]"]
+            return [f"steer {way} {numbers} {self.words(split_top(m.group(2)), where)}"]
         if word == "masks":
-            return ["masks " + " ".join(self.mask(a) for a in args)]
-        if word == "goto" and re.search(r"\sif\s", rest):
-            m = re.fullmatch(r"(\w+)\s+if\s+(.+)", rest)
-            return [f"if {{{self.expr(m.group(2), where).text}}} {{goto {m.group(1)}}}"]
-        if word == "goto":
-            return [f"goto {rest}"]
-        if word == "go":
-            # the rules of a map (dgx_ge_graph.py): out by an exit of the graph
-            self.names["exit"].add(rest)
-            return [f"go {rest}"]
-        raise TclError(f"{where}: no such statement '{word}'")
+            return [" ".join(["masks"] + [self.mask(a) for a in args])]
+        if word == "contact":
+            return [self.contact(rest.split(), where)]
+        if word == "hit":
+            m = re.fullmatch(r"(\S+)\s+on\s+(.+?)((?:\s+(?:damage|event|recoil)\s+\S+)*)", rest)
+            options = m.group(3).split()
+            said = [f"-{what} {w(value, True) if what == 'damage' else self.event(value)}" for what, value in zip(options[::2], options[1::2])]
+            return [" ".join(["hit", self.mask(m.group(1))] + said + [self.mask(a) for a in m.group(2).split()])]
+        if word == "carry":
+            return [f"carry {args[0]} {args[1]}"]
+        if word in ("release", "shoot"):
+            named = 1 if word == "release" else 2
+            parts = rest.split(None, named)
+            numbers = [w(v) for v in pair(parts[named])] if len(parts) > named else []
+            return [" ".join([word] + parts[:named] + numbers)]
+        if word in ("draw", "stow"):
+            return [f"pocket {word} {' '.join(args)}"]
+        if word == "timer":
+            return [f"timer {rest}"]
+        if word == "music":
+            return [self.music(args)]
+        if word == "tint":
+            return [f"tint {' '.join(w(v, True) for v in split_top(rest))}"]
+        if word == "tell" and args[0] == "cell":
+            cell, event, *value = split_top(rest[4:].strip())
+            return [" ".join(["cell tell", w(cell, True), self.event(event)] + [w(v, True) for v in value])]
+        if word == "tell":
+            return [f"tell holder {self.event(args[1])}"]
+        if word in ("press", "clear"):
+            return [f"cell {word} {w(rest, True)}"]
+        if word == "appear":
+            return [self.appear(rest, where, given)]
+        if word == "sense":
+            return [self.sense(rest, where, block)]
+        raise AnimError(f"{where}: no such statement '{word}'")
 
-    def time(self, text, where):
-        v = self.expr(without_ms(text), where)
-        return self.word_of(v, "int")
+    def frame(self, rest, where, given):
+        if rest.startswith("("):
+            depth = 0
+            for end, c in enumerate(rest):
+                depth += (c == "(") - (c == ")")
+                if depth == 0:
+                    break
+            return f"frame {self.word(rest[1:end], where, True)} {self.word(without_ms(rest[end + 1:]), where, True)}"
+        m = re.fullmatch(r"(\w+)\s+(.+?)(?:\s+at\s+(.+))?", rest)
+        out = f"frame {m.group(1)} {self.word(without_ms(m.group(2)), where, True)}"
+        if m.group(3):
+            at, numbers = given(split_top(m.group(3)), True)
+            out += f" -at {{{' '.join(at)}}}" if numbers else f" -at [list {' '.join(at)}]"
+        return out
 
-    def sense(self, rest, where, current):
-        m = re.fullmatch(r"(\w+)\s+within\s+(.+?)(\s+seen)?(?:\s+where\s+(.+?))?\s+into\s+(.+)", rest)
-        target = m.group(1)
-        if target not in ("any", "cell"):
-            self.kind(target)
-        base = self.uniq(f"{current[0]}_sense")
-        radius = self.word(m.group(2), where)
-        outs, copies = [], []
-        for item in split_top(m.group(5)):
-            name, eq, value = item.partition("=")
-            name = name.strip()
-            if eq:
-                copies.append(f"set {name} {self.word_of(self.expr(value.strip(), where), 'int')}")
+    def contact(self, words, where):
+        if words[0] in ("on", "off"):
+            return " ".join(["contact", words[0]] + [self.event(e) for e in words[1:]])
+        if words[1] == "off":
+            return f"contact unwatch {self.mask(words[0])}"
+        out = ["contact watch", self.mask(words[0]), words[1]]
+        first = words[-1] if words[-3:-1] == ["first", "within"] else None
+        for what, value in zip(words[2::2], words[3::2]):
+            if what in ("on", "off"):
+                out.append(f"-{what} {self.event(value)}")
+            elif what == "within":
+                out.append(f"-within {self.word(value, where, True)}")
             else:
-                outs.append(name)
-        body = [f"set {n} ${a}" for n, a in zip(outs, ("found_d", "found_dx", "found_dy")) if n != "_"]
-        if copies:
-            body.append("if {$found_d >= 0} {" + "; ".join(copies) + "}")
-        self.extra.append((f"{base}_into", "found_d found_dx found_dy", body or ["return"]))
-        seen = " -seen" if m.group(3) else ""
-        if m.group(4):
-            cond = self.expr(m.group(4), where)
-            self.extra.append((f"{base}_where", "", [f"expr {{{cond.text}}}"]))
-            return [f"sense where {target} {radius} {base}_where {base}_into{seen}"]
-        return [f"sense find {target} {radius} {base}_into{seen}"]
+                break
+        return " ".join(out + ([f"-first {self.word(first, where, True)}"] if first else []))
 
-    # --- keys rules ------------------------------------------------------------------------------------------------
+    @staticmethod
+    def music(words):
+        def ms(text):
+            return text[:-2] if text.endswith("ms") else str(1000 * int(text[:-1]))
+        named = 2 if words[0] == "volume" else 1
+        out = " ".join(["music"] + ([] if words[0] in ("stop", "volume") else ["play"]) + [n.rstrip("%") for n in words[:named]])
+        return out + (f" -fade {ms(words[named])}" if len(words) > named else "")
+
+    def appear(self, rest, where, given):
+        body, *pairs = re.split(r"\s+with\s+", rest, maxsplit=1)
+        kind, event, x, y, *left = split_top(body)
+        out = f"appear {kind} {self.event(event)} {self.word(x, where)} {self.word(y, where)}" + (" -left" if left else "")
+        if not pairs:
+            return out
+        names, values = zip(*(re.split(r"\s*=\s*", item, maxsplit=1) for item in split_top(pairs[0])))
+        self.other = kind
+        names = [self.its_name(n, where) for n in names]
+        values, numbers = given(values, True)
+        listed = " ".join(f"{n} {v}" for n, v in zip(names, values))
+        return out + (f" -with {{{listed}}}" if numbers else f" -with [list {listed}]")
+
+    def sense(self, rest, where, block):
+        m = re.fullmatch(r"(\w+)\s+within\s+(.+?)(\s+seen)?(?:\s+where\s+(.+?))?\s+into\s+(.+)", rest)
+        kind, radius, seen, condition, into = m.groups()
+        self.other = kind
+        arguments = [self.argument(a) for a in ("found", "dx", "dy")]
+        outs, copies = [], []
+        for item in split_top(into):
+            name, is_copy, text = (t.strip() for t in item.partition("="))
+            to = self.params.get(name, name)
+            if is_copy:
+                copies.append(f"    set {to} {self.word(text, where, True)}")
+            elif name != "_":
+                outs.append(f"set {to} ${arguments[len(outs)]}")
+            else:
+                outs.append(None)
+        lines = [o for o in outs if o] + ([f"if {{${arguments[0]} >= 0}} {{"] + copies + ["}"] if copies else [])
+        out = ["sense", "where" if condition else "find", kind, self.word(radius, where)]
+        if condition:
+            out.append(self.helper(f"{block.name}_fits", "", [f"expr {{{self.value(condition, where).text}}}"]))
+        out.append(self.helper(f"{block.name}_found", " ".join(arguments), lines))
+        return " ".join(out + ["-seen"] * bool(seen))
+
+    # --- the rules of keys -----------------------------------------------------------------------------------------
 
     def keys_line(self, line, where):
+        """(actions, condition, what a person must look at) of a line, or (piece,) of an include; an action None is a stop."""
         word, _, rest = line.partition(" ")
         if word == "include":
-            return f"if {{[my keys_{rest.strip()}]}} {{return 1}}"
+            if rest.strip() not in self.pieces:
+                raise AnimError(f"{where}: include {rest.strip()}: no piece of the rules of keys has that name")
+            return (rest.strip(),)
         m = re.fullmatch(r"(.*?)\s+if\s+(.+)", line)
-        actions, condition = (m.group(1), m.group(2)) if m else (line, None)
         done = []
-        for part in split_top(actions):
+        for part in split_top(m.group(1) if m else line):
             what, _, operand = part.partition(" ")
-            operand = operand.strip()
-            if what == "stop":
-                done.append("return 1")
-            elif what == "event":
-                done.append(f"send {self.event(operand)}")
-            elif what == "signal":
-                done.append(f"signal {self.word(operand, where, 'int')}")
-            elif what == "use":
-                done.append("key use " + " ".join(operand.replace(",", " ").split()))
-        body = "; ".join(done)
-        if condition is None:
-            return body
-        return f"if {{{self.expr(condition, where).text}}} {{{body}}}"
+            done.append(None if what == "stop" else f"send {self.event(operand.strip())}" if what == "event"
+                        else f"signal {self.word(operand, where, True)}" if what == "signal" else "key use " + " ".join(operand.replace(",", " ").split()))
+        condition = self.value(m.group(2), where).text if m else None
+        return done, condition, self.flush_todos()
+
+    def stops(self, piece):
+        """Whether a piece may end the rules."""
+        lines = next(lines for names, lines, _ in self.keys if names == [piece])
+        return any(self.stops(line[0]) if len(line) == 1 else None in line[0] for _, line, _ in lines)
+
+    def keys_method(self, names, lines, comments):
+        piece = names[0] in self.pieces and len(names) == 1
+        stop, body = "return 1" if piece else "return", []
+        for before, line, beside in lines:
+            body += before
+            if len(line) == 1:
+                called = f"my {self.pieces[line[0]]}"
+                made = [f"if {{[{called}]}} {{{stop}}}" if self.stops(line[0]) else called]
+            else:
+                actions, condition, todos = line
+                body += todos
+                actions = [stop if a is None else a for a in actions]
+                made = [f"if {{{condition}}} {{{'; '.join(actions)}}}"] if condition else ["; ".join(actions)]
+                if condition and len(made[0]) + 8 > WIDTH:
+                    made = [f"if {{{condition}}} {{"] + [f"    {a}" for a in actions] + ["}"]
+            body += made[:-1] + [made[-1] + self.after(beside)]
+        if piece and self.stops(names[0]):
+            body.append("return 0")
+        return comments, self.pieces[names[0]] if piece else self.new_name(f"keys_{names[0]}"), body
+
+    # --- what is of the whole text ---------------------------------------------------------------------------------
+
+    def enter(self, block, word, rest):
+        """What a statement does to where the script goes on and to the hits of the step."""
+        at = len(block.lines)
+        if word == "goto":
+            block.steps.append(("goto", rest.split()[0], len(rest.split()) == 1, at))
+        elif word == "hold":
+            block.steps.append(("hold",))
+        elif word == "hit":
+            block.steps.append(("hit", at))
+        else:
+            block.steps.append(("clear",) if word in ("frame", "masks") else ("step",))
+
+    def flows(self):
+        """Every way from a block into another that keeps the script the actor is in: (block, the count of its steps till then, block)."""
+        by_name = {b.name: b for b in self.blocks}
+        for k, b in enumerate(self.blocks):
+            for i, s in enumerate(b.steps):
+                if s[0] == "goto" and s[1] in by_name and by_name[s[1]].label:
+                    yield b, i, by_name[s[1]]
+            if not b.last() and k + 1 < len(self.blocks):
+                yield b, len(b.steps), self.blocks[k + 1]
+
+    def ends(self):
+        """The end of every method: a script begins again there by itself, so a goto to it is not written."""
+        flows, more = list(self.flows()), True
+        while more:
+            more = False
+            for b, _, to in flows:
+                if not b.active <= to.active:
+                    to.active |= b.active
+                    more = True
+        for k, b in enumerate(self.blocks):
+            last = b.last()
+            if last and last[0] == "goto" and b.active == {last[1]} and len(b.steps) > 1:
+                at = last[3]
+                b.lines[at:at + 1] = [f"# {c}" for c in b.lines[at].split("  ;# ")[1:]]
+            elif not last and k + 1 < len(self.blocks):
+                b.lines.append(f"tailcall my {self.names[self.blocks[k + 1].name]}")
+            elif not last:  # past the end of its code an actor of .anim holds, unless the code of keys or take rules lies there
+                if self.keys or any(what == "take" for what, _ in self.declared):
+                    self.note(f"TODO: the script {b.name}, the last, ends with no goto and no hold: see where it is to go")
+                    b.lines.append("# TODO: the script ended with no goto and no hold: see where it is to go")
+                b.lines.append("hold")
+
+    def hits_together(self):
+        """Hits said apart in one step: in .anim the later took the place of the earlier, in Tcl all of a step go together."""
+        flows, more = list(self.flows()), True
+
+        def after(b, count):
+            said = b.hits
+            for s in b.steps[:count]:
+                said = s[0] == "hit" or said and s[0] != "clear"
+            return said
+
+        while more:
+            more = False
+            for b, count, to in flows:
+                if after(b, count) and not to.hits:
+                    to.hits = more = True
+        for b in self.blocks:
+            told, i = [], 0
+            while i < len(b.steps):
+                end = i
+                while end < len(b.steps) and b.steps[end][0] == "hit":
+                    end += 1
+                if end > i:
+                    if after(b, i):
+                        told.append((b.steps[i][1], "the hits said before in this step were over with these in .anim: here they stay, and go together"))
+                    if end - i > HITS_MAX:
+                        told.append((b.steps[i][1], f"{end - i} hits at once: an actor has {HITS_MAX}, unless the game's build gives it more"))
+                i = max(end, i + 1)
+            for at, text in reversed(told):
+                b.lines.insert(at, f"# TODO: {text}")
+                self.note(f"TODO: {text} ({b.name})")
 
     # --- the file --------------------------------------------------------------------------------------------------
 
-    def write(self):
-        out = []
-        out.append(f"# {self.cls}: translated from {self.src} by tools/dgx_ge_anim_tcl.py")
-        if self.events:
-            out.append(f"enum event {' '.join(self.events)}")
-        if self.games:
-            out.append(f"enum game {' '.join(self.games)}")
-        out += self.top
-        out.append("")
-        out.append(f"oo::class create {self.cls} {{")
-        variables = [p[0] for p in self.params] + sorted(r for r in self.reads if r not in self.param_names)
-        if variables:
-            out.append(f"    variable {' '.join(variables)}")
-        for name, value, notes in self.params:
-            out += [f"    # {name}: {c}" for c in notes]
-        inits = [f"set {name} {value}" for name, value, _ in self.params if value not in ("0", "-0")]
-        if inits:
-            out.append(f"    constructor {{}} {{{'; '.join(inits)}}}")
-        unexported = []
-        for k, (name, label, lines, header) in enumerate(self.blocks):
-            body = [l for l in lines]
-            code = [l for l in body if not l.startswith("#")]
-            last = code[-1].split()[0] if code else None
-            if last not in ("goto", "hold") and k + 1 < len(self.blocks):
-                body.append(f"tailcall my {self.blocks[k + 1][0]}")
-            out.append("")
-            out += [f"    # {c}" for c in header]
-            out.append(f"    method {name} {{}} {{")
-            out += [f"        {l}" for l in body]
-            out.append("    }")
-            if label and name[:1].islower():
-                unexported.append(name)
-            if not label and not name[:1].islower():
-                out.append(f"    export {name}")
-        for names, lines, notes in self.keys:
-            method = f"keys_{names[0]}"
-            out.append("")
-            out += [f"    # {c}" for c in notes]
-            out.append(f"    method {method} {{}} {{")
-            for text, comment in lines:
-                if text is None:
-                    out.append(f"        # {comment}")
-                else:
-                    out.append(f"        {text}" + (f"  ;# {comment}" if comment else ""))
-            out.append("        return 0")
-            out.append("    }")
-        for name, params, body in self.extra:
-            out.append(f"    method {name} {{{params}}} {{{'; '.join(body)}}}")
-            unexported.append(name)
-        if unexported:
-            out.append("")
-            out.append(f"    unexport {' '.join(unexported)}")
-        out.append("}")
-        out.append("")
-        scripts = [b[0] for b in self.blocks if not b[1]]
-        for name, members in self.groups.items():
-            out.append(f"group {name} {' '.join(members)}")
-        for d in self.decls:
-            if isinstance(d, tuple):
-                out.append(f"on {d[1]} {d[2]} {d[3]} {d[4]}")
-            else:
-                out.append(d)
-        pieces = {names[0] for names, _, _ in self.keys if len(names) == 1 and names[0] not in scripts and names[0] not in self.groups}
-        for names, _, _ in self.keys:
-            if names[0] in pieces:
-                continue
-            out.append(f"keys keys_{names[0]} {' '.join(names)}")
-        return "\n".join(out) + "\n"
+    @staticmethod
+    def method(name, arguments, lines, comments=()):
+        line = f"method {name} {{{arguments}}} {{{''.join(lines)}}}"
+        if not lines or lines[0].startswith("expr ") and len(line) + 4 <= WIDTH:
+            return [line]
+        return ["", *comments] + [f"method {name} {{{arguments}}} {{"] + [f"    {line}" if line else "" for line in lines] + ["}"]
 
-    def names_tcmd(self):
-        """The names of the pack the text uses, each with a number made up: for dgx_tclc alone."""
-        out = [f"# the names of the pack {self.src} uses, numbers made up: for dgx_tclc to check the translation alone"]
-        for enum in ("image", "mask", "point", "kind", "music", "talk", "timer", "exit"):
-            members = sorted(self.names[enum] - {"none"})
-            if enum == "image":
-                members.append("none")
-            if not members:
-                continue
-            out.append(f"enum {enum} " + " ".join(f"{{{m} {-1 if m == 'none' else k}}}" for k, m in enumerate(members)))
-        for k, name in enumerate(sorted(self.names["const"] - self.names["image"])):
-            out.append(f"const {name} {k + 1}")
-        if self.names["var"]:
-            out.append("struct game dgx_ge_game_vars_t " + " ".join(f"{{{v} int32}}" for v in sorted(self.names["var"])))
-        return "\n".join(out) + "\n"
+    def written(self):
+        body = []
+        if self.params:
+            body += self.wrapped(["variable"] + list(self.params.values()))
+        if self.reads:
+            body += self.wrapped(["variable"] + sorted(self.reads))
+        if self.params:
+            body += ["constructor {} {"] + [f"    {line}" if line else "" for line in self.initial] + ["}"]
+        for b in self.blocks:
+            body += self.method(self.names[b.name], "", b.lines, b.comments)
+        for (arguments, lines), name in self.helpers.items():
+            made = self.method(name, arguments, lines)
+            body += made if made[0] == "" or body[-1].startswith(f"method {name.rpartition('_')[0]}_") else [""] + made
+        rows = []
+        for names, lines, comments in self.keys:
+            comments, name, made = self.keys_method(names, lines, comments)
+            body += self.method(name, "", made, comments)
+            if name not in self.pieces.values():
+                rows += self.wrapped(["keys", name] + [self.source_of(n) for n in names])
+        if self.exported:
+            body += [""] + self.wrapped(["export"] + self.exported)
+        out = [f"# {self.cls}: translated from {self.source} by tools/dgx_ge_anim_tcl.py", ""] + self.first_lines()
+        out += ["", f"oo::class create {self.cls} {{"] + [f"    {line}" if line else "" for line in body] + ["}", ""]
+        # Tcl takes a group before the rules that name it, .anim wherever it stands
+        out += [line for groups in (True, False) for what, lines in self.declared if (what == "group") == groups for line in lines]
+        out += self.flush() + rows
+        text = "\n".join(line.rstrip() for line in out) + "\n"
+        return re.sub(r"\n{3,}", "\n\n", re.sub(r"\{\n\n+", "{\n", text)).rstrip("\n") + "\n"
+
+    def first_lines(self):
+        """What stands before the class: the comments of the whole, the events, the questions, the constants."""
+        out = self.title + self.event_comments
+        for what, names in (("event", self.events), ("game", self.games)):
+            if names:
+                out += self.wrapped(["enum", what] + names)
+        return out + self.head
 
 
-def half_away(value):
-    return int(math.floor(abs(value) + 0.5)) * (1 if value >= 0 else -1)
+def translate(text, cls, source):
+    """The text of a kind in Tcl, the class cls, and what a person must know of it, a line each; source: its file, for both."""
+    t = Translator(text, cls, source)
+    return t.translated(), t.notes
 
 
 def main():
-    ap = argparse.ArgumentParser(description="An animation of DGX-GE (.anim) translated into Tcl of DGX")
+    ap = argparse.ArgumentParser(description="An animation of DGX-GE (.anim) translated into scripts in Tcl")
     ap.add_argument("anim")
-    ap.add_argument("-o", "--output")
-    ap.add_argument("--class", dest="cls", help="the name of the class: the kind as the pack names it (the file's name without .anim, in capitals)")
-    ap.add_argument("--names", help="write the names of the pack the text uses as a description file")
+    ap.add_argument("-o", "--output", help="the file to write (none: to the standard output)")
+    ap.add_argument("--class", dest="cls", help="the name of the class, which is the kind's in the pack (none: the file's, in capitals)")
     a = ap.parse_args()
-    name = a.cls or re.sub(r"\W", "_", a.anim.rsplit("/", 1)[-1].rsplit(".", 1)[0]).upper()
+    source = os.path.basename(a.anim)
     with open(a.anim, encoding="utf-8") as f:
-        t = Translator(f.read(), name, a.anim.rsplit("/", 1)[-1])
+        text = f.read()
     try:
-        text = t.run()
-    except TclError as e:
+        made, notes = translate(text, a.cls or re.sub(r"\W", "_", source.rsplit(".", 1)[0]).upper(), source)
+    except AnimError as e:
         sys.exit(str(e))
+    for note in notes:
+        print(note, file=sys.stderr)
     if a.output:
         with open(a.output, "w", encoding="utf-8") as f:
-            f.write(text)
+            f.write(made)
     else:
-        sys.stdout.write(text)
-    if a.names:
-        with open(a.names, "w", encoding="utf-8") as f:
-            f.write(t.names_tcmd())
+        sys.stdout.write(made)
 
 
 if __name__ == "__main__":

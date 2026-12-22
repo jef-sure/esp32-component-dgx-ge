@@ -38,6 +38,7 @@ static void on_error(void *arg, const char *message, const char *file, int line,
 }
 
 /* the lines of the log a call writes (stderr), into a file of its own, and how many hold text */
+__attribute__((unused)) /* not every test counts them */
 static int log_lines_with(void (*fn)(void *), void *arg, const char *text)
 {
     char  line[512];

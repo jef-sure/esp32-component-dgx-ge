@@ -54,7 +54,7 @@ UI_LIB  := $(BUILD)/libdgx_ui.a
 ENGINE_SRCS := $(addprefix $(ROOT)/src/, dgx_ge_image.c dgx_ge_frame.c dgx_ge_scene.c) $(UI_LIB)
 HEADERS := $(wildcard $(ROOT)/include/*.h) $(wildcard $(ROOT)/src/*.h) check.h
 
-all: $(addprefix run-, $(TESTS)) run-rules run-sprites run-scenes run-explain run-dialog-rules run-text-layout run-pack-rules run-palettes run-music-rules run-now-rules run-game-vars run-orient-rules run-keys-rules run-going-rules run-take-rules run-kinds run-new run-build-of-game run-log-statement
+all: $(addprefix run-, $(TESTS)) run-rules run-sprites run-scenes run-explain run-dialog-rules run-text-layout run-pack-rules run-palettes run-music-rules run-now-rules run-game-vars run-orient-rules run-keys-rules run-going-rules run-take-rules run-kinds run-translate run-new run-build-of-game run-log-statement
 
 $(BUILD)/dgx_ui/%.o: $(DGX_UI_ROOT)/src/%.c | $(BUILD)
 	@mkdir -p $(dir $@)
@@ -563,6 +563,22 @@ $(BUILD)/test_scripts: test_scripts.c test_tcl.h $(SCRIPTS_SRCS) $(TCL_GEN) $(BU
 
 run-test_scripts: $(BUILD)/test_scripts $(BUILD)/scripts/scripts.pack
 	./$(BUILD)/test_scripts $(BUILD)/scripts
+
+# scripts of .anim translated into Tcl (tools/dgx_ge_anim_tcl.py): what the translator writes; the kinds in .anim beside
+# the same translated, played by both machines; and the tapes of test_tcl_parity.c on its scripts translated
+TRANSLATED := $(addprefix $(BUILD)/translate/, was.pack now.pack kinds.txt tcl_parity.tcl)
+$(TRANSLATED) &: test_translate.py tcl_parity.tcl $(wildcard *.anim) $(ROOT)/tools/dgx_ge_anim_tcl.py $(PACK_TOOLS) $(wildcard $(ROOT)/src/tcl/*.tcmd) | $(BUILD)
+	CC=$(CC) DGX_DIR=$(abspath $(DGX)) XDG_CACHE_HOME=$(abspath $(BUILD))/cache $(PYTHON) -I test_translate.py $(BUILD)/translate
+
+$(BUILD)/test_translate: test_translate.c test_tcl.h $(SCRIPTS_SRCS) $(TCL_GEN) $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) $(CFLAGS) test_translate.c $(SCRIPTS_SRCS) -lm -o $@
+
+$(BUILD)/translate/tcl_parity.dgxt $(BUILD)/translate/tcl_parity.procs &: $(TRANSLATED) $(BUILD)/parity/parity.tcmd tcl_game.tcmd $(TCMDS) $(TCLC)
+	$(TCLC) $(addprefix -c ,$(TCMDS)) -c $(BUILD)/parity/parity.tcmd -c tcl_game.tcmd -g -p $(BUILD)/translate/tcl_parity.procs -o $(BUILD)/translate/tcl_parity.dgxt $(BUILD)/translate/tcl_parity.tcl
+
+run-translate: $(BUILD)/test_translate $(BUILD)/test_tcl_parity $(TRANSLATED) $(BUILD)/translate/tcl_parity.dgxt $(BUILD)/translate/tcl_parity.procs $(BUILD)/test.pack
+	./$(BUILD)/test_translate $(BUILD)/translate
+	./$(BUILD)/test_tcl_parity $(BUILD)/translate/tcl_parity.dgxt $(BUILD)/translate/tcl_parity.procs $(BUILD)/test.pack
 
 # every source of the engine compiled, no more than checked, with a log that is a statement as ESP-IDF's is, with the Tcl
 # of the engine and without, and with no machine of actors but that of Tcl; the touch of the display only with DGX-DI, as its test

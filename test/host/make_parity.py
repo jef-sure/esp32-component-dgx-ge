@@ -59,7 +59,7 @@ with open(os.path.join(out, "parity_anim.h"), "w", encoding="utf-8") as f:
 
 with open(os.path.join(out, "parity.tcmd"), "w", encoding="utf-8") as f:
     f.write("# made by make_parity.py: the names of the pack for tcl_parity.tcl\n")
-    numbered = {"image": IMAGES, "point": POINTS, "mask": MASKS, "kind": {"any": -1, "cell": -2, **dict([KIND])}, "exit": EXITS,
+    numbered = {"image": {**IMAGES, "none": -1}, "point": POINTS, "mask": MASKS, "kind": {"any": -1, "cell": -2, **dict([KIND])}, "exit": EXITS,
                 "timer": {name: i for i, name in enumerate(TIMERS)}, "music": {name: i for i, name in enumerate(MUSICS)}}
     for kind, members in numbered.items():
         f.write(f"enum {kind} " + " ".join(f"{{{name} {number}}}" for name, number in members.items()) + "\n")
