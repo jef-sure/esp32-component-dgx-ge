@@ -10,7 +10,7 @@
 #include "dgx_ge_pockets.h"
 #include "dgx_ge_step.h"
 #if DGX_GE_TCL
-#include "dgx_ge_actor_tcl.h"
+#include "dgx_ge_script.h"
 #endif
 
 /*
@@ -206,8 +206,9 @@ static void give_param(dgx_ge_actor_t *child, int i, int32_t v)
 /* The number of a param of a kind by its name; -1 none of it, as for any name of a kind whose names are not known (one of code). */
 static int param_named(const dgx_ge_anim_t *kind, dgx_tcl_str_t name)
 {
-    for (int i = 0; kind->param_names && i < kind->params; ++i)
-        if (strlen(kind->param_names[i]) == name.len && !memcmp(kind->param_names[i], name.text, name.len)) return i;
+    const char *of = kind->param_names;
+    for (int i = 0; of && i < kind->params; ++i, of += strlen(of) + 1)
+        if (strlen(of) == name.len && !memcmp(of, name.text, name.len)) return i;
     return -1;
 }
 
@@ -269,6 +270,9 @@ bool dgx_ge_anim_said_sound(const dgx_ge_sound_t *out, dgx_ge_anim_say_t what, u
 
 
 #define HEADER_BYTES 20u
+#if DGX_GE_TCL
+#define TCL_HEADER_BYTES 28u
+#endif
 /* steps made without a frame before a script is taken for one that never shows one */
 #define MAX_STEPS_WITHOUT_FRAME 256
 #if DGX_GE_TCL
@@ -293,7 +297,7 @@ static inline uint32_t u32_at(const uint8_t *p)
 }
 
 /*
- * The rules of a machine: of 12 by script, then event; of 13 by event, then source (a script, then the groups); each
+ * The rules of a machine: of 12 by script, then event; of 13 and 14 by event, then source (a script, then the groups); each
  * once (looked for by halves), to a script there is, from a script or a group there is, to be taken at a moment there is
  */
 static bool rules_ok(const uint8_t *matrix, uint32_t rules, unsigned version, uint32_t scripts, uint32_t events, uint32_t groups)
@@ -320,6 +324,12 @@ bool dgx_ge_anim_open(dgx_ge_anim_t *anim, const void *data, size_t size)
     memset(anim, 0, sizeof(*anim));
     const uint8_t *p = data;
     const unsigned version = p && size >= HEADER_BYTES ? u16_at(p + 4) : 0;
+    if (version == DGX_GE_ANIM_TCL_VERSION && u32_at(p) == DGX_GE_ANIM_MAGIC) {
+        static bool told;
+        if (!told) ESP_LOGE("dgx-ge", "a kind of Tcl: open it with its scripts");
+        told = true;
+        return false;
+    }
     if (!p || size < HEADER_BYTES || u32_at(p) != DGX_GE_ANIM_MAGIC || version < 11 || version > DGX_GE_ANIM_VERSION) return false;
     /*
      * version 13: the code's size u16 and the rules u16, as written, then the groups they name; 12: the same header,
@@ -380,6 +390,86 @@ bool dgx_ge_anim_open(dgx_ge_anim_t *anim, const void *data, size_t size)
     }
     return true;
 }
+
+#if DGX_GE_TCL
+/* The take rules of a kind of Tcl: each by an event of the pack, in a way there is. */
+static bool takes_ok(const uint8_t *takes, uint32_t count, uint32_t events)
+{
+    for (const uint8_t *t = takes; t < takes + 6 * count; t += 6)
+        if (t[0] >= events || t[1] == DGX_GE_TAKE_NONE || t[1] > DGX_GE_TAKE_SEARCH) return false;
+    return true;
+}
+
+/* A table of a kind of Tcl, a number a script: each is that of a procedure of its module, or with plus 1 that + 1, and 0 none. */
+static bool methods_ok(const dgx_ge_anim_t *kind, const uint8_t *numbers, unsigned plus)
+{
+    for (int i = 0; i < kind->scripts; ++i) {
+        const unsigned n = u16_at(numbers + 2 * i);
+        if (n >= plus && !dgx_tcl_proc_at(kind->tcl, kind->unit, n - plus).id) return false;
+    }
+    return true;
+}
+
+bool dgx_ge_anim_open_tcl(dgx_ge_anim_t *kind, struct dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const void *data, size_t size)
+{
+    memset(kind, 0, sizeof *kind);
+    const uint8_t *p = data;
+    if (!p || !tcl || !unit || size < TCL_HEADER_BYTES || u32_at(p) != DGX_GE_ANIM_MAGIC || u16_at(p + 4) != DGX_GE_ANIM_TCL_VERSION) return false;
+    const uint32_t scripts = u16_at(p + 6), events = u16_at(p + 8), params = u16_at(p + 10), rules = u16_at(p + 12), groups = u16_at(p + 14);
+    const uint32_t event_names = u16_at(p + 20), takes = u16_at(p + 22), keys = p[24], group_bytes = (scripts + 7) / 8;
+    if (!scripts || scripts > 255 || params > DGX_GE_ANIM_PARAMS || keys > 1) return false;
+
+    /* where each part begins, after the one before */
+    const uint32_t at_keys = TCL_HEADER_BYTES + 2 * scripts, at_initial = at_keys + 2 * scripts * keys, at_rules = at_initial + 4 * params;
+    const uint32_t at_groups = at_rules + 4 * rules, at_events = at_groups + groups * group_bytes, at_takes = at_events + event_names;
+    const uint32_t at_names = at_takes + 6 * takes;
+    if (at_names > size) return false;
+    const uint8_t *name = p + at_names;
+    for (uint32_t i = 0; i < params; ++i) {
+        const uint8_t *end = memchr(name, 0, size - (size_t)(name - p));
+        if (!end) return false;
+        name = end + 1;
+    }
+
+    const dgx_ge_anim_t open = {.base        = p,
+                                .scripts     = (uint16_t)scripts,
+                                .events      = (uint16_t)events,
+                                .params      = (uint16_t)params,
+                                .rules       = (uint16_t)rules,
+                                .sparse      = true,
+                                .version     = DGX_GE_ANIM_TCL_VERSION,
+                                .group_bytes = (uint8_t)group_bytes,
+                                .group_count = (uint16_t)groups,
+                                .groups      = groups ? p + at_groups : NULL,
+                                .id          = 0xFFFF,
+                                .pockets     = p[16],
+                                .stack       = p[17] ? p[17] : 1,
+                                .matrix      = p + at_rules,
+                                .takes       = takes ? p + at_takes : NULL,
+                                .is_tcl      = true,
+                                .tcl         = tcl,
+                                .unit        = unit,
+                                .cls         = dgx_tcl_class_at(tcl, unit, u16_at(p + 18)),
+                                .methods     = p + TCL_HEADER_BYTES,
+                                .key_methods = keys ? p + at_keys : NULL,
+                                .initial32   = p + at_initial,
+                                .param_names = params ? (const char *)p + at_names : NULL,
+                                .event_of    = event_names ? p + at_events : NULL,
+                                .event_names = (uint16_t)event_names,
+                                .take_count  = (uint16_t)takes};
+    if (!open.cls.id || !methods_ok(&open, open.methods, 0) || (keys && !methods_ok(&open, open.key_methods, 1))) return false;
+    if (!rules_ok(open.matrix, rules, DGX_GE_ANIM_TCL_VERSION, scripts, events, groups) || !takes_ok(p + at_takes, takes, events)) return false;
+    for (uint32_t i = 0; i < event_names; ++i)
+        if (p[at_events + i] >= events) return false;
+    *kind = open;
+    return true;
+}
+
+dgx_tcl_proc_t dgx_ge_anim_method(const dgx_ge_anim_t *kind, int script)
+{
+    return dgx_tcl_proc_at(kind->tcl, kind->unit, u16_at(kind->methods + 2 * script));
+}
+#endif
 
 static int count_of(const dgx_ge_actor_t *a, unsigned kind)
 {
@@ -698,7 +788,7 @@ typedef struct {
 } cell_t;
 
 /*
- * The cell of the matrix for an event in the script the actor is in. Version 13: the first of the event's rules
+ * The cell of the matrix for an event in the script the actor is in. Version 13, 14: the first of the event's rules
  * (found by halves among those sorted by event) that names the script, by itself or in its group; they all agree.
  * Version 12: its rule, found by halves among those sorted by script and event. 11: the cell of the full matrix.
  */
@@ -736,52 +826,6 @@ static cell_t cell_of(const dgx_ge_actor_t *a, int event)
     const uint8_t *cell = anim->matrix + 2 * ((uint32_t)a->script * anim->events + (uint32_t)event);
     return cell[0] && cell[0] <= anim->scripts ? (cell_t){cell[0], cell[1]} : (cell_t){0, 0};
 }
-
-#if DGX_GE_TCL
-/* The take rules given with a kind of Tcl: each by an event of the pack, in a way there is; NULL none. */
-static bool takes_ok(const uint8_t *takes, uint32_t events)
-{
-    for (int i = 0; takes && i < takes[0]; ++i) {
-        const uint8_t *t = takes + 1 + 6 * i;
-        if (t[0] >= events || t[1] == DGX_GE_TAKE_NONE || t[1] > DGX_GE_TAKE_SEARCH) return false;
-    }
-    return true;
-}
-
-bool dgx_ge_kind_tcl(dgx_ge_anim_t *kind, struct dgx_tcl_t *tcl, dgx_tcl_ooclass_t cls, const dgx_ge_kind_parts_t *parts)
-{
-    memset(kind, 0, sizeof *kind);
-    if (parts->params > DGX_GE_ANIM_PARAMS || !takes_ok(parts->takes, parts->events) ||
-        !rules_ok(parts->rules, parts->rule_count, 13, parts->scripts, parts->events, parts->group_count))
-        return false;
-    for (int i = 0; parts->event_of && i < parts->event_names; ++i)
-        if (parts->event_of[i] >= parts->events) return false;
-    kind->is_tcl      = true;
-    kind->tcl         = tcl;
-    kind->cls         = cls;
-    kind->methods     = parts->methods;
-    kind->scripts     = parts->scripts;
-    kind->initial32   = parts->initial;
-    kind->param_names = parts->param_names;
-    kind->params      = parts->params;
-    kind->matrix      = parts->rules;
-    kind->rules       = parts->rule_count;
-    kind->sparse      = true;
-    kind->version     = 13;
-    kind->groups      = parts->groups;
-    kind->group_count = parts->group_count;
-    kind->group_bytes = (uint8_t)((parts->scripts + 7) / 8);
-    kind->events      = parts->events;
-    kind->event_of    = parts->event_of;
-    kind->event_names = parts->event_names;
-    kind->key_methods = parts->keys;
-    kind->takes       = parts->takes;
-    kind->pockets     = parts->pockets;
-    kind->stack       = parts->stack ? parts->stack : 1;
-    kind->id          = parts->id;
-    return true;
-}
-#endif
 
 /* How many events at once its own say gave wait in turn. */
 static int now_waiting(const dgx_ge_actor_t *a)
@@ -1431,7 +1475,7 @@ static bool tcl_steps(dgx_ge_actor_t *a)
         if (a->entering) {
             a->entering = false;
             if (dgx_tcl_light_init(&a->steps.light, DGX_GE_ACTOR_CELLS) != DGX_TCL_OK ||
-                dgx_tcl_light_enter(anim->tcl, &a->steps.light, anim->cls, anim->methods[a->script]) != DGX_TCL_OK)
+                dgx_tcl_light_enter(anim->tcl, &a->steps.light, anim->cls, dgx_ge_anim_method(anim, a->script)) != DGX_TCL_OK)
                 break;
         }
         int32_t                      ms   = 0;
@@ -1866,8 +1910,8 @@ void dgx_ge_actor_start(dgx_ge_actor_t *actor, const dgx_ge_anim_t *anim, int sc
     actor->looked_ms = now_ms;
 #if DGX_GE_TCL
     if (anim->is_tcl) {
-        /* a kind of Tcl keeps its starting values whole, and no more than the actor holds */
-        for (int i = 0; i < anim->params && i < DGX_GE_ANIM_PARAMS; ++i) actor->params[i] = anim->initial32 ? anim->initial32[i] : 0;
+        /* a kind of Tcl keeps its starting values whole */
+        for (int i = 0; i < anim->params; ++i) actor->params[i] = (int32_t)u32_at(anim->initial32 + 4 * i);
     } else
 #endif
         for (int i = 0; i < anim->params; ++i) actor->params[i] = (int16_t)u16_at(anim->initial + 2 * i);
@@ -2159,8 +2203,13 @@ bool dgx_ge_actor_event(dgx_ge_actor_t *actor, int event, uint32_t now_ms, dgx_g
 bool dgx_ge_take_rule(const dgx_ge_anim_t *kind, int event, dgx_ge_take_t *take)
 {
     if (!kind || !kind->takes || event < 0 || event > 254) return false;
-    for (int i = 0; i < kind->takes[0]; ++i) {
-        const uint8_t *t = kind->takes + 1 + 6 * i;
+    const uint8_t *rules = kind->takes + 1;
+    int            count = kind->takes[0];
+#if DGX_GE_TCL
+    if (kind->is_tcl) rules = kind->takes, count = kind->take_count;
+#endif
+    for (int i = 0; i < count; ++i) {
+        const uint8_t *t = rules + 6 * i;
         if (t[0] != event || t[1] == DGX_GE_TAKE_NONE || t[1] > DGX_GE_TAKE_SEARCH) continue;
         const uint16_t talk = u16_at(t + 4);
         *take = (dgx_ge_take_t){.how = t[1], .point = t[2] == 0xFF ? -1 : t[2], .event = t[3] == 0xFF ? -1 : t[3], .talk = talk == 0xFFFF ? -1 : talk};
@@ -2221,7 +2270,8 @@ void dgx_ge_actor_tcl_signal(dgx_ge_actor_t *a, uint8_t number)
 static bool tcl_control(dgx_ge_actor_t *a, dgx_ge_input_t *input, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx)
 {
     const dgx_ge_anim_t *anim = a->anim;
-    if (!anim->key_methods || !anim->key_methods[a->script].id) return false;
+    const unsigned       rules = anim->key_methods ? u16_at(anim->key_methods + 2 * a->script) : 0;
+    if (!rules) return false;
     control_t                   me     = {.input = input, .now_ms = now_ms, .say = say, .ctx = ctx};
     control_t *const            up     = controlling;
     const dgx_ge_input_t *const before = dgx_ge_expr_input;
@@ -2230,7 +2280,7 @@ static bool tcl_control(dgx_ge_actor_t *a, dgx_ge_input_t *input, uint32_t now_m
 
     controlling       = &me;
     dgx_ge_expr_input = input;
-    tcl_called(a, anim->key_methods[a->script], NULL, 0, ASK_KEYS, &number, &got);
+    tcl_called(a, dgx_tcl_proc_at(anim->tcl, anim->unit, rules - 1), NULL, 0, ASK_KEYS, &number, &got);
     dgx_ge_expr_input = before;
     controlling       = up;
     return me.sent;

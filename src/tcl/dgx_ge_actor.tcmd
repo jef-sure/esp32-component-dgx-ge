@@ -83,7 +83,7 @@
 # Forward is the way the actor faces, down is down its picture, and both turn with it (flip, rotate). int is a whole
 # number: 2.0 is none, so round what expr has worked out, [expr {round($v)}]. float is any number.
 prefix dgx_ge_tcl_
-include dgx_ge_actor_tcl.h
+include dgx_ge_script.h
 
 # The params of an actor, 4 of them; a class with more does not build. For who builds the game: this is the count of
 # the actor's array, DGX_GE_ANIM_PARAMS, which the interpreter reads straight. A build that sets another count writes
@@ -309,7 +309,7 @@ command send {e event}
 
 # --- declarations -----------------------------------------------------------------------------------------------
 # Lines of a file after the class they are about. They do not run: dgx_tclc checks them and writes them out (-p), for
-# the one who puts the kind together (dgx_ge_kind_parts_t). The methods they name are ones the class exports.
+# the one who writes the blob of the kind (DGAN 14, dgx_ge_anim.h). The methods they name are ones the class exports.
 
 # a name for some scripts, for the lines on below it
 declare group {name new group} {args method}

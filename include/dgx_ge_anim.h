@@ -72,10 +72,26 @@ extern "C" {
  *            every cell, scripts * events of 2 bytes, target + 1 (0 empty),
  *            when
  *   code     the steps, see dgx_ge_anim.c
+ *
+ * A kind of Tcl is a blob of version 14, which dgx_ge_anim_open_tcl opens: its scripts are methods of a class of a
+ * module of bytecode, and the blob has their numbers there, as dgx_tclc -p tells them, in place of code. The numbers
+ * little-endian too, read a byte at a time, so it may lie at any address; the parts each right after the one before:
+ *
+ *   header    28 bytes: "DGAN", version, scripts, events (of the pack), params, rules, groups u16, pockets u8, stack u8
+ *             (as above), class u16, event names u16 (how many events the file of the class names), takes u16, keys u8
+ *             (1: there is the table of the keys rules), three bytes of 0
+ *   methods   2 bytes a script: the number of its method, a procedure of the module
+ *   keys      2 bytes a script, only when the header says so: the number of the method of its keys rules + 1, 0 none
+ *   initial   4 bytes a param: the value it starts with
+ *   rules     as the matrix of version 13: the rules, 4 bytes each, then the groups, (scripts + 7) / 8 bytes each
+ *   event_of  1 byte an event name: the pack's number of the event that has this number in the file of the class
+ *   takes     the take rules, 6 bytes each, as above
+ *   names     of the params, by their numbers, each with a 0 after it
  */
-#define DGX_GE_ANIM_MAGIC   0x4E414744u /* "DGAN" */
-#define DGX_GE_ANIM_VERSION 13u
-/* In the when of a rule of the blob (version 13): its source is a group, by its number among those after the rules. */
+#define DGX_GE_ANIM_MAGIC       0x4E414744u /* "DGAN" */
+#define DGX_GE_ANIM_VERSION     13u
+#define DGX_GE_ANIM_TCL_VERSION 14u
+/* In the when of a rule of the blob (version 13, 14): its source is a group, by its number among those after the rules. */
 #define DGX_GE_ANIM_RULE_GROUP 0x80u
 
 /* How many points an actor holds things at (carry): a sword and a shield. */
@@ -137,11 +153,11 @@ typedef enum {
 typedef struct {
     const uint8_t *base;
     uint16_t       scripts, events, params;
-    uint16_t       rules;   /* of the matrix kept as rules (versions 12, 13), 4 bytes each; 0 of a full one (11) */
-    bool           sparse;  /* the matrix as rules (12, 13), not every cell (11) */
-    uint8_t        version; /* of the blob: 13, or 12 and 11 made before */
-    uint8_t        group_bytes;  /* of a group of the rules (version 13): (scripts + 7) / 8 */
-    uint16_t       group_count;  /* the groups the rules name (version 13), 0 none */
+    uint16_t       rules;   /* of the matrix kept as rules (versions 12 to 14), 4 bytes each; 0 of a full one (11) */
+    bool           sparse;  /* the matrix as rules (12 to 14), not every cell (11) */
+    uint8_t        version; /* of the blob: 13, or 12 and 11 made before; 14 of a kind of Tcl */
+    uint8_t        group_bytes;  /* of a group of the rules (version 13, 14): (scripts + 7) / 8 */
+    uint16_t       group_count;  /* the groups the rules name (version 13, 14), 0 none */
     const uint8_t *groups;       /* their bits, after the rules: NULL none */
     uint16_t       id;      /* the kind it is: its blob in the pack (dgx_ge_kind), 0xFFFF not known */
     uint8_t        pockets; /* places for things of a character, 0 none */
@@ -150,57 +166,38 @@ typedef struct {
     const uint8_t *table, *initial, *matrix, *code;
     const uint8_t *tables;      /* its constant tables, after the code (table name 1 2 3): NULL none */
     const uint8_t *keys;        /* its keys rules by script (dgx_ge_actor_control), in the code: NULL none */
-    const uint8_t *takes;       /* what is done with one of it taken (take on), in the code: NULL none */
+    const uint8_t *takes;       /* what is done with one of it taken (take on), in the code (of a kind of Tcl in its blob, without their count): NULL none */
     uint32_t       tables_size;
 #if DGX_GE_TCL
-    /* A kind of Tcl (dgx_ge_kind_tcl): a class of the interpreter whose methods are the scripts; code is NULL */
-    bool                     is_tcl;
-    struct dgx_tcl_t        *tcl;
-    dgx_tcl_ooclass_t        cls;
-    const dgx_tcl_proc_t    *methods; /* the method of each script, by its number */
-    const int32_t           *initial32; /* the values the params start with */
-    const char *const       *param_names; /* the names of its params, by their numbers: NULL not known */
-    const uint8_t           *event_of;    /* the pack's number of each event of its file: NULL the same */
-    uint16_t                 event_names; /* how many events its file names, in event_of */
-    const dgx_tcl_proc_t    *key_methods; /* the method of the keys rules of each script, id 0 none: NULL no rules */
+    /* A kind of Tcl (dgx_ge_anim_open_tcl): a class of a module, whose methods are the scripts; code is NULL. The parts lie in its blob, any address */
+    bool                  is_tcl;
+    struct dgx_tcl_t     *tcl;
+    const dgx_tcl_unit_t *unit; /* the module */
+    dgx_tcl_ooclass_t     cls;
+    const uint8_t        *methods;     /* the number of the method of each script, u16 */
+    const uint8_t        *key_methods; /* the number of the method of the keys rules of each script + 1, 0 none, u16: NULL no rules */
+    const uint8_t        *initial32;   /* the values the params start with, 32 bits each */
+    const char           *param_names; /* the names of its params, by their numbers, one after another, each with its 0: NULL not known */
+    const uint8_t        *event_of;    /* the pack's number of each event of its file: NULL it names none */
+    uint16_t              event_names; /* how many events its file names, in event_of */
+    uint16_t              take_count;  /* the rules in takes */
 #endif
 } dgx_ge_anim_t;
 
 #if DGX_GE_TCL
-/* The parts of a kind of Tcl besides its class, as a tool that packs the scripts of a game finds them. */
-typedef struct {
-    const dgx_tcl_proc_t *methods; /* the method of each script, by its number */
-    uint16_t              scripts;
-    const int32_t        *initial;     /* the values the params start with: NULL all 0 */
-    const char *const    *param_names; /* the names of the params, by their numbers: NULL not known */
-    uint16_t              params;
-    const uint8_t        *rules; /* of passing between scripts, as a blob of version 13 keeps them: 4 bytes each, sorted by event */
-    uint16_t              rule_count;
-    const uint8_t        *groups; /* those the rules name, (scripts + 7) / 8 bytes each */
-    uint16_t              group_count;
-    uint16_t              events; /* of the pack: the rules, the takes and dgx_ge_actor_event speak of events by its numbers */
-    /*
-     * The events a file of scripts names are numbered in the file, and one kind sends them to another: the pack's
-     * number of each, by its number in the file. NULL: the numbers are the same.
-     */
-    const uint8_t        *event_of;
-    uint16_t              event_names; /* how many the file names, in event_of */
-    const dgx_tcl_proc_t *keys;        /* the method of the keys rules of each script, one the class exports, id 0 none: NULL no rules of keys */
-    const uint8_t        *takes;       /* the take rules, as in a blob: count u8, then 6 bytes each; NULL none */
-    uint8_t               pockets;     /* places for things of a character, 0 none */
-    uint8_t               stack;       /* how many of a thing of this kind go into one place, 0 as 1 */
-    uint16_t              id;          /* the kind's number in the pack, 0xFFFF none */
-} dgx_ge_kind_parts_t;
-
 /*
- * Put together a kind of Tcl from its class and its parts, in memory. Nothing is copied but parts itself: the arrays
- * stay as long as the kind is used. False, the kind left empty, when it has more params than an actor holds
- * (DGX_GE_ANIM_PARAMS), or a rule, a take rule or an event of event_of that a blob or the pack could not have.
+ * Open the blob of a kind of Tcl (DGAN 14) at data, whose methods are those of the module unit of tcl. Nothing is
+ * copied: the blob, at any address, the interpreter and unit stay as long as the kind is used. False, the kind left
+ * empty, when it is no such blob or is cut, has a rule, a take rule or an event that no pack could have, more params than
+ * an actor holds (DGX_GE_ANIM_PARAMS), or a class or a method that the module has not. Its kind is not known (id 0xFFFF).
  */
-bool dgx_ge_kind_tcl(dgx_ge_anim_t *kind, struct dgx_tcl_t *tcl, dgx_tcl_ooclass_t cls, const dgx_ge_kind_parts_t *parts);
+bool dgx_ge_anim_open_tcl(dgx_ge_anim_t *kind, struct dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const void *data, size_t size);
 #endif
 
-/* Take the blob of scripts that lies at data; false when it is not one. Its kind is not known (id 0xFFFF): dgx_ge_kind knows it. */
+/*
+ * Take the blob of scripts that lies at data; false when it is not one, or is one of a kind of Tcl (the log told once).
+ * Its kind is not known (id 0xFFFF): dgx_ge_kind knows it.
+ */
 bool dgx_ge_anim_open(dgx_ge_anim_t *anim, const void *data, size_t size);
 
 typedef struct dgx_ge_terrain dgx_ge_terrain_t;
@@ -669,7 +666,7 @@ bool dgx_ge_take_rule(const dgx_ge_anim_t *kind, int event, dgx_ge_take_t *take)
  *
  * Called from what the actor's own step says, its events wait as those the game sends there (dgx_ge_actor_event).
  *
- * Of a kind of Tcl the rules are a method of its class (dgx_ge_kind_parts_t.keys), run to its end by this call: send, key
+ * Of a kind of Tcl the rules are a method of its class that its blob names, run to its end by this call: send, key
  * use and signal are the event, the use and the signal, return the stop. It reads the params and the fields and asks the
  * questions; a step, a param or a variable of the game written is an error. An error ends the rules of this tick, told by
  * the error function of the interpreter: the actor and its script go on, what was done before it stays, and the answer is the same:

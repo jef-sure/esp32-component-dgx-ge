@@ -13,15 +13,15 @@
 
 #include <math.h>
 
-#include "dgx_ge_actor_cmds.h"
 #include "dgx_ge_actor_tcl.h"
 #include "dgx_ge_expr.h"
 #include "dgx_ge_frame.h"
 #include "dgx_ge_game.h"
 #include "dgx_ge_mask.h"
-#include "dgx_ge_music_cmds.h"
+#include "dgx_ge_music_tcl.h"
 #include "dgx_ge_pockets.h"
-#include "dgx_ge_timer_cmds.h"
+#include "dgx_ge_script.h"
+#include "dgx_ge_timer_tcl.h"
 
 /*
  * The method of the script the actor is in now run in place of the one that runs, from its start: the light context
@@ -32,7 +32,7 @@
 static dgx_tcl_status_t into_script(dgx_tcl_call_t *call, dgx_ge_actor_t *a)
 {
     a->entering = false;
-    return dgx_tcl_jump(call, a->anim->methods[a->script]);
+    return dgx_tcl_jump(call, dgx_ge_anim_method(a->anim, a->script));
 }
 
 bool dgx_ge_tcl_owner_fits(void)
@@ -42,14 +42,13 @@ bool dgx_ge_tcl_owner_fits(void)
 
 bool dgx_ge_tcl_event(dgx_tcl_call_t *call, const char *name, int32_t word, int32_t *event)
 {
-    const dgx_ge_anim_t *kind  = ((const dgx_ge_actor_t *)call->owner)->anim;
-    const int            count = kind->event_of ? kind->event_names : kind->events;
+    const dgx_ge_anim_t *kind = ((const dgx_ge_actor_t *)call->owner)->anim;
 
-    if (word < -1 || word >= count) {
+    if (word < -1 || word >= kind->event_names) {
         dgx_tcl_errorf(call, "%s: no event %d", name, (int)word);
         return false;
     }
-    *event = word < 0 || !kind->event_of ? word : kind->event_of[word];
+    *event = word < 0 ? word : kind->event_of[word];
     return true;
 }
 
@@ -677,7 +676,7 @@ dgx_tcl_status_t dgx_ge_tcl_goto(dgx_tcl_call_t *call, dgx_tcl_proc_t target)
 
     if (dgx_ge_actor_tcl_take_pending(a, true)) return into_script(call, a);
     for (int i = 0; i < kind->scripts; ++i)
-        if (kind->methods[i].id == target.id) {
+        if (dgx_ge_anim_method(kind, i).id == target.id) {
             dgx_ge_actor_tcl_enter(a, i);
             return into_script(call, a);
         }

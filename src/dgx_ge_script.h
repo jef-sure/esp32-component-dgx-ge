@@ -26,9 +26,12 @@ _Static_assert(DGX_GE_TCL_OWNER_PARAMS == DGX_GE_ANIM_PARAMS, "the owner line of
 /* True when the owner the commands were generated with holds no more variables than an actor has params (checks the generated table itself). */
 bool dgx_ge_tcl_owner_fits(void);
 
+/* The method of a script of a kind of Tcl, by the number of the script, one the kind has. */
+dgx_tcl_proc_t dgx_ge_anim_method(const dgx_ge_anim_t *kind, int script);
+
 /*
  * A word of the enum event as the command `name` got it, the file's number or -1 for none: true and the pack's number of
- * the event (dgx_ge_kind_parts_t.event_of), -1 staying -1; false, the error of Tcl set, when the kind has no such event.
+ * the event (dgx_ge_anim_t.event_of), -1 staying -1; false, the error of Tcl set, when the kind has no such event.
  */
 bool dgx_ge_tcl_event(dgx_tcl_call_t *call, const char *name, int32_t word, int32_t *event);
 

@@ -12,9 +12,9 @@
 #include <string.h>
 
 #include "test_tcl.h"
-#include "dgx_ge_actor_cmds.h"
-#include "dgx_ge_music_cmds.h"
-#include "dgx_ge_timer_cmds.h"
+#include "dgx_ge_actor_tcl.h"
+#include "dgx_ge_music_tcl.h"
+#include "dgx_ge_timer_tcl.h"
 #include "dgx_ge_game.h"
 #include "dgx_ge_input.h"
 #include "dgx_ge_mask.h"
@@ -1067,12 +1067,11 @@ static void out_of_range(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char 
                                            "sense find:", "sense find:", "sense where:", "its:", "send:", "key use:"};
     enum { WORDS = sizeof names / sizeof names[0] };
     _Static_assert(WORDS == sizeof commands / sizeof commands[0], "a command for every script");
-    static dgx_tcl_proc_t methods[WORDS];
-    static log_t          log;
-    dgx_ge_anim_t         kind;
+    static log_t  log;
+    dgx_ge_anim_t kind;
 
-    kind_of(&kind, tcl, unit, procs, "WRONG", methods, names, WORDS,
-            (dgx_ge_kind_parts_t){.events = PARITY_EVENTS, .event_of = event_of, .event_names = event_names});
+    kind_of(&kind, tcl, unit, procs, "WRONG", names, WORDS,
+            (test_kind_t){.events = PARITY_EVENTS, .event_of = event_of, .event_names = event_names});
     for (int i = 0; i < WORDS; i++) {
         dgx_ge_actor_t a;
         errors = log.count = 0;
@@ -1102,20 +1101,19 @@ static void changes_first(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char
                                         "finds",     "finds_where"};
     enum { STEPS = sizeof names / sizeof names[0] };
     static const uint8_t  rules[] = {PARITY_EV_HIT, 0, 0 + 1, DGX_GE_ANIM_RULE_GROUP | DGX_GE_WHEN_NOW}, groups[(STEPS + 7) / 8] = {0xFE, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
-    static dgx_tcl_proc_t methods[STEPS];
     static log_t          log;
     dgx_ge_anim_t         kind;
 
-    kind_of(&kind, tcl, unit, procs, "CHANGES", methods, names, STEPS,
-            (dgx_ge_kind_parts_t){.initial     = parity_initial,
-                                  .params      = PARITY_PARAMS,
-                                  .rules       = rules,
-                                  .rule_count  = 1,
-                                  .groups      = groups,
-                                  .group_count = 1,
-                                  .events      = PARITY_EVENTS,
-                                  .event_of    = event_of,
-                                  .event_names = event_names});
+    kind_of(&kind, tcl, unit, procs, "CHANGES", names, STEPS,
+            (test_kind_t){.initial     = parity_initial,
+                          .params      = PARITY_PARAMS,
+                          .rules       = rules,
+                          .rule_count  = 1,
+                          .groups      = groups,
+                          .group_count = 1,
+                          .events      = PARITY_EVENTS,
+                          .event_of    = event_of,
+                          .event_names = event_names});
     errors = 0;
     for (int i = 1; i < STEPS; i++) {
         dgx_ge_actor_t a;
@@ -1300,7 +1298,6 @@ int main(int argc, char **argv)
     static dgx_tcl_t        tcl;
     static dgx_tcl_unit_t   unit;
     static dgx_tcl_memory_t memory = DGX_TCL_MEMORY_HEAP(64 * 1024);
-    static dgx_tcl_proc_t   methods[PARITY_SCRIPTS];
     static uint8_t          event_of[256];
     const dgx_tcl_config_t  config = {.memory = &memory, .error = on_error};
     size_t                  size;
@@ -1337,30 +1334,30 @@ int main(int argc, char **argv)
     CHECK(dgx_ge_anim_open(&code, parity_blob, sizeof parity_blob));
     const uint16_t event_names = events_of_file(argv[2], event_of);
     /* the rules of keys: of each script the method of its name with keys_ before it, when there is one */
-    static dgx_tcl_proc_t keys[PARITY_SCRIPTS];
-    int                   with_keys = 0;
+    static uint16_t keys[PARITY_SCRIPTS];
+    int             with_keys = 0;
     for (int i = 0; i < PARITY_SCRIPTS; i++) {
         char name[64];
         snprintf(name, sizeof name, "keys_%s", parity_scripts[i]);
         const int number = method_number(argv[2], "PARITY", name);
-        if (number >= 0) keys[i] = dgx_tcl_proc_at(&tcl, &unit, (uint32_t)number), with_keys++;
+        if (number >= 0) keys[i] = (uint16_t)(number + 1), with_keys++;
     }
     CHECK(with_keys == 4);
-    kind_of(&tcl_kind, &tcl, &unit, argv[2], "PARITY", methods, parity_scripts, PARITY_SCRIPTS,
-            (dgx_ge_kind_parts_t){.initial     = parity_initial,
-                                  .param_names = parity_params,
-                                  .params      = PARITY_PARAMS,
-                                  .rules       = parity_rules,
-                                  .rule_count  = PARITY_RULES,
-                                  .groups      = parity_groups,
-                                  .group_count = PARITY_GROUPS,
-                                  .events      = PARITY_EVENTS,
-                                  .event_of    = event_of,
-                                  .event_names = event_names,
-                                  .keys        = keys,
-                                  .takes       = code.takes,
-                                  .pockets     = PARITY_POCKETS,
-                                  .stack       = PARITY_STACK});
+    kind_of(&tcl_kind, &tcl, &unit, argv[2], "PARITY", parity_scripts, PARITY_SCRIPTS,
+            (test_kind_t){.initial     = parity_initial,
+                          .param_names = parity_params,
+                          .params      = PARITY_PARAMS,
+                          .rules       = parity_rules,
+                          .rule_count  = PARITY_RULES,
+                          .groups      = parity_groups,
+                          .group_count = PARITY_GROUPS,
+                          .events      = PARITY_EVENTS,
+                          .event_of    = event_of,
+                          .event_names = event_names,
+                          .keys        = keys,
+                          .takes       = code.takes,
+                          .pockets     = PARITY_POCKETS,
+                          .stack       = PARITY_STACK});
     CHECK(code.pockets == PLACES && code.stack == 3);
     code.id = tcl_kind.id = PARITY_KIND; /* a thing of a pocket is made of the kind of its number */
     stranger = code, stranger_tcl = tcl_kind;
@@ -1496,14 +1493,13 @@ int main(int argc, char **argv)
     nothing_to_ask();
 
     static const char *const says[] = {"told", "bears", "bears_other", "bears_strange", "dyes"};
-    static dgx_tcl_proc_t    says_methods[SAYS_SCRIPTS];
-    kind_of(&says_kind, &tcl, &unit, argv[2], "SAYS", says_methods, says, SAYS_SCRIPTS,
-            (dgx_ge_kind_parts_t){.initial     = parity_initial,
-                                  .param_names = parity_params,
-                                  .params      = PARITY_PARAMS,
-                                  .events      = PARITY_EVENTS,
-                                  .event_of    = event_of,
-                                  .event_names = event_names});
+    kind_of(&says_kind, &tcl, &unit, argv[2], "SAYS", says, SAYS_SCRIPTS,
+            (test_kind_t){.initial     = parity_initial,
+                          .param_names = parity_params,
+                          .params      = PARITY_PARAMS,
+                          .events      = PARITY_EVENTS,
+                          .event_of    = event_of,
+                          .event_names = event_names});
     event_to_another();
     out_of_range(&tcl, &unit, argv[2], event_of, event_names);
     changes_first(&tcl, &unit, argv[2], event_of, event_names);

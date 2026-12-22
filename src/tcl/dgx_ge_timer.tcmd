@@ -2,7 +2,7 @@
 # and the event it sends. timer start, stop, hold and go are steps of the actor whose script says them, as those of
 # dgx_ge_actor.tcmd are: they tell the game, which does it.
 prefix dgx_ge_tcl_timer_
-include dgx_ge_actor_tcl.h
+include dgx_ge_script.h
 
 # the timers of the pack, whose numbers its description file gives, as those of the pictures
 enum timer

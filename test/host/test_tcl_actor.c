@@ -20,11 +20,12 @@
 #include "dgx_ge_pack.h"
 #include "dgx_ge_pockets.h"
 #include "dgx_ge_save.h"
+#include "dgx_ge_script.h"
 #include "dgx_ge_shots.h"
 #include "dgx_ge_world.h"
-#include "dgx_ge_actor_cmds.h"
-#include "dgx_ge_music_cmds.h"
-#include "dgx_ge_timer_cmds.h"
+#include "dgx_ge_actor_tcl.h"
+#include "dgx_ge_music_tcl.h"
+#include "dgx_ge_timer_tcl.h"
 #include "dgx_ge_game.h"
 #include "tcl_game_desc.h"
 #include "hello_bot.h"
@@ -102,10 +103,9 @@ static void error_holds(dgx_ge_anim_t *kind)
 static void steps(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
 {
     static const char *const names[] = {"walk", "turn", "bad"};
-    dgx_tcl_proc_t           methods[3];
     dgx_ge_anim_t            kind;
 
-    kind_of(&kind, tcl, unit, procs, "STEP", methods, names, 3, (dgx_ge_kind_parts_t){0});
+    kind_of(&kind, tcl, unit, procs, "STEP", names, 3, (test_kind_t){0});
     repeats_by_end(&kind);
     holds_without_frame(&kind);
     error_holds(&kind);
@@ -275,11 +275,10 @@ static void transitions(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *
         EV_HIT,  GO_REST,   GO_FALL + 1,  DGX_GE_WHEN_NOW,
         EV_POKE, GO_STAY,   GO_REST + 1,  DGX_GE_WHEN_END,
     };
-    static dgx_tcl_proc_t methods[GO_SCRIPTS];
     static dgx_ge_anim_t  kind;
 
-    kind_of(&kind, tcl, unit, procs, "GO", methods, names, GO_SCRIPTS,
-            (dgx_ge_kind_parts_t){.rules = rules, .rule_count = sizeof rules / 4, .events = EV_COUNT});
+    kind_of(&kind, tcl, unit, procs, "GO", names, GO_SCRIPTS,
+            (test_kind_t){.rules = rules, .rule_count = sizeof rules / 4, .events = EV_COUNT});
     end_at_method_end(&kind);
     branch_point(&kind);
     now_from_own_step(&kind);
@@ -292,11 +291,10 @@ static void transitions(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *
 static void clamps(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
 {
     static const char *const names[] = {"quick", "far", "deep"};
-    static dgx_tcl_proc_t    methods[3];
     static dgx_ge_anim_t     kind;
     dgx_ge_actor_t           a;
 
-    kind_of(&kind, tcl, unit, procs, "CLAMP", methods, names, 3, (dgx_ge_kind_parts_t){0});
+    kind_of(&kind, tcl, unit, procs, "CLAMP", names, 3, (test_kind_t){0});
     dgx_ge_actor_start(&a, &kind, 0, 0, 0, 0);
     dgx_ge_actor_advance(&a, 0, NULL, NULL);
     CHECK(a.image == INT16_MAX && a.due_ms == 1);
@@ -319,11 +317,10 @@ static void series(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs
     static const char *const names[] = {"shows"};
     static const int         shown[] = {5, 6, 7, 5, 7, 32767, 5}, carried[] = {-1, -1, -1, -1, -1, 5, 32767};
     enum { SHOWN = sizeof shown / sizeof shown[0] };
-    dgx_tcl_proc_t           methods[1];
     dgx_ge_anim_t            kind;
     dgx_ge_actor_t           a;
 
-    kind_of(&kind, tcl, unit, procs, "SERIES", methods, names, 1, (dgx_ge_kind_parts_t){0});
+    kind_of(&kind, tcl, unit, procs, "SERIES", names, 1, (test_kind_t){0});
     errors = 0;
     dgx_ge_actor_start(&a, &kind, 0, 0, 0, 0);
     for (int i = 0; i < SHOWN; i++) {
@@ -368,19 +365,18 @@ static void taken_by_rules(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const cha
     static const uint8_t     of_flask[] = {1, TAKE_PICKED, DGX_GE_TAKE_HAND, 4, TAKE_DRINK, 0xFF, 0xFF};
     static const uint8_t     of_crate[] = {1, TAKE_PICKED, DGX_GE_TAKE_SEARCH, 0xFF, 0xFF, 0xFF, 0xFF};
     static const uint8_t *const takes[] = {of_coin, of_sabre, of_flask, of_crate, NULL};
-    dgx_tcl_proc_t       thing_methods[2], taker_methods[3];
     dgx_ge_anim_t        kind[KINDS];
     dgx_ge_kinds_t       kinds = {.anims = kind, .capacity = KINDS};
     dgx_ge_actor_t       taker, thing;
     dgx_ge_taken_t       taken;
 
     for (int i = 0; i < KIND_TAKER; i++) {
-        kind_of(&kind[i], tcl, unit, procs, "THING", thing_methods, things, 2,
-                (dgx_ge_kind_parts_t){.rules = picked, .rule_count = 1, .events = TAKE_EVENTS, .takes = takes[i], .stack = i == KIND_COIN ? 5 : 0});
+        kind_of(&kind[i], tcl, unit, procs, "THING", things, 2,
+                (test_kind_t){.rules = picked, .rule_count = 1, .events = TAKE_EVENTS, .takes = takes[i], .stack = i == KIND_COIN ? 5 : 0});
         kind[i].id = (uint16_t)i;
     }
-    kind_of(&kind[KIND_TAKER], tcl, unit, procs, "TAKER", taker_methods, takers, 3,
-            (dgx_ge_kind_parts_t){.params = 1, .rules = told, .rule_count = 2, .events = TAKE_EVENTS, .pockets = 3});
+    kind_of(&kind[KIND_TAKER], tcl, unit, procs, "TAKER", takers, 3,
+            (test_kind_t){.params = 1, .rules = told, .rule_count = 2, .events = TAKE_EVENTS, .pockets = 3});
     kind[KIND_TAKER].id = KIND_TAKER;
     dgx_ge_pockets_t *p = dgx_ge_pockets_create(&kinds, kind[KIND_TAKER].pockets, DGX_GE_ANIM_CARRIED);
     CHECK(p && p->capacity == 3);
@@ -449,9 +445,8 @@ static void hello_trace_equal(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const 
         {13000, R | B, false}, {13050, R, false}, {13500, L, false}, {15000, L | A, false}, {15100, L, false}, {33000, L | B, false}, {33100, L, false},
         {34000, R, false}, {35050, 0, false}, {35400, R, false}, {35550, 0, false},
     };
-    static dgx_tcl_proc_t methods[HELLO_BOT_SCRIPTS];
     static dgx_ge_anim_t  anim, kind;
-    static dgx_tcl_proc_t keys[HELLO_BOT_SCRIPTS];
+    static uint16_t       keys[HELLO_BOT_SCRIPTS];
     dgx_ge_actor_t        old, tcl_bot;
     dgx_ge_input_t        in = {0}, in_tcl = {0};
     int                   differ = 0, frames = 0, last = -1, leftmost = 160, rightmost = 160, waited = 0, entered[HELLO_BOT_SCRIPTS] = {0};
@@ -461,15 +456,15 @@ static void hello_trace_equal(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const 
     CHECK(anim.version == 13);
     for (int i = 0; i < HELLO_BOT_SCRIPTS; i++) {
         const char *const rules = !strcmp(hello_bot_scripts[i], "stand") ? "keys_stand" : !strcmp(hello_bot_scripts[i], "walk") ? "keys_walk" : NULL;
-        if (rules) keys[i] = dgx_tcl_proc_at(tcl, unit, (uint32_t)method_number(procs, "BOT", rules));
+        if (rules) keys[i] = (uint16_t)(method_number(procs, "BOT", rules) + 1);
     }
-    kind_of(&kind, tcl, unit, procs, "BOT", methods, (const char *const *)hello_bot_scripts, HELLO_BOT_SCRIPTS,
-            (dgx_ge_kind_parts_t){.rules       = anim.matrix,
-                                  .rule_count  = anim.rules,
-                                  .groups      = anim.groups,
-                                  .group_count = anim.group_count,
-                                  .events      = anim.events,
-                                  .keys        = keys});
+    kind_of(&kind, tcl, unit, procs, "BOT", (const char *const *)hello_bot_scripts, HELLO_BOT_SCRIPTS,
+            (test_kind_t){.rules       = anim.matrix,
+                          .rule_count  = anim.rules,
+                          .groups      = anim.groups,
+                          .group_count = anim.group_count,
+                          .events      = anim.events,
+                          .keys        = keys});
     errors = 0;
     dgx_ge_actor_start(&old, &anim, 0, 160, 100, 0);
     dgx_ge_actor_start(&tcl_bot, &kind, 0, 160, 100, 0);
@@ -523,12 +518,11 @@ static void param_said(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *p
 {
     static const char *const names[] = {"hurt"};
     static const int32_t     initial[] = {3};
-    dgx_tcl_proc_t           methods[1];
     dgx_ge_anim_t            kind;
     dgx_ge_actor_t           a;
     heard_t                  h = {{0}, 0};
 
-    kind_of(&kind, tcl, unit, procs, "PARAM", methods, names, 1, (dgx_ge_kind_parts_t){.initial = initial, .params = 1});
+    kind_of(&kind, tcl, unit, procs, "PARAM", names, 1, (test_kind_t){.initial = initial, .params = 1});
     dgx_ge_actor_start(&a, &kind, 0, 0, 0, 0);
     CHECK(a.params[0] == 3);
     dgx_ge_actor_advance(&a, 0, hear_param, &h);
@@ -549,11 +543,10 @@ static void param_said(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *p
 static void fields_read(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
 {
     static const char *const names[] = {"go", "probe", "look", "place"};
-    dgx_tcl_proc_t           methods[4];
     dgx_ge_anim_t            kind;
     dgx_ge_actor_t           a;
 
-    kind_of(&kind, tcl, unit, procs, "FIELDS", methods, names, 4, (dgx_ge_kind_parts_t){0});
+    kind_of(&kind, tcl, unit, procs, "FIELDS", names, 4, (test_kind_t){0});
     errors = 0;
     dgx_ge_actor_start(&a, &kind, 0, 50, 0, 0);
     dgx_ge_actor_advance(&a, 0, NULL, NULL);
@@ -602,11 +595,10 @@ static void fields_read(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *
 static void rotate_to(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
 {
     static const char *const names[] = {"quarter", "back", "mix", "half", "push"};
-    dgx_tcl_proc_t           methods[5];
     dgx_ge_anim_t            kind;
     dgx_ge_actor_t           a;
 
-    kind_of(&kind, tcl, unit, procs, "TURN", methods, names, 5, (dgx_ge_kind_parts_t){0});
+    kind_of(&kind, tcl, unit, procs, "TURN", names, 5, (test_kind_t){0});
     errors = 0;
     dgx_ge_actor_start(&a, &kind, 0, 0, 0, 0);
     a.turn = 2;
@@ -629,32 +621,36 @@ static void rotate_to(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *pr
     CHECK(errors == 0);
 }
 
+/* no kind: what a blob that is refused leaves */
+static bool is_empty(const dgx_ge_anim_t *kind)
+{
+    static const dgx_ge_anim_t none;
+    return !memcmp(kind, &none, sizeof none);
+}
+
 /* a kind with more params than an actor holds is refused and left empty; the owner of the commands holds as many as the array */
 static void kind_too_wide(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
 {
-    static const int32_t initial[DGX_GE_ANIM_PARAMS + 1] = {0};
-    dgx_tcl_proc_t       methods[1] = {dgx_tcl_proc_at(tcl, unit, (uint32_t)method_number(procs, "PARAM", "hurt"))};
-    dgx_ge_kind_parts_t  parts      = {.methods = methods, .scripts = 1, .initial = initial, .params = DGX_GE_ANIM_PARAMS};
-    const dgx_tcl_ooclass_t cls = dgx_tcl_class_find(tcl, unit, "PARAM", 5);
-    dgx_ge_anim_t        kind;
+    const uint16_t methods[] = {(uint16_t)method_number(procs, "PARAM", "hurt")};
+    test_kind_t    parts     = {.cls = (uint16_t)class_number(procs, "PARAM"), .methods = methods, .scripts = 1, .params = DGX_GE_ANIM_PARAMS};
+    dgx_ge_anim_t  kind;
 
     CHECK(dgx_ge_tcl_commands.owner->nparams == DGX_GE_ANIM_PARAMS);
     CHECK(dgx_ge_tcl_owner_fits());
-    CHECK(dgx_ge_kind_tcl(&kind, tcl, cls, &parts));
+    CHECK(opens(&kind, tcl, unit, &parts));
     parts.params = DGX_GE_ANIM_PARAMS + 1;
-    CHECK(!dgx_ge_kind_tcl(&kind, tcl, cls, &parts));
-    CHECK(!kind.is_tcl && kind.scripts == 0 && kind.params == 0);
+    CHECK(!opens(&kind, tcl, unit, &parts) && is_empty(&kind));
 }
 
 /* a kind of the given parts with other rules: is it taken? */
-static bool takes_rules(dgx_ge_anim_t *kind, dgx_tcl_t *tcl, dgx_tcl_ooclass_t cls, dgx_ge_kind_parts_t parts, const uint8_t *rules, uint16_t count)
+static bool takes_rules(dgx_ge_anim_t *kind, dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, test_kind_t parts, const uint8_t *rules, uint16_t count)
 {
     parts.rules      = rules;
     parts.rule_count = count;
-    return dgx_ge_kind_tcl(kind, tcl, cls, &parts);
+    return opens(kind, tcl, unit, &parts);
 }
 
-/* rules a kind cannot hold are refused and the kind left empty: a target past the scripts, a group or an event there is not, rules out of order, no scripts */
+/* rules a kind cannot hold are refused and the kind left empty: a target past the scripts, a group or an event there is not, rules out of order */
 static void kind_bad_rules(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
 {
     static const uint8_t ok[]       = {0, 0, 2, 0};                   /* event 0, script 0, to script 2, at once */
@@ -663,32 +659,24 @@ static void kind_bad_rules(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const cha
     static const uint8_t group_out[] = {0, 1, 2, DGX_GE_ANIM_RULE_GROUP}; /* group 1 of 1 */
     static const uint8_t event_out[] = {1, 0, 2, 0};                  /* event 1 of 1 */
     static const uint8_t unsorted[]  = {0, 1, 2, 0, 0, 0, 2, 0};
-    static const uint8_t bits[]      = {0x01, 0x00};                  /* the groups: group 0 holds script 0 */
-    dgx_tcl_proc_t       methods[2] = {dgx_tcl_proc_at(tcl, unit, (uint32_t)method_number(procs, "PARAM", "hurt")),
-                                       dgx_tcl_proc_at(tcl, unit, (uint32_t)method_number(procs, "PARAM", "hurt"))};
-    const dgx_tcl_ooclass_t cls = dgx_tcl_class_find(tcl, unit, "PARAM", 5);
+    static const uint8_t bits[]      = {0x01};                        /* the groups: group 0 holds script 0 */
+    const uint16_t       hurt        = (uint16_t)method_number(procs, "PARAM", "hurt"), methods[] = {hurt, hurt};
+    const test_kind_t    parts       = {.cls = (uint16_t)class_number(procs, "PARAM"), .methods = methods, .scripts = 2, .events = 1};
+    test_kind_t          grouped     = parts;
     dgx_ge_anim_t        kind;
-    dgx_ge_kind_parts_t  parts = {.methods = methods, .scripts = 2, .events = 1}, grouped = parts, none = parts;
 
     grouped.groups      = bits;
     grouped.group_count = 1;
-    none.scripts        = 0;
-    CHECK(takes_rules(&kind, tcl, cls, parts, ok, 1));
-    CHECK(takes_rules(&kind, tcl, cls, grouped, group_in, 1));
-    CHECK(!takes_rules(&kind, tcl, cls, parts, to_past, 1));
-    CHECK(!kind.is_tcl && kind.scripts == 0 && kind.rules == 0);
-    CHECK(!takes_rules(&kind, tcl, cls, grouped, group_out, 1));
-    CHECK(!kind.is_tcl && kind.scripts == 0);
-    CHECK(!takes_rules(&kind, tcl, cls, parts, event_out, 1));
-    CHECK(!kind.is_tcl && kind.scripts == 0);
-    CHECK(!takes_rules(&kind, tcl, cls, parts, unsorted, 2));
-    CHECK(!kind.is_tcl && kind.scripts == 0);
-    CHECK(!takes_rules(&kind, tcl, cls, none, NULL, 0));
-    CHECK(!kind.is_tcl && kind.scripts == 0);
+    CHECK(takes_rules(&kind, tcl, unit, parts, ok, 1));
+    CHECK(takes_rules(&kind, tcl, unit, grouped, group_in, 1));
+    CHECK(!takes_rules(&kind, tcl, unit, parts, to_past, 1) && is_empty(&kind));
+    CHECK(!takes_rules(&kind, tcl, unit, grouped, group_out, 1) && is_empty(&kind));
+    CHECK(!takes_rules(&kind, tcl, unit, parts, event_out, 1) && is_empty(&kind));
+    CHECK(!takes_rules(&kind, tcl, unit, parts, unsorted, 2) && is_empty(&kind));
 }
 
-/* every part given is in the kind; a stack of 0 is 1, as in a blob; what is done with one taken is read as a blob's, and refused when it is wrong */
-static void kind_from_parts(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
+/* the parts of a kind that has every one of them, of the class HOP */
+static test_kind_t whole_parts(const char *procs)
 {
     static const int32_t     initial[] = {100000, -7};
     static const char *const params[]  = {"hp", "speed"};
@@ -697,36 +685,48 @@ static void kind_from_parts(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const ch
     static const uint8_t     event_of[] = {2, 0};
     /* taken by event 1 into the pockets, one drawn at point 4, the taker told event 2; by event 2 searched, talk 0x0105 */
     static const uint8_t     takes[] = {2, 1, DGX_GE_TAKE_POCKETS, 4, 2, 0xFF, 0xFF, 2, DGX_GE_TAKE_SEARCH, 0xFF, 0xFF, 0x05, 0x01};
-    const dgx_tcl_proc_t     methods[2] = {dgx_tcl_proc_at(tcl, unit, (uint32_t)method_number(procs, "HOP", "stand")),
-                                           dgx_tcl_proc_at(tcl, unit, (uint32_t)method_number(procs, "HOP", "leap"))};
-    const dgx_tcl_proc_t     keys[2]    = {{0}, methods[0]};
-    const dgx_tcl_ooclass_t  cls        = dgx_tcl_class_find(tcl, unit, "HOP", 3);
-    dgx_ge_kind_parts_t      parts      = {.methods = methods, .scripts = 2, .initial = initial, .param_names = params, .params = 2,
-                                           .rules = rules, .rule_count = 2, .groups = groups, .group_count = 1, .events = 3,
-                                           .event_of = event_of, .event_names = 2, .keys = keys, .takes = takes, .pockets = 6, .stack = 10, .id = 41};
-    dgx_ge_anim_t            kind;
-    dgx_ge_actor_t           a;
-    dgx_ge_take_t            take;
+    static uint16_t          methods[2], keys[2];
 
-    CHECK(dgx_ge_kind_tcl(&kind, tcl, cls, &parts));
-    CHECK(kind.is_tcl && kind.tcl == tcl && kind.cls.id == cls.id && kind.code == NULL);
-    CHECK(kind.version == 13 && kind.sparse);
-    CHECK(kind.methods == methods && kind.scripts == 2);
-    CHECK(kind.initial32 == initial && kind.param_names == params && kind.params == 2);
-    CHECK(kind.matrix == rules && kind.rules == 2 && kind.groups == groups && kind.group_count == 1 && kind.group_bytes == 1);
-    CHECK(kind.events == 3 && kind.event_of == event_of && kind.event_names == 2);
-    CHECK(kind.key_methods == keys && kind.keys == NULL);
-    CHECK(kind.takes == takes);
-    CHECK(kind.pockets == 6 && kind.stack == 10 && kind.id == 41);
+    methods[0] = (uint16_t)method_number(procs, "HOP", "stand"), methods[1] = (uint16_t)method_number(procs, "HOP", "leap");
+    keys[1]    = (uint16_t)(methods[0] + 1);
+    return (test_kind_t){.cls = (uint16_t)class_number(procs, "HOP"), .methods = methods, .scripts = 2, .initial = initial, .param_names = params, .params = 2,
+                         .rules = rules, .rule_count = 2, .groups = groups, .group_count = 1, .events = 3, .event_of = event_of, .event_names = 2,
+                         .keys = keys, .takes = takes, .pockets = 6, .stack = 10};
+}
 
-    dgx_ge_actor_start(&a, &kind, 0, 0, 0, 0);
-    CHECK(a.params[0] == 100000 && a.params[1] == -7);
-    CHECK(dgx_ge_take_rule(&kind, 1, &take) && take.how == DGX_GE_TAKE_POCKETS && take.point == 4 && take.event == 2 && take.talk == -1);
-    CHECK(dgx_ge_take_rule(&kind, 2, &take) && take.how == DGX_GE_TAKE_SEARCH && take.point == -1 && take.event == -1 && take.talk == 0x0105);
-    CHECK(!dgx_ge_take_rule(&kind, 0, &take));
+/* is the kind that of whole_parts, every part of it read? */
+static bool is_whole(const dgx_ge_anim_t *kind, dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
+{
+    const test_kind_t parts = whole_parts(procs);
+    dgx_ge_actor_t    a;
+    dgx_ge_take_t     take;
 
-    parts.stack = 0;
-    CHECK(dgx_ge_kind_tcl(&kind, tcl, cls, &parts) && kind.stack == 1);
+    bool same = kind->is_tcl && kind->tcl == tcl && kind->unit == unit && kind->code == NULL && kind->keys == NULL;
+    if (!same) return false;
+    same &= kind->cls.id == dgx_tcl_class_find(tcl, unit, "HOP", 3).id && kind->version == DGX_GE_ANIM_TCL_VERSION && kind->sparse && kind->id == 0xFFFF;
+    same &= kind->scripts == 2 && kind->params == 2 && kind->events == 3 && kind->pockets == 6 && kind->stack == 10;
+    for (int i = 0; i < 2; i++) same &= dgx_ge_anim_method(kind, i).id == dgx_tcl_proc_at(tcl, unit, parts.methods[i]).id;
+    same &= kind->rules == 2 && !memcmp(kind->matrix, parts.rules, 8) && kind->group_count == 1 && kind->group_bytes == 1 && kind->groups[0] == 0x01;
+    same &= kind->event_names == 2 && kind->event_of[0] == 2 && kind->event_of[1] == 0;
+    same &= !strcmp(kind->param_names, "hp") && !strcmp(kind->param_names + 3, "speed");
+    same &= kind->key_methods[0] == 0 && kind->key_methods[1] == 0 && (kind->key_methods[2] | kind->key_methods[3] << 8) == parts.keys[1];
+    dgx_ge_actor_start(&a, kind, 0, 0, 0, 0);
+    same &= a.params[0] == 100000 && a.params[1] == -7;
+    same &= dgx_ge_take_rule(kind, 1, &take) && take.how == DGX_GE_TAKE_POCKETS && take.point == 4 && take.event == 2 && take.talk == -1;
+    same &= dgx_ge_take_rule(kind, 2, &take) && take.how == DGX_GE_TAKE_SEARCH && take.point == -1 && take.event == -1 && take.talk == 0x0105;
+    return same && !dgx_ge_take_rule(kind, 0, &take);
+}
+
+/* every part given is in the kind; a stack of 0 is 1, and a part not given is none; what is done with one taken is refused when it is wrong */
+static void kind_from_parts(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
+{
+    test_kind_t   parts = whole_parts(procs);
+    dgx_ge_anim_t kind;
+
+    CHECK(opens(&kind, tcl, unit, &parts) && is_whole(&kind, tcl, unit, procs));
+    parts.stack = 0, parts.rule_count = parts.group_count = parts.event_names = parts.params = 0, parts.keys = NULL, parts.takes = NULL;
+    CHECK(opens(&kind, tcl, unit, &parts) && kind.stack == 1 && kind.rules == 0 && !kind.groups && !kind.event_of && !kind.param_names && !kind.key_methods &&
+          !kind.takes);
     /* the second of them wrong: an event past those of the pack, no way of taking, a way there is not */
     static const uint8_t past[] = {2, 1, 1, 4, 2, 0xFF, 0xFF, 3, 1, 0xFF, 0xFF, 0xFF, 0xFF};
     static const uint8_t no_way[] = {2, 1, 1, 4, 2, 0xFF, 0xFF, 2, 0, 0xFF, 0xFF, 0xFF, 0xFF};
@@ -734,27 +734,124 @@ static void kind_from_parts(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const ch
     static const uint8_t *const wrong[] = {past, no_way, bad_way};
     for (int i = 0; i < 3; i++) {
         parts.takes = wrong[i];
-        CHECK(!dgx_ge_kind_tcl(&kind, tcl, cls, &parts));
-        CHECK(!kind.is_tcl && kind.scripts == 0 && kind.takes == NULL);
+        CHECK(!opens(&kind, tcl, unit, &parts) && is_empty(&kind));
     }
 }
 
 /* the events of a file numbered otherwise than those of the pack: the table between them kept, refused when it names one the pack has not */
 static void event_numbers(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
 {
-    static const char *const names[] = {"wait"};
-    static const uint8_t     event_of[] = {2, 0, 1}, past[] = {2, 0, 3};
-    dgx_tcl_proc_t           methods[1];
-    dgx_ge_anim_t            kind;
-    dgx_ge_kind_parts_t      parts = {.events = 3, .event_of = event_of, .event_names = 3};
+    static const uint8_t event_of[] = {2, 0, 1}, past[] = {2, 0, 3};
+    const uint16_t       methods[]  = {(uint16_t)method_number(procs, "EVENTS", "wait")};
+    test_kind_t          parts      = {.cls = (uint16_t)class_number(procs, "EVENTS"), .methods = methods, .scripts = 1, .events = 3, .event_of = event_of, .event_names = 3};
+    dgx_ge_anim_t        kind;
 
-    kind_of(&kind, tcl, unit, procs, "EVENTS", methods, names, 1, parts);
-    CHECK(kind.event_of == event_of && kind.event_names == 3);
-    parts.methods  = methods;
-    parts.scripts  = 1;
+    CHECK(opens(&kind, tcl, unit, &parts) && kind.event_names == 3 && !memcmp(kind.event_of, event_of, 3));
     parts.event_of = past;
-    CHECK(!dgx_ge_kind_tcl(&kind, tcl, dgx_tcl_class_find(tcl, unit, "EVENTS", 6), &parts));
-    CHECK(!kind.is_tcl && kind.scripts == 0 && kind.event_of == NULL);
+    CHECK(!opens(&kind, tcl, unit, &parts) && is_empty(&kind));
+}
+
+/* the blob opened where nothing lies beyond it, shift bytes past an address divisible by 8; it is kept in *memory while the kind is used */
+static bool opens_alone(dgx_ge_anim_t *kind, dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const uint8_t *blob, size_t size, size_t shift, uint8_t **memory)
+{
+    *memory = malloc(shift + size);
+    CHECK(*memory != NULL);
+    if (!*memory) return false;
+    memcpy(*memory + shift, blob, size);
+    return dgx_ge_anim_open_tcl(kind, tcl, unit, *memory + shift, size);
+}
+
+/* a blob of this size refused, the kind left empty */
+static bool refused_alone(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const uint8_t *blob, size_t size)
+{
+    dgx_ge_anim_t kind;
+    uint8_t      *memory;
+
+    memset(&kind, 0xA5, sizeof kind);
+    const bool refused = !opens_alone(&kind, tcl, unit, blob, size, 0, &memory) && is_empty(&kind);
+    free(memory);
+    return refused;
+}
+
+/* the blob with a number of 16 bits in it changed is refused */
+static bool refused_with(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const uint8_t *blob, size_t size, size_t at, unsigned v)
+{
+    uint8_t changed[256];
+
+    CHECK(size <= sizeof changed && at + 2 <= size);
+    memcpy(changed, blob, size);
+    changed[at] = (uint8_t)v, changed[at + 1] = (uint8_t)(v >> 8);
+    return refused_alone(tcl, unit, changed, size);
+}
+
+typedef struct {
+    const uint8_t *blob;
+    size_t         size;
+    int            opened, empty;
+} opening_t;
+
+/* the blob given to the call that opens kinds of code, twice */
+static void open_as_code(void *arg)
+{
+    opening_t *o = arg;
+    for (int i = 0; i < 2; i++) {
+        dgx_ge_anim_t kind;
+        memset(&kind, 0xA5, sizeof kind);
+        o->opened += dgx_ge_anim_open(&kind, o->blob, o->size);
+        o->empty += is_empty(&kind);
+    }
+}
+
+/*
+ * The blob of a kind is read at any address, and refused, the kind left empty, when it is cut anywhere, or names what the
+ * module or an actor has not: a method, a class, more params, no scripts or more than a byte numbers, a name with no end.
+ */
+static void kind_blob_refused(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
+{
+    enum { HEAD = 28, AT_VERSION = 4, AT_CLASS = 18, AT_KEYS = 24, METHODS = HEAD, KEYS = METHODS + 2 * 2 };
+    static const dgx_tcl_unit_t not_loaded;
+    const test_kind_t           parts = whole_parts(procs);
+    uint8_t                     blob[256], big[2048], *memory;
+    const size_t                size = kind_blob(blob, sizeof blob, &parts);
+    dgx_ge_anim_t               kind;
+
+    /* the header, methods, keys, initial, rules, groups, event_of, takes, names */
+    CHECK(size == HEAD + 4 + 4 + 8 + 8 + 1 + 2 + 12 + 9);
+    for (size_t shift = 0; shift < 4; shift++) {
+        CHECK(opens_alone(&kind, tcl, unit, blob, size, shift, &memory) && is_whole(&kind, tcl, unit, procs));
+        free(memory);
+    }
+    for (size_t cut = 1; cut <= size; cut++) CHECK(refused_alone(tcl, unit, blob, size - cut));
+
+    /* as many methods and classes as the module has, and one more */
+    unsigned procedures = 0, classes = 0;
+    while (dgx_tcl_proc_at(tcl, unit, procedures).id) procedures++;
+    while (dgx_tcl_class_at(tcl, unit, classes).id) classes++;
+    CHECK(procedures > 1 && classes > 1);
+    CHECK(!refused_with(tcl, unit, blob, size, METHODS + 2, procedures - 1) && refused_with(tcl, unit, blob, size, METHODS + 2, procedures));
+    CHECK(!refused_with(tcl, unit, blob, size, KEYS, procedures) && refused_with(tcl, unit, blob, size, KEYS, procedures + 1));
+    CHECK(!refused_with(tcl, unit, blob, size, AT_CLASS, classes - 1) && refused_with(tcl, unit, blob, size, AT_CLASS, classes));
+    CHECK(refused_with(tcl, unit, blob, size, size - 2, 'd' | '!' << 8)); /* the last name, its end written over */
+    CHECK(refused_with(tcl, unit, blob, size, AT_KEYS, 2));
+    CHECK(refused_with(tcl, unit, blob, size, 0, 0) && refused_with(tcl, unit, blob, size, AT_VERSION, 13) && refused_with(tcl, unit, blob, size, AT_VERSION, 15));
+    CHECK(refused_alone(tcl, unit, hello_bot, sizeof hello_bot)); /* a kind of code */
+    CHECK(refused_alone(tcl, &not_loaded, blob, size));
+
+    /* scripts: 255 of them and no more, and one at least */
+    static uint16_t many[256];
+    test_kind_t     count = {.cls = parts.cls, .methods = many, .scripts = 255};
+    for (int i = 0; i < 256; i++) many[i] = parts.methods[0];
+    CHECK(!refused_alone(tcl, unit, big, kind_blob(big, sizeof big, &count)));
+    count.scripts = 256;
+    CHECK(refused_alone(tcl, unit, big, kind_blob(big, sizeof big, &count)));
+    count.scripts = 0;
+    CHECK(refused_alone(tcl, unit, big, kind_blob(big, sizeof big, &count)));
+
+    /* the call for kinds of code says why it does not open it, once */
+    opening_t o = {.blob = blob, .size = size};
+    CHECK(log_lines_with(open_as_code, &o, "a kind of Tcl: open it with its scripts") == 1);
+    CHECK(o.opened == 0 && o.empty == 2);
+    CHECK(errors == 0);
 }
 
 /* the buttons of the scripts are the bits of the input, and the numbers past them those of the code of the keys rules */
@@ -806,14 +903,13 @@ static void past_event(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *p
 {
     static const char *const    names[] = {"drift", "back"};
     static const uint8_t        rules[] = {0, 0, 2, DGX_GE_WHEN_NOW};
-    dgx_tcl_proc_t              methods[2];
     dgx_ge_anim_t               anim, kind;
     dgx_ge_actor_t              old, a;
     int                         differ = 0;
 
     CHECK(dgx_ge_anim_open(&anim, drift_anim, sizeof drift_anim));
-    kind_of(&kind, tcl, unit, procs, "DRIFT", methods, names, 2,
-            (dgx_ge_kind_parts_t){.rules = rules, .rule_count = 1, .events = 1});
+    kind_of(&kind, tcl, unit, procs, "DRIFT", names, 2,
+            (test_kind_t){.rules = rules, .rule_count = 1, .events = 1});
     errors = 0;
     dgx_ge_actor_start(&old, &anim, 0, 0, 0, 0);
     dgx_ge_actor_start(&a, &kind, 0, 0, 0, 0);
@@ -886,15 +982,14 @@ static void steps_apart(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *
     static const uint8_t     rules[] = {0, 0, 1, DGX_GE_WHEN_NOW}; /* event 0 starts script 0 again */
     static uint8_t           again[sizeof drift_anim];
     enum { ENDLESS = 50 }; /* the answers of a game that would never stop: come to, the contact was never known again */
-    dgx_tcl_proc_t           methods[2];
     dgx_ge_anim_t            anim, kind;
     int                      contacts[2];
 
     memcpy(again, drift_anim, sizeof again);
     memcpy(again + 24, rules, sizeof rules); /* the one rule, after the header and the starts of two scripts */
     CHECK(dgx_ge_anim_open(&anim, again, sizeof again));
-    kind_of(&kind, tcl, unit, procs, "DRIFT", methods, names, 2,
-            (dgx_ge_kind_parts_t){.rules = rules, .rule_count = 1, .events = 1});
+    kind_of(&kind, tcl, unit, procs, "DRIFT", names, 2,
+            (test_kind_t){.rules = rules, .rule_count = 1, .events = 1});
     errors = 0;
     const dgx_ge_anim_t *const kinds[] = {&anim, &kind};
     for (int i = 0; i < 2; i++) {
@@ -939,12 +1034,11 @@ static void jump_from_helper(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const c
 {
     static const char *const names[] = {"outer", "other"};
     static const uint8_t     rules[] = {0, 0, 2, DGX_GE_WHEN_NOW, 1, 1, 2, DGX_GE_WHEN_NOW};
-    dgx_tcl_proc_t           methods[2];
     dgx_ge_anim_t            kind;
     dgx_ge_actor_t           a, b;
 
-    kind_of(&kind, tcl, unit, procs, "HELPER", methods, names, 2,
-            (dgx_ge_kind_parts_t){.rules = rules, .rule_count = 2, .events = 2});
+    kind_of(&kind, tcl, unit, procs, "HELPER", names, 2,
+            (test_kind_t){.rules = rules, .rule_count = 2, .events = 2});
     errors = 0;
     dgx_ge_actor_start(&a, &kind, 0, 0, 0, 0);
     advance_to(&a, 0, 200, 50, answer, NULL);
@@ -967,11 +1061,10 @@ static void jump_from_helper(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const c
 static void pause_refused(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
 {
     static const char *const names[] = {"held", "shown", "none"};
-    dgx_tcl_proc_t           methods[3];
     dgx_ge_anim_t            kind;
     dgx_ge_actor_t           a;
 
-    kind_of(&kind, tcl, unit, procs, "REFUSED", methods, names, 3, (dgx_ge_kind_parts_t){.params = 1});
+    kind_of(&kind, tcl, unit, procs, "REFUSED", names, 3, (test_kind_t){.params = 1});
     errors = 0;
     dgx_ge_actor_start(&a, &kind, 0, 0, 0, 0);
     for (uint32_t t = 0; t < 1000; t += 100) {
@@ -1007,11 +1100,10 @@ static void kept_over_frames(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const c
     _Static_assert(SCRIPTS == sizeof wrong / sizeof wrong[0], "what is wrong with every script");
     /* event 0 leads out of the one that is answered */
     static const uint8_t  rules[] = {0, 20, 0 + 1, DGX_GE_WHEN_NOW};
-    static dgx_tcl_proc_t methods[SCRIPTS];
     static dgx_ge_anim_t  kind;
 
     CHECK(!strcmp(names[20], "answered"));
-    kind_of(&kind, tcl, unit, procs, "KEEPS", methods, names, SCRIPTS, (dgx_ge_kind_parts_t){.params = 1, .rules = rules, .rule_count = 1, .events = 1});
+    kind_of(&kind, tcl, unit, procs, "KEEPS", names, SCRIPTS, (test_kind_t){.params = 1, .rules = rules, .rule_count = 1, .events = 1});
     for (int i = 0; i < SCRIPTS; i++) {
         dgx_ge_actor_t a;
         errors = 0, last_error[0] = 0;
@@ -1042,7 +1134,7 @@ static void example_plays(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char
         int      script, image, x, y;
     } seen[] = {{0, STAND, 1, 0, 0},   {100, WALK, 2, 0, 0},    {200, WALK, 3, 2, 0},   {300, WALK, 2, 4, 0},   {400, WALK, 3, 6, 0}, {490, WALK, 3, 6, 0},
                 {500, STAND, 1, 8, 0}, {600, JUMP, 0, 8, 0}, {640, JUMP, 0, 8, -6}, {710, JUMP, 0, 8, -10}, {810, STAND, 1, 8, 0}};
-    dgx_tcl_proc_t methods[SCRIPTS], keys[SCRIPTS] = {{0}};
+    uint16_t       keys[SCRIPTS] = {0};
     uint8_t        rules[4 * 8];
     int32_t        first = -1;
     int            count = 0, numbers[SCRIPTS];
@@ -1065,13 +1157,13 @@ static void example_plays(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char
         }
         if (sscanf(line, "declare WALKER keys %d %d %d", &event, &scripts[0], &scripts[1]) == 3)
             for (int i = 0; i < SCRIPTS; i++)
-                if (numbers[i] == scripts[0] || numbers[i] == scripts[1]) keys[i] = dgx_tcl_proc_at(tcl, unit, (uint32_t)event);
+                if (numbers[i] == scripts[0] || numbers[i] == scripts[1]) keys[i] = (uint16_t)(event + 1);
         sscanf(line, "variable WALKER jumps 0 %d", &first);
     }
     if (f) fclose(f);
-    CHECK(count == 3 && keys[STAND].id && keys[WALK].id && !keys[JUMP].id && first == 0);
-    kind_of(&kind, tcl, unit, procs, "WALKER", methods, names, SCRIPTS,
-            (dgx_ge_kind_parts_t){.initial = &first, .params = 1, .rules = rules, .rule_count = (uint16_t)count, .events = 3, .keys = keys});
+    CHECK(count == 3 && keys[STAND] && keys[WALK] && !keys[JUMP] && first == 0);
+    kind_of(&kind, tcl, unit, procs, "WALKER", names, SCRIPTS,
+            (test_kind_t){.initial = &first, .params = 1, .rules = rules, .rule_count = (uint16_t)count, .events = 3, .keys = keys});
     errors = 0;
     dgx_ge_actor_start(&a, &kind, STAND, 0, 0, 0);
     size_t held = 0, look = 0;
@@ -1099,11 +1191,10 @@ static void advance_in_say(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_
 static void advanced_in_say(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
 {
     static const char *const names[] = {"count"};
-    dgx_tcl_proc_t           methods[1];
     dgx_ge_anim_t            kind;
     dgx_ge_actor_t           a;
 
-    kind_of(&kind, tcl, unit, procs, "TALLY", methods, names, 1, (dgx_ge_kind_parts_t){.params = 1});
+    kind_of(&kind, tcl, unit, procs, "TALLY", names, 1, (test_kind_t){.params = 1});
     errors = 0;
     dgx_ge_actor_start(&a, &kind, 0, 0, 0, 0);
     advance_to(&a, 0, 500, 50, advance_in_say, NULL);
@@ -1140,12 +1231,11 @@ static void rehearse_silent(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const ch
 {
     static const char *const names[] = {"count"};
     static const int32_t     initial[] = {0};
-    dgx_tcl_proc_t           methods[1];
     dgx_ge_anim_t            kind;
     dgx_ge_actor_t           played, quiet, other;
     listening_t              l = {&quiet, NULL, 0, 0, 0};
 
-    kind_of(&kind, tcl, unit, procs, "TALLY", methods, names, 1, (dgx_ge_kind_parts_t){.initial = initial, .params = 1});
+    kind_of(&kind, tcl, unit, procs, "TALLY", names, 1, (test_kind_t){.initial = initial, .params = 1});
     errors = 0;
     dgx_ge_actor_start(&played, &kind, 0, 0, 0, 0);
     advance_to(&played, 0, 1000, 50, listen, &l);
@@ -1173,13 +1263,12 @@ static void world_replay(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char 
 {
     static const char *const names[] = {"count"};
     static const int32_t     initial[] = {0};
-    dgx_tcl_proc_t           methods[1];
     dgx_ge_anim_t            kind;
     dgx_ge_actor_t           went, again, loaded;
     dgx_ge_object_t          record = {.scene = 3}, got;
     static uint8_t           blob[4096];
 
-    kind_of(&kind, tcl, unit, procs, "TALLY", methods, names, 1, (dgx_ge_kind_parts_t){.initial = initial, .params = 1});
+    kind_of(&kind, tcl, unit, procs, "TALLY", names, 1, (test_kind_t){.initial = initial, .params = 1});
     errors = 0;
     dgx_ge_actor_start(&went, &kind, 0, 20, 30, 0);
     went.flip = true;
@@ -1330,14 +1419,13 @@ static void ground_plays(ground_t *g, const trodden_t *tape, int n, uint32_t t, 
 static void lives_kinds(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
 {
     static const int32_t  spike_initial[] = {0, 0}, gate_initial[] = {0, 0, 300, 0};
-    static dgx_tcl_proc_t methods[LIFE_KINDS][4];
     dgx_ge_anim_t        *spike = &life_kinds[LIFE_SPIKE], *gate = &life_kinds[LIFE_GATE];
 
     CHECK(dgx_ge_anim_open(spike, spike_anim, sizeof spike_anim) && dgx_ge_anim_open(gate, gate_anim, sizeof gate_anim));
-    kind_of(&life_kinds[LIFE_KINDS + LIFE_SPIKE], tcl, unit, procs, "SPIKE", methods[LIFE_SPIKE], spike_scripts, 4,
-            (dgx_ge_kind_parts_t){.initial = spike_initial, .params = 2, .rules = spike->matrix, .rule_count = spike->rules, .events = spike->events});
-    kind_of(&life_kinds[LIFE_KINDS + LIFE_GATE], tcl, unit, procs, "GATE", methods[LIFE_GATE], gate_scripts, 4,
-            (dgx_ge_kind_parts_t){.initial = gate_initial, .params = 4, .rules = gate->matrix, .rule_count = gate->rules, .events = gate->events});
+    kind_of(&life_kinds[LIFE_KINDS + LIFE_SPIKE], tcl, unit, procs, "SPIKE", spike_scripts, 4,
+            (test_kind_t){.initial = spike_initial, .params = 2, .rules = spike->matrix, .rule_count = spike->rules, .events = spike->events});
+    kind_of(&life_kinds[LIFE_KINDS + LIFE_GATE], tcl, unit, procs, "GATE", gate_scripts, 4,
+            (test_kind_t){.initial = gate_initial, .params = 4, .rules = gate->matrix, .rule_count = gate->rules, .events = gate->events});
     for (int i = 0; i < 2 * LIFE_KINDS; i++) life_kinds[i].id = (uint16_t)i;
 }
 
@@ -1767,13 +1855,12 @@ static void game_vars(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *pr
     static const char *const names[SCRIPTS] = {"scores", "order", "many", "whole", "last", "led"};
     static const uint8_t     rules[]        = {0, SCORES, LED + 1, DGX_GE_WHEN_NOW, 0, LAST, LED + 1, DGX_GE_WHEN_NOW};
     static game_log_t        l;
-    dgx_tcl_proc_t           methods[SCRIPTS];
     const dgx_tcl_proc_t     bonus = dgx_tcl_proc_find(tcl, unit, "bonus", 5);
     dgx_ge_anim_t            kind;
     dgx_ge_actor_t           a, b;
 
-    kind_of(&kind, tcl, unit, procs, "GAME", methods, names, SCRIPTS,
-            (dgx_ge_kind_parts_t){.params = 1, .rules = rules, .rule_count = 2, .events = 1});
+    kind_of(&kind, tcl, unit, procs, "GAME", names, SCRIPTS,
+            (test_kind_t){.params = 1, .rules = rules, .rule_count = 2, .events = 1});
     errors = 0;
 #define BEGIN(...) (memset(game_values, 0, sizeof game_values), l = (game_log_t){__VA_ARGS__})
 #define START(actor, script) dgx_ge_actor_start(&actor, &kind, script, 0, 0, 0)
@@ -1865,11 +1952,10 @@ static void game_vars(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *pr
 static void hits_of_step(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
 {
     static const char *const names[] = {"sets"};
-    dgx_tcl_proc_t           methods[1];
     dgx_ge_anim_t            kind;
     dgx_ge_actor_t           a;
 
-    kind_of(&kind, tcl, unit, procs, "HITS", methods, names, 1, (dgx_ge_kind_parts_t){0});
+    kind_of(&kind, tcl, unit, procs, "HITS", names, 1, (test_kind_t){0});
     errors = 0;
     dgx_ge_actor_start(&a, &kind, 0, 0, 0, 0);
     CHECK(does(&a, 1, 2, 0));
@@ -1928,8 +2014,7 @@ static void hit_event_of_another(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, con
     static const uint8_t rules[] = {0, BITE_STAND, BITE_STOPPED + 1, DGX_GE_WHEN_NOW, 1, BITE_STAND, BITE_STRUCK + 1, DGX_GE_WHEN_NOW,
                                     2, BITE_STAND, BITE_POKED + 1,   DGX_GE_WHEN_NOW};
     static const uint8_t biter_events[] = {2, 0, 1}, bitten_events[] = {1, 2, 0}; /* of poke stop hit, of hit poke stop */
-    dgx_tcl_proc_t       biter_methods[BITE_SCRIPTS], bitten_methods[BITE_SCRIPTS];
-    dgx_ge_kind_parts_t  parts = {.initial = initial, .params = 2, .rules = rules, .rule_count = 3, .events = 3, .event_of = biter_events, .event_names = 3};
+    test_kind_t  parts = {.initial = initial, .params = 2, .rules = rules, .rule_count = 3, .events = 3, .event_of = biter_events, .event_names = 3};
     dgx_ge_anim_t        biter, bitten;
     dgx_ge_actor_t       a, b;
     dgx_ge_pack_t        pack;
@@ -1938,9 +2023,9 @@ static void hit_event_of_another(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, con
     uint8_t             *data = read_file(path, &size);
 
     CHECK(data && dgx_ge_pack_open(&pack, data, size));
-    kind_of(&biter, tcl, unit, procs, "BITER", biter_methods, names, BITE_SCRIPTS, parts);
+    kind_of(&biter, tcl, unit, procs, "BITER", names, BITE_SCRIPTS, parts);
     parts.event_of = bitten_events;
-    kind_of(&bitten, tcl, unit, procs, "BITTEN", bitten_methods, names, BITE_SCRIPTS, parts);
+    kind_of(&bitten, tcl, unit, procs, "BITTEN", names, BITE_SCRIPTS, parts);
     errors = 0;
 
     /* the body of the lower handle is bitten first */
@@ -1960,14 +2045,13 @@ static void shot_of_tcl(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *
 {
     static const char *const names[]    = {"flies"};
     static const uint8_t     event_of[] = {2, 0, 1};
-    const dgx_ge_kind_parts_t parts     = {.events = 3, .event_of = event_of, .event_names = 3};
-    dgx_tcl_proc_t           dart_methods[1], feather_methods[1];
+    const test_kind_t parts     = {.events = 3, .event_of = event_of, .event_names = 3};
     dgx_ge_anim_t            dart, feather;
     dgx_ge_shots_t          *s = dgx_ge_shots_create(2);
     dgx_ge_hit_t             hit;
 
-    kind_of(&dart, tcl, unit, procs, "DART", dart_methods, names, 1, parts);
-    kind_of(&feather, tcl, unit, procs, "FEATHER", feather_methods, names, 1, parts);
+    kind_of(&dart, tcl, unit, procs, "DART", names, 1, parts);
+    kind_of(&feather, tcl, unit, procs, "FEATHER", names, 1, parts);
     errors = 0;
     CHECK(s && dgx_ge_shots_kind(s, 5, &dart) && dgx_ge_shots_kind(s, 6, &feather));
     const int i = dgx_ge_shots_fire(s, 5, 0, 0, 100, 0, 0, 1, 1), j = dgx_ge_shots_fire(s, 6, 0, 0, 100, 0, 0, 1, 1);
@@ -2188,10 +2272,9 @@ static void paths(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
 {
     static const char *const names[PATH_SCRIPTS] = {"goes", "divided", "moved", "far", "speaks", "wild"};
     static const int32_t     initial[]           = {20};
-    dgx_tcl_proc_t           methods[PATH_SCRIPTS];
     dgx_ge_anim_t            kind;
 
-    kind_of(&kind, tcl, unit, procs, "PATHS", methods, names, PATH_SCRIPTS, (dgx_ge_kind_parts_t){.initial = initial, .params = 1, .events = 1});
+    kind_of(&kind, tcl, unit, procs, "PATHS", names, PATH_SCRIPTS, (test_kind_t){.initial = initial, .params = 1, .events = 1});
     game_values[0] = 7;
     path_breaks(&kind, unit, procs);
     path_far(&kind);
@@ -2312,8 +2395,8 @@ static void sensed_numbers(const dgx_ge_anim_t *kind, eyes_t *e, const dgx_ge_te
      * a param named as what every actor has: of one looked for by its kind the param is read; of one of any kind what every
      * actor has, for its kind is not known
      */
-    static const char *const names[] = {"script", "vx"};
-    dgx_ge_anim_t            named   = *kind;
+    static const char names[] = "script\0vx";
+    dgx_ge_anim_t     named   = *kind;
     named.param_names = names, named.params = 2, named.id = 7;
     them[1].anim      = &named;
     them[1].params[0] = 44, them[1].params[1] = 6;
@@ -2481,11 +2564,10 @@ static void senses(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs
     static const int32_t     initial[SENSE_PARAMS]     = {20, 21, 22, 23, 24};
     static eyes_t            eyes;
     const dgx_ge_terrain_t   terrain = {.sense = eyes_sense, .ctx = &eyes};
-    dgx_tcl_proc_t           methods[SENSE_SCRIPTS];
     dgx_ge_anim_t            kind;
 
-    kind_of(&kind, tcl, unit, procs, "SENSES", methods, names, SENSE_SCRIPTS,
-            (dgx_ge_kind_parts_t){.initial = initial, .params = SENSE_PARAMS, .param_names = param_names, .events = 1});
+    kind_of(&kind, tcl, unit, procs, "SENSES", names, SENSE_SCRIPTS,
+            (test_kind_t){.initial = initial, .params = SENSE_PARAMS, .param_names = param_names, .events = 1});
     game_values[0] = 7;
     sensed_numbers(&kind, &eyes, &terrain);
     nobody(&kind, &eyes, &terrain);
@@ -2503,7 +2585,7 @@ enum { KEYS_N, KEYS_M, KEYS_PARAMS };
 typedef struct {
     dgx_ge_actor_t *a;
     dgx_ge_input_t *in;
-    dgx_tcl_proc_t *rules; /* of the script waits */
+    uint8_t        *rules; /* of the script waits: where the blob of its kind has the number of their method + 1 */
     bool            took;
     int             count, said[64];
     uint32_t        at[64];
@@ -2543,11 +2625,17 @@ static void play_now(void *arg)
     p->took = dgx_ge_actor_control(p->a, p->in, 50, hear_played, p);
 }
 
-static void play_by(played_t *p, const dgx_tcl_unit_t *unit, const char *procs, const char *name)
+/* the method of this name made the rules of the script waits */
+static void rules_by(played_t *p, const char *procs, const char *name)
 {
     const int number = method_number(procs, "KEYS", name);
     CHECK(number >= 0);
-    *p->rules = dgx_tcl_proc_at(p->a->anim->tcl, unit, (uint32_t)number);
+    p->rules[0] = (uint8_t)(number + 1), p->rules[1] = (uint8_t)((number + 1) >> 8);
+}
+
+static void play_by(played_t *p, const char *procs, const char *name)
+{
+    rules_by(p, procs, name);
     play_now(p);
 }
 
@@ -2562,37 +2650,37 @@ static bool still_waits(const dgx_ge_actor_t *a)
  * What the rules of keys do: the event sent makes the steps of the new script at the moment of the tick, all a step may do,
  * inside the method, which goes on after them as a method of rules and reads the actor as it is then.
  */
-static void keys_done(played_t *p, const dgx_tcl_unit_t *unit, const char *procs)
+static void keys_done(played_t *p, const char *procs)
 {
     dgx_ge_actor_t *const a = p->a;
 
     errors = 0, game_values[0] = 7;
-    play_by(p, unit, procs, "keys_sends");
+    play_by(p, procs, "keys_sends");
     CHECK(p->took && errors == 0 && a->script == KEYS_STEPS && a->image == 2 && a->x == 5 * 256 && a->due_ms == 150 && a->entered_ms == 50);
     CHECK(a->params[KEYS_N] == 1 && a->params[KEYS_M] == -1 && game_values[0] == 8 && SAID(p, 50, 4, 7));
     /* and its script goes on from there */
     dgx_ge_actor_advance(a, 150, hear_played, p);
     CHECK(a->holding && errors == 0);
     /* a second event means what it means in the script the first led to; forward by the way it faces then */
-    play_by(p, unit, procs, "keys_both");
+    play_by(p, procs, "keys_both");
     CHECK(p->took && a->script == KEYS_TURNED && a->flip && a->image == 3 && a->params[KEYS_N] == 1 && p->in->used == 0 && SAID(p, 50, 4, 8));
     /* from methods it calls */
-    play_by(p, unit, procs, "keys_through");
+    play_by(p, procs, "keys_through");
     CHECK(p->took && a->script == KEYS_STEPS && SAID(p, 50, 4, 9));
     /* an event of no rule is not taken; a button is used all the same, one not held is not */
-    play_by(p, unit, procs, "keys_unmeant");
+    play_by(p, procs, "keys_unmeant");
     CHECK(!p->took && still_waits(a) && p->in->used == DGX_GE_KEY_A);
-    play_by(p, unit, procs, "keys_uses");
+    play_by(p, procs, "keys_uses");
     CHECK(!p->took && still_waits(a) && p->in->used == (DGX_GE_KEY_RIGHT | DGX_GE_KEY_A));
-    play_by(p, unit, procs, "keys_back");
+    play_by(p, procs, "keys_back");
     CHECK(!p->took && p->in->used == 0);
     /* whatever it answers is nothing to the engine */
-    play_by(p, unit, procs, "keys_nothing");
+    play_by(p, procs, "keys_nothing");
     CHECK(!p->took && still_waits(a));
-    play_by(p, unit, procs, "keys_answers");
+    play_by(p, procs, "keys_answers");
     CHECK(!p->took && still_waits(a));
     /* what it tries and catches is not done */
-    play_by(p, unit, procs, "keys_tries");
+    play_by(p, procs, "keys_tries");
     CHECK(p->took && a->script == KEYS_STEPS && a->x == 5 * 256 && a->params[KEYS_N] == 1 && p->in->used == 0);
     CHECK(errors == 0);
 }
@@ -2601,7 +2689,7 @@ static void keys_done(played_t *p, const dgx_tcl_unit_t *unit, const char *procs
  * What they may not do is an error that ends them for this tick, and the actor goes on as it was; what was sent and said
  * before stays, and it counts as taken.
  */
-static void keys_refused(played_t *p, const dgx_tcl_unit_t *unit, const char *procs)
+static void keys_refused(played_t *p, const char *procs)
 {
     /* the rules and what is told of them, by the interpreter or in the log of the engine */
     static const char *const wrong[][2] = {
@@ -2619,9 +2707,7 @@ static void keys_refused(played_t *p, const dgx_tcl_unit_t *unit, const char *pr
 
     game_values[0] = 7;
     for (int i = 0; i < (int)(sizeof wrong / sizeof wrong[0]); i++) {
-        const int number = method_number(procs, "KEYS", wrong[i][0]);
-        CHECK(number >= 0);
-        *p->rules        = dgx_tcl_proc_at(a->anim->tcl, unit, (uint32_t)number);
+        rules_by(p, procs, wrong[i][0]);
         errors           = 0;
         const int  told  = log_lines_with(play_now, p, wrong[i][1]);
         const bool right = told == 1 && errors == 1 && !p->took && still_waits(a) && p->count == 0 && p->in->used == 0 && game_values[0] == 7 && !dgx_ge_expr_input;
@@ -2629,19 +2715,19 @@ static void keys_refused(played_t *p, const dgx_tcl_unit_t *unit, const char *pr
         CHECK(right);
     }
     errors = 0;
-    play_by(p, unit, procs, "keys_slips");
+    play_by(p, procs, "keys_slips");
     CHECK(p->took && errors == 1 && !strncmp(last_error, "dx: not in", 10) && a->script == KEYS_STEPS && a->x == 5 * 256 && a->due_ms == 150);
     CHECK(SAID(p, 50, 4, 1));
 }
 
 /* no rules for the script, for the kind, no input: nothing is done */
-static void keys_bounds(played_t *p, const dgx_tcl_unit_t *unit, const char *procs)
+static void keys_bounds(played_t *p, const char *procs)
 {
     dgx_ge_actor_t *const a      = p->a;
     dgx_ge_anim_t         silent = *a->anim;
 
     errors = 0;
-    play_by(p, unit, procs, "keys_sends");
+    play_by(p, procs, "keys_sends");
     p->count = 0;
     CHECK(!dgx_ge_actor_control(a, p->in, 60, hear_played, p) && a->script == KEYS_STEPS && p->count == 0);
     dgx_ge_actor_start(a, a->anim, KEYS_WAITS, 0, 0, 0);
@@ -2654,7 +2740,7 @@ static void keys_bounds(played_t *p, const dgx_tcl_unit_t *unit, const char *pro
     CHECK(!dgx_ge_actor_control(a, p->in, 50, hear_played, p) && still_waits(a) && p->count == 0);
     dgx_ge_actor_start(a, kind, KEYS_WAITS, 0, 0, 0);
     /* nobody to hear the signals */
-    play_by(p, unit, procs, "keys_signals");
+    play_by(p, procs, "keys_signals");
     CHECK(SAID(p, 50, 1, 2) && !dgx_ge_actor_control(a, p->in, 60, NULL, NULL) && still_waits(a));
     CHECK(errors == 0);
 }
@@ -2663,7 +2749,7 @@ static void keys_bounds(played_t *p, const dgx_tcl_unit_t *unit, const char *pro
  * The game looks at the rules of another in what the first says in a step its own rules have led to: the buttons, the moment
  * and the one that hears are of each, and those of the first again when it goes on. Four levels one inside another.
  */
-static void keys_in_keys(played_t *p, const dgx_tcl_unit_t *unit, const char *procs)
+static void keys_in_keys(played_t *p, const char *procs)
 {
     const dgx_ge_input_t player = {0};
     dgx_ge_actor_t       other;
@@ -2676,7 +2762,7 @@ static void keys_in_keys(played_t *p, const dgx_tcl_unit_t *unit, const char *pr
     p->other = &other, p->other_in = &in;
     dgx_ge_expr_input = &player;
     errors            = 0;
-    play_by(p, unit, procs, "keys_both");
+    play_by(p, procs, "keys_both");
     CHECK(errors == 0 && p->took && p->a->script == KEYS_TURNED && p->a->flip && other.script == KEYS_TURNED && !other.flip);
     CHECK(SAID(p, 50, 4, 104, 108, 8));
     CHECK(p->in->used == 0 && in.used == 0 && dgx_ge_expr_input == &player);
@@ -2689,24 +2775,25 @@ static void keys_rules(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *p
 {
     static const char *const names[KEYS_SCRIPTS] = {"waits", "steps", "turned"};
     /* the events of the pack, by the numbers of the file poke, stop, hit; hit leads out of both, stop means nothing */
-    static const uint8_t event_of[] = {EV_POKE, EV_STOP, EV_HIT};
-    static const uint8_t rules[]    = {EV_HIT, KEYS_WAITS, KEYS_TURNED + 1, DGX_GE_WHEN_NOW, EV_HIT, KEYS_STEPS, KEYS_TURNED + 1, DGX_GE_WHEN_NOW,
-                                       EV_POKE, KEYS_WAITS, KEYS_STEPS + 1, DGX_GE_WHEN_NOW};
-    static const int32_t initial[KEYS_PARAMS] = {0, 0};
-    dgx_tcl_proc_t       methods[KEYS_SCRIPTS], keys[KEYS_SCRIPTS] = {{0}};
-    dgx_ge_anim_t        kind;
-    dgx_ge_actor_t       a;
-    dgx_ge_input_t       in;
-    played_t             p = {.a = &a, .in = &in, .rules = &keys[KEYS_WAITS]};
+    static const uint8_t  event_of[] = {EV_POKE, EV_STOP, EV_HIT};
+    static const uint8_t  rules[]    = {EV_HIT, KEYS_WAITS, KEYS_TURNED + 1, DGX_GE_WHEN_NOW, EV_HIT, KEYS_STEPS, KEYS_TURNED + 1, DGX_GE_WHEN_NOW,
+                                        EV_POKE, KEYS_WAITS, KEYS_STEPS + 1, DGX_GE_WHEN_NOW};
+    static const int32_t  initial[KEYS_PARAMS] = {0, 0};
+    static const uint16_t keys[KEYS_SCRIPTS] = {0}; /* rules_by gives the first its rules, in the blob */
+    dgx_ge_anim_t         kind;
+    dgx_ge_actor_t        a;
+    dgx_ge_input_t        in;
+    played_t              p = {.a = &a, .in = &in};
 
-    kind_of(&kind, tcl, unit, procs, "KEYS", methods, names, KEYS_SCRIPTS,
-            (dgx_ge_kind_parts_t){.initial = initial, .params = KEYS_PARAMS, .rules = rules, .rule_count = 3, .events = EV_COUNT, .event_of = event_of,
-                                  .event_names = 3, .keys = keys});
+    kind_of(&kind, tcl, unit, procs, "KEYS", names, KEYS_SCRIPTS,
+            (test_kind_t){.initial = initial, .params = KEYS_PARAMS, .rules = rules, .rule_count = 3, .events = EV_COUNT, .event_of = event_of,
+                          .event_names = 3, .keys = keys});
+    p.rules = kinds_room + (kind.key_methods - kinds_room) + 2 * KEYS_WAITS;
     dgx_ge_actor_start(&a, &kind, KEYS_WAITS, 0, 0, 0);
-    keys_done(&p, unit, procs);
-    keys_refused(&p, unit, procs);
-    keys_bounds(&p, unit, procs);
-    keys_in_keys(&p, unit, procs);
+    keys_done(&p, procs);
+    keys_refused(&p, procs);
+    keys_bounds(&p, procs);
+    keys_in_keys(&p, procs);
     errors = 0;
 }
 
@@ -2728,14 +2815,13 @@ static bool buttons_taken(const played_t *p, int first, bool pointer, bool arrow
 static void buttons_only(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
 {
     static const char *const names[] = {"asks"};
-    dgx_tcl_proc_t           methods[1], keys[1];
+    const uint16_t           keys[]  = {(uint16_t)(method_number(procs, "BUTTONS", "keys_asks") + 1)};
     dgx_ge_anim_t            kind;
     dgx_ge_actor_t           a;
     dgx_ge_input_t           in = {0};
     played_t                 p  = {.a = &a, .in = &in};
 
-    keys[0] = dgx_tcl_proc_at(tcl, unit, (uint32_t)method_number(procs, "BUTTONS", "keys_asks"));
-    kind_of(&kind, tcl, unit, procs, "BUTTONS", methods, names, 1, (dgx_ge_kind_parts_t){.keys = keys});
+    kind_of(&kind, tcl, unit, procs, "BUTTONS", names, 1, (test_kind_t){.keys = keys});
     errors = 0;
     dgx_ge_actor_start(&a, &kind, 0, 0, 0, 0);
     dgx_ge_actor_advance(&a, 0, hear_played, &p);
@@ -2852,20 +2938,19 @@ static void link_and_load(const char *path, const char *procs, const char *big, 
     {
         static const uint8_t        rules[] = {0, 0, 2, 0};
         static const char *const    names[] = {"stand", "leap"};
-        dgx_tcl_proc_t              methods[2];
         dgx_ge_anim_t               kind;
 
-        kind_of(&kind, &tcl, &unit, procs, "HOP", methods, names, 2,
-                (dgx_ge_kind_parts_t){.rules = rules, .rule_count = 1, .events = 1});
+        kind_of(&kind, &tcl, &unit, procs, "HOP", names, 2,
+                (test_kind_t){.rules = rules, .rule_count = 1, .events = 1});
         CHECK(kind.scripts == 2);
         CHECK(kind.is_tcl);
-        CHECK(kind.version == 13 && kind.sparse && kind.code == NULL);
+        CHECK(kind.version == DGX_GE_ANIM_TCL_VERSION && kind.sparse && kind.code == NULL);
         CHECK(kind.group_bytes == 1);
         CHECK(kind.cls.id != 0);
-        CHECK(kind.methods[0].id != 0);
-        CHECK(kind.methods[1].id != 0);
-        CHECK(kind.methods[0].id != kind.methods[1].id);
-        CHECK(kind.rules == 1 && kind.matrix == rules);
+        CHECK(dgx_ge_anim_method(&kind, 0).id != 0);
+        CHECK(dgx_ge_anim_method(&kind, 1).id != 0);
+        CHECK(dgx_ge_anim_method(&kind, 0).id != dgx_ge_anim_method(&kind, 1).id);
+        CHECK(kind.rules == 1 && !memcmp(kind.matrix, rules, sizeof rules));
     }
     CHECK(errors == 0);
     steps(&tcl, &unit, procs);
@@ -2880,6 +2965,7 @@ static void link_and_load(const char *path, const char *procs, const char *big, 
     kind_bad_rules(&tcl, &unit, procs);
     kind_from_parts(&tcl, &unit, procs);
     event_numbers(&tcl, &unit, procs);
+    kind_blob_refused(&tcl, &unit, procs);
     button_numbers();
     past_event(&tcl, &unit, procs);
     steps_apart(&tcl, &unit, procs);

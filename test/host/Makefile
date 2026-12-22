@@ -437,14 +437,13 @@ $(BUILD)/test_synth_default: test_synth_default.c $(ROOT)/include/dgx_ge_synth.h
 TCL_CPPFLAGS := $(DGX_HOST_CPPFLAGS_TCL) -I$(ROOT)/src
 TCLC         := $(BUILD)/dgx_tclc
 # the descriptions of the commands, and the names the C of their functions has: dgx_tclc -H makes the headers and the
-# tables of them. The tables take the names dgx_ge_*_cmds, since dgx_ge_actor_tcl.h of src/ is the file the
-# descriptions name in their include line and the table of the actor's commands must not shadow it
+# tables of them, dgx_ge_*_tcl, named as a build of DGX for ESP-IDF names them
 # the owner line of the actor's description holds as many variables as the actor has params (an interpreter reads them
 # straight from its array): the build gives it the count of the build, as a game's build gives its own
 ACTOR_TCMD   := $(BUILD)/dgx_ge_actor.tcmd
 BIG_TCMD     := $(BUILD)/dgx_ge_actor_big.tcmd
 TCMDS        := $(ACTOR_TCMD) $(addprefix $(ROOT)/src/tcl/, dgx_ge_music.tcmd dgx_ge_timer.tcmd)
-TCL_CMDS     := $(BUILD)/dgx_ge_actor_cmds $(BUILD)/dgx_ge_music_cmds $(BUILD)/dgx_ge_timer_cmds
+TCL_CMDS     := $(BUILD)/dgx_ge_actor_tcl $(BUILD)/dgx_ge_music_tcl $(BUILD)/dgx_ge_timer_tcl
 TCL_GEN      := $(addsuffix .h,$(TCL_CMDS)) $(addsuffix .c,$(TCL_CMDS))
 TCL_SRCS     := $(ROOT)/src/dgx_ge_tcl.c $(addsuffix .c,$(TCL_CMDS)) $(TCL_LIB)
 
@@ -467,14 +466,14 @@ $(ACTOR_TCMD): $(ROOT)/src/tcl/dgx_ge_actor.tcmd | $(BUILD)
 $(BIG_TCMD): $(ROOT)/src/tcl/dgx_ge_actor.tcmd | $(BUILD)
 	sed 's/^\(owner .* params \)[0-9]* /\1$(shell expr $(ANIM_PARAMS) + 8) /' $< > $@
 
-$(BUILD)/dgx_ge_actor_cmds.h $(BUILD)/dgx_ge_actor_cmds.c &: $(ACTOR_TCMD) $(ROOT)/src/tcl/dgx_ge_music.tcmd $(ROOT)/src/tcl/dgx_ge_timer.tcmd $(TCLC)
-	$(TCLC) -H $< -c $(ROOT)/src/tcl/dgx_ge_music.tcmd -c $(ROOT)/src/tcl/dgx_ge_timer.tcmd -o $(BUILD)/dgx_ge_actor_cmds
+$(BUILD)/dgx_ge_actor_tcl.h $(BUILD)/dgx_ge_actor_tcl.c &: $(ACTOR_TCMD) $(ROOT)/src/tcl/dgx_ge_music.tcmd $(ROOT)/src/tcl/dgx_ge_timer.tcmd $(TCLC)
+	$(TCLC) -H $< -c $(ROOT)/src/tcl/dgx_ge_music.tcmd -c $(ROOT)/src/tcl/dgx_ge_timer.tcmd -o $(BUILD)/dgx_ge_actor_tcl
 
-$(BUILD)/dgx_ge_music_cmds.h $(BUILD)/dgx_ge_music_cmds.c &: $(ROOT)/src/tcl/dgx_ge_music.tcmd $(ACTOR_TCMD) $(ROOT)/src/tcl/dgx_ge_timer.tcmd $(TCLC)
-	$(TCLC) -H $< -c $(ACTOR_TCMD) -c $(ROOT)/src/tcl/dgx_ge_timer.tcmd -o $(BUILD)/dgx_ge_music_cmds
+$(BUILD)/dgx_ge_music_tcl.h $(BUILD)/dgx_ge_music_tcl.c &: $(ROOT)/src/tcl/dgx_ge_music.tcmd $(ACTOR_TCMD) $(ROOT)/src/tcl/dgx_ge_timer.tcmd $(TCLC)
+	$(TCLC) -H $< -c $(ACTOR_TCMD) -c $(ROOT)/src/tcl/dgx_ge_timer.tcmd -o $(BUILD)/dgx_ge_music_tcl
 
-$(BUILD)/dgx_ge_timer_cmds.h $(BUILD)/dgx_ge_timer_cmds.c &: $(ROOT)/src/tcl/dgx_ge_timer.tcmd $(ACTOR_TCMD) $(ROOT)/src/tcl/dgx_ge_music.tcmd $(TCLC)
-	$(TCLC) -H $< -c $(ACTOR_TCMD) -c $(ROOT)/src/tcl/dgx_ge_music.tcmd -o $(BUILD)/dgx_ge_timer_cmds
+$(BUILD)/dgx_ge_timer_tcl.h $(BUILD)/dgx_ge_timer_tcl.c &: $(ROOT)/src/tcl/dgx_ge_timer.tcmd $(ACTOR_TCMD) $(ROOT)/src/tcl/dgx_ge_music.tcmd $(TCLC)
+	$(TCLC) -H $< -c $(ACTOR_TCMD) -c $(ROOT)/src/tcl/dgx_ge_music.tcmd -o $(BUILD)/dgx_ge_timer_tcl
 
 # the variables of the game of the tests, which the scripts see as ::game: the table made of their description
 GAME_GEN     := $(BUILD)/tcl_game_desc.h $(BUILD)/tcl_game_desc.c
@@ -506,7 +505,7 @@ $(BUILD)/lives/lives.h: make_lives.py tcl_spike.anim tcl_gate.anim $(ROOT)/tools
 	mkdir -p $(BUILD)/lives
 	$(PYTHON) -I make_lives.py tcl_spike.anim tcl_gate.anim $@
 
-$(BUILD)/test_tcl_actor: test_tcl_actor.c test_tcl.h $(ROOT)/src/dgx_ge_shots.c $(BUILD)/test_pack.h $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(ROOT)/src/dgx_ge_input.c $(TCL_GEN) tcl_game.h $(GAME_GEN) $(BUILD)/hello/hello_bot.h $(BUILD)/lives/lives.h $(ROOT)/src/dgx_ge_actor_tcl.h $(HEADERS) | $(BUILD)
+$(BUILD)/test_tcl_actor: test_tcl_actor.c test_tcl.h $(ROOT)/src/dgx_ge_shots.c $(BUILD)/test_pack.h $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(ROOT)/src/dgx_ge_input.c $(TCL_GEN) tcl_game.h $(GAME_GEN) $(BUILD)/hello/hello_bot.h $(BUILD)/lives/lives.h $(ROOT)/src/dgx_ge_script.h $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) -I$(BUILD)/hello -I$(BUILD)/lives -I. $(CFLAGS) test_tcl_actor.c $(ROOT)/src/dgx_ge_shots.c $(BUILD)/tcl_game_desc.c $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(ROOT)/src/dgx_ge_input.c -lm -o $@
 
 run-test_tcl_actor: $(BUILD)/test_tcl_actor $(BUILD)/tcl_hop.dgxt $(BUILD)/tcl_hop.procs $(BUILD)/tcl_big.dgxt $(BUILD)/test.pack
@@ -520,7 +519,7 @@ $(BUILD)/parity/parity_anim.h $(BUILD)/parity/parity.tcmd &: make_parity.py pari
 $(BUILD)/tcl_parity.dgxt $(BUILD)/tcl_parity.procs &: tcl_parity.tcl $(BUILD)/parity/parity.tcmd tcl_game.tcmd $(TCMDS) $(TCLC) | $(BUILD)
 	$(TCLC) $(addprefix -c ,$(TCMDS)) -c $(BUILD)/parity/parity.tcmd -c tcl_game.tcmd -g -p $(BUILD)/tcl_parity.procs -o $(BUILD)/tcl_parity.dgxt tcl_parity.tcl
 
-$(BUILD)/test_tcl_parity: test_tcl_parity.c test_tcl.h $(ENGINE_SRCS) $(ROOT)/src/dgx_ge_tiles.c $(BUILD)/test_pack.h $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(ROOT)/src/dgx_ge_input.c $(TCL_GEN) tcl_game.h $(GAME_GEN) $(BUILD)/parity/parity_anim.h $(ROOT)/src/dgx_ge_actor_tcl.h $(HEADERS) | $(BUILD)
+$(BUILD)/test_tcl_parity: test_tcl_parity.c test_tcl.h $(ENGINE_SRCS) $(ROOT)/src/dgx_ge_tiles.c $(BUILD)/test_pack.h $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(ROOT)/src/dgx_ge_input.c $(TCL_GEN) tcl_game.h $(GAME_GEN) $(BUILD)/parity/parity_anim.h $(ROOT)/src/dgx_ge_script.h $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) -I$(BUILD)/parity -I. $(CFLAGS) test_tcl_parity.c $(BUILD)/tcl_game_desc.c $(ENGINE_SRCS) $(ROOT)/src/dgx_ge_tiles.c $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(ROOT)/src/dgx_ge_input.c $(DGX_SRCS) -lm -o $@
 
 run-test_tcl_parity: $(BUILD)/test_tcl_parity $(BUILD)/tcl_parity.dgxt $(BUILD)/tcl_parity.procs $(BUILD)/test.pack
