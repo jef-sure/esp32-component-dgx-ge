@@ -105,3 +105,8 @@ oo::class create GAME {
 
 # a script of no actor
 proc bonus {} {incr ::game(score) 10}
+
+# a goto and nothing before it
+oo::class create AWAY {
+    method away {} {goto away}
+}

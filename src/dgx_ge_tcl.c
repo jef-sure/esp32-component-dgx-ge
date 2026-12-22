@@ -50,11 +50,18 @@ bool dgx_ge_tcl_event(dgx_tcl_call_t *call, const char *name, int32_t word, int3
     return true;
 }
 
+/* a command of an actor, or a question about it, in a script that has one; false, the error of Tcl set, in one no actor runs */
+static bool of_actor(dgx_tcl_call_t *call, const char *name)
+{
+    if (call->owner) return true;
+    dgx_tcl_errorf(call, "%s: no actor runs this script", name);
+    return false;
+}
+
 bool dgx_ge_tcl_in_step(dgx_tcl_call_t *call, const char *name)
 {
-    /* the engine calls no method but those of the scripts, so every command is made in a step */
-    (void)call, (void)name;
-    return true;
+    /* the engine calls no method but those of the scripts, so every command of an actor is made in a step */
+    return of_actor(call, name);
 }
 
 /* an event the command tells: one there is, none of it an error too (255 is none in what is said) */
@@ -115,6 +122,7 @@ dgx_tcl_status_t dgx_ge_tcl_frame(dgx_tcl_call_t *call, int32_t img, int32_t ms,
     int32_t         dx = 0, dy = 0;
     const size_t    n  = dgx_tcl_list_count(at);
 
+    if (!dgx_ge_tcl_in_step(call, "frame")) return DGX_TCL_ERROR;
     if (n != 0 && n != 2) return dgx_tcl_errorf(call, "frame -at: {dx dy}, not %d words", (int)n);
     if (n == 2 && (dgx_tcl_list_int(call, at, 0, &dx) != DGX_TCL_OK || dgx_tcl_list_int(call, at, 1, &dy) != DGX_TCL_OK)) return DGX_TCL_ERROR;
     if (dx < -128 || dx > 127 || dy < -128 || dy > 127) return dgx_tcl_errorf(call, "frame -at: %d %d, not within -128..127", (int)dx, (int)dy);
@@ -143,20 +151,21 @@ static bool a_move(dgx_tcl_call_t *call, const char *name, int32_t n)
 
 dgx_tcl_status_t dgx_ge_tcl_dx(dgx_tcl_call_t *call, int32_t n)
 {
-    if (!a_move(call, "dx", n)) return DGX_TCL_ERROR;
+    if (!dgx_ge_tcl_in_step(call, "dx") || !a_move(call, "dx", n)) return DGX_TCL_ERROR;
     move_by(call->owner, n * 256, 0);
     return DGX_TCL_OK;
 }
 
 dgx_tcl_status_t dgx_ge_tcl_dy(dgx_tcl_call_t *call, int32_t n)
 {
-    if (!a_move(call, "dy", n)) return DGX_TCL_ERROR;
+    if (!dgx_ge_tcl_in_step(call, "dy") || !a_move(call, "dy", n)) return DGX_TCL_ERROR;
     move_by(call->owner, 0, n * 256);
     return DGX_TCL_OK;
 }
 
 dgx_tcl_status_t dgx_ge_tcl_flip(dgx_tcl_call_t *call)
 {
+    if (!dgx_ge_tcl_in_step(call, "flip")) return DGX_TCL_ERROR;
     dgx_ge_actor_t *a = call->owner;
     a->flip           = !a->flip;
     return DGX_TCL_OK;
@@ -164,18 +173,21 @@ dgx_tcl_status_t dgx_ge_tcl_flip(dgx_tcl_call_t *call)
 
 dgx_tcl_status_t dgx_ge_tcl_rotate(dgx_tcl_call_t *call, float degrees, bool to)
 {
+    if (!dgx_ge_tcl_in_step(call, "rotate")) return DGX_TCL_ERROR;
     dgx_ge_actor_tcl_rotate(call->owner, degrees, to);
     return DGX_TCL_OK;
 }
 
 dgx_tcl_status_t dgx_ge_tcl_velocity(dgx_tcl_call_t *call, float x, float y)
 {
+    if (!dgx_ge_tcl_in_step(call, "velocity")) return DGX_TCL_ERROR;
     dgx_ge_actor_tcl_move_by(call->owner, x, y, false);
     return DGX_TCL_OK;
 }
 
 dgx_tcl_status_t dgx_ge_tcl_accel(dgx_tcl_call_t *call, float x, float y)
 {
+    if (!dgx_ge_tcl_in_step(call, "accel")) return DGX_TCL_ERROR;
     dgx_ge_actor_tcl_move_by(call->owner, x, y, true);
     return DGX_TCL_OK;
 }
@@ -222,7 +234,7 @@ static dgx_tcl_status_t told(dgx_tcl_call_t *call, bool led)
 /* a message of one number, within 0..255 */
 static dgx_tcl_status_t say(dgx_tcl_call_t *call, const char *name, dgx_ge_anim_say_t what, int32_t n)
 {
-    if (!within(call, name, n, 0, 255)) return DGX_TCL_ERROR;
+    if (!dgx_ge_tcl_in_step(call, name) || !within(call, name, n, 0, 255)) return DGX_TCL_ERROR;
     return told(call, dgx_ge_actor_tcl_say(call->owner, what, (uint8_t)n));
 }
 
@@ -287,7 +299,7 @@ dgx_tcl_status_t dgx_ge_tcl_stow(dgx_tcl_call_t *call, int32_t p)
 
 dgx_tcl_status_t dgx_ge_tcl_count(dgx_tcl_call_t *call, int32_t k)
 {
-    if (!within(call, "pocket count", k, 0, UINT16_MAX - 1)) return DGX_TCL_ERROR; /* the last is no kind: how many the actor itself is */
+    if (!of_actor(call, "pocket count") || !within(call, "pocket count", k, 0, UINT16_MAX - 1)) return DGX_TCL_ERROR; /* the last is no kind: how many the actor itself is */
     return dgx_tcl_return_int(call, dgx_ge_actor_tcl_count(call->owner, (uint16_t)k));
 }
 
@@ -412,6 +424,7 @@ dgx_tcl_status_t dgx_ge_tcl_wander(dgx_tcl_call_t *call, float speed, float forc
  */
 dgx_tcl_status_t dgx_ge_tcl_goto(dgx_tcl_call_t *call, dgx_tcl_proc_t target)
 {
+    if (!dgx_ge_tcl_in_step(call, "goto")) return DGX_TCL_ERROR;
     dgx_ge_actor_t      *a    = call->owner;
     const dgx_ge_anim_t *kind = a->anim;
 
@@ -427,6 +440,7 @@ dgx_tcl_status_t dgx_ge_tcl_goto(dgx_tcl_call_t *call, dgx_tcl_proc_t target)
 /* a branch point: a transition waiting for one is taken here, the rest of the method not run */
 dgx_tcl_status_t dgx_ge_tcl_branch(dgx_tcl_call_t *call)
 {
+    if (!dgx_ge_tcl_in_step(call, "branch")) return DGX_TCL_ERROR;
     dgx_ge_actor_t *a = call->owner;
     return dgx_ge_actor_tcl_take_pending(a, false) ? into_script(call, a) : DGX_TCL_OK;
 }
@@ -437,6 +451,7 @@ dgx_tcl_status_t dgx_ge_tcl_branch(dgx_tcl_call_t *call)
  */
 dgx_tcl_status_t dgx_ge_tcl_hold(dgx_tcl_call_t *call)
 {
+    if (!dgx_ge_tcl_in_step(call, "hold")) return DGX_TCL_ERROR;
     dgx_ge_actor_t *a = call->owner;
     if (dgx_ge_actor_tcl_hold(a)) return into_script(call, a);
     a->holding = true;
@@ -445,7 +460,6 @@ dgx_tcl_status_t dgx_ge_tcl_hold(dgx_tcl_call_t *call)
 
 dgx_tcl_status_t dgx_ge_tcl_go(dgx_tcl_call_t *call, int32_t e)
 {
-    if (!dgx_ge_tcl_in_step(call, "go")) return DGX_TCL_ERROR;
     return say(call, "go", DGX_GE_ANIM_SIGNAL, e);
 }
 
@@ -466,6 +480,7 @@ dgx_tcl_status_t dgx_ge_tcl_rnd(dgx_tcl_call_t *call, int32_t n)
 static dgx_tcl_status_t key(dgx_tcl_call_t *call, const char *name, int32_t b, unsigned how)
 {
     if (!within(call, name, b, 0, 31)) return DGX_TCL_ERROR;
+    if ((b == KEY_FWD || b == KEY_BACK) && !of_actor(call, name)) return DGX_TCL_ERROR;
     return dgx_tcl_return_bool(call, dgx_ge_expr_key((unsigned)b | how << 5, call->owner) != 0);
 }
 
@@ -484,7 +499,9 @@ dgx_tcl_status_t dgx_ge_tcl_pressed(dgx_tcl_call_t *call, int32_t b)
     return key(call, "key pressed", b, KEY_PRESSED);
 }
 
-_Static_assert(DGX_GE_TCL_A_LX == (int)DGX_GE_AXIS_LX && DGX_GE_TCL_A_RT == (int)DGX_GE_AXIS_RT, "the axes of key axis in the order of the input's");
+_Static_assert(DGX_GE_TCL_A_LX == (int)DGX_GE_AXIS_LX && DGX_GE_TCL_A_LY == (int)DGX_GE_AXIS_LY && DGX_GE_TCL_A_RX == (int)DGX_GE_AXIS_RX &&
+                   DGX_GE_TCL_A_RY == (int)DGX_GE_AXIS_RY && DGX_GE_TCL_A_LT == (int)DGX_GE_AXIS_LT && DGX_GE_TCL_A_RT == (int)DGX_GE_AXIS_RT,
+               "the axes of key axis are those of the input, in its order");
 dgx_tcl_status_t dgx_ge_tcl_axis(dgx_tcl_call_t *call, dgx_ge_tcl_a_t a)
 {
     return dgx_tcl_return_float(call, dgx_ge_expr_axis(a));
@@ -562,7 +579,7 @@ dgx_tcl_status_t dgx_ge_tcl_timer_go(dgx_tcl_call_t *call, int32_t t)
 /* at the moment of the step, as a timer of an expression is read */
 dgx_tcl_status_t dgx_ge_tcl_timer_ms(dgx_tcl_call_t *call, int32_t t)
 {
-    if (!within(call, "timer ms", t, 0, 254)) return DGX_TCL_ERROR;
+    if (!of_actor(call, "timer ms") || !within(call, "timer ms", t, 0, 254)) return DGX_TCL_ERROR;
     return dgx_tcl_return_int(call, dgx_ge_expr_timer((unsigned)t, ((const dgx_ge_actor_t *)call->owner)->due_ms));
 }
 

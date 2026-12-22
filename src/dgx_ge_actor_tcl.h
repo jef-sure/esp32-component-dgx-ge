@@ -32,8 +32,9 @@ bool dgx_ge_tcl_owner_fits(void);
 bool dgx_ge_tcl_event(dgx_tcl_call_t *call, const char *name, int32_t word, int32_t *event);
 
 /*
- * May the command `name` do what only a step of the script may: true in one; false, with the error of Tcl
- * "<name>: not in a method the engine calls" set, in a method the engine calls for its answer.
+ * May the command `name` do what only a step of the script may: true in one; false, the error of Tcl set, in a script
+ * that no actor runs (call->owner NULL), "<name>: no actor runs this script", and in a method the engine calls for its
+ * answer, "<name>: not in a method the engine calls". Every command of a step asks this before it looks at the actor.
  */
 bool dgx_ge_tcl_in_step(dgx_tcl_call_t *call, const char *name);
 

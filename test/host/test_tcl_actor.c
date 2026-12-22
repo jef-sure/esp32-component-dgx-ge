@@ -1062,6 +1062,60 @@ static void game_vars(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *pr
 #undef BEGIN
 }
 
+/* a text run as a script of its own, which no actor runs; false when it does not compile */
+static bool run_text(dgx_tcl_t *tcl, dgx_tcl_unit_t *unit, const char *text)
+{
+    if (dgx_tcl_compile(tcl, text, strlen(text), "text.tcl", unit) != DGX_TCL_OK || dgx_tcl_start(tcl, unit, 0) != DGX_TCL_OK) return false;
+    dgx_tcl_step(tcl, 0, 100000);
+    return true;
+}
+
+/*
+ * The commands in a script that no actor runs: one that steps an actor, or asks of it, is an error that names the
+ * command, and the next script runs; a question that needs no actor is answered. A goto is written only in a method of
+ * a kind of actors, so C calls one, for no actor.
+ */
+static void no_actor(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
+{
+    /* the text and the command its error names; NULL: it is answered */
+    static const char *const lines[][2] = {
+        {"frame 1 100", "frame"}, {"frame 1 100 -at {1 2}", "frame"}, {"dx 1", "dx"}, {"dy 1", "dy"}, {"flip", "flip"},
+        {"rotate 90", "rotate"}, {"velocity 1 2", "velocity"}, {"accel 1 2", "accel"}, {"signal 1", "signal"}, {"sound 1", "sound"},
+        {"tint 1 2 3", "tint"}, {"world keep", "world keep"}, {"tell holder 0", "tell holder"}, {"cell tell 1 0", "cell tell"},
+        {"cell press 1", "cell press"}, {"cell clear 1", "cell clear"}, {"appear 1 0 2 3 -with {n 1}", "appear"}, {"vanish", "vanish"},
+        {"branch", "branch"}, {"hold", "hold"}, {"go 1", "go"},
+        {"music play 1", "music play"}, {"music stop", "music stop"}, {"music volume 50", "music volume"},
+        {"timer start 1", "timer start"}, {"timer stop 1", "timer stop"}, {"timer hold 1", "timer hold"}, {"timer go 1", "timer go"},
+        {"timer ms 1", "timer ms"}, {"pocket count 1", "pocket count"},
+        {"key held 30", "key held"}, {"key fresh 31", "key fresh"}, {"key pressed 30", "key pressed"},
+        {"set ::game(lives) [rnd 5]", NULL}, {"set ::game(lives) [game 1]", NULL}, {"set ::game(lives) [music playing]", NULL},
+        {"set ::game(lives) [key held 0]", NULL}, {"set ::game(lives) [key pressed 29]", NULL}, {"set ::game(lives) [expr {int([key axis lx])}]", NULL},
+    };
+    enum { LINES = sizeof lines / sizeof lines[0] };
+    static dgx_tcl_unit_t units[LINES], after[LINES];
+
+    memset(game_values, 0, sizeof game_values);
+    for (int i = 0; i < LINES; i++) {
+        char      wanted[64];
+        const int value = lines[i][1] ? 77 : strstr(lines[i][0], "music") ? -1 : 0;
+
+        errors             = 0;
+        last_error[0]      = 0;
+        game_values[1]     = 77;
+        const bool started = run_text(tcl, &units[i], lines[i][0]);
+        snprintf(wanted, sizeof wanted, "%s: no actor runs this script", lines[i][1] ? lines[i][1] : "");
+        const bool right = started && game_values[1] == value && (lines[i][1] ? errors == 1 && !strcmp(last_error, wanted) : errors == 0);
+        if (!right) fprintf(stderr, "%s: %d errors: %s\n", lines[i][0], errors, last_error);
+        CHECK(right);
+        CHECK(run_text(tcl, &after[i], "incr ::game(score)") && game_values[0] == i + 1);
+    }
+    const dgx_tcl_proc_t away = dgx_tcl_proc_at(tcl, unit, (uint32_t)method_number(procs, "AWAY", "away"));
+    errors                    = 0;
+    CHECK(dgx_tcl_method_call(tcl, dgx_tcl_class_find(tcl, unit, "AWAY", 4), away, NULL, NULL, 0, 100, NULL) == DGX_TCL_CALLED_FAILED);
+    CHECK(errors == 1 && !strcmp(last_error, "goto: no actor runs this script"));
+    errors = 0;
+}
+
 /* a class with more variables than an actor holds is refused when the module is loaded, so its code never runs */
 static void too_many_variables(dgx_tcl_t *tcl, const char *path)
 {
@@ -1136,6 +1190,7 @@ static void link_and_load(const char *path, const char *procs, const char *big)
     world_replay(&tcl, &unit, procs);
     hello_trace_equal(&tcl, &unit, procs);
     game_vars(&tcl, &unit, procs);
+    no_actor(&tcl, &unit, procs);
     too_many_variables(&tcl, big);
     dgx_tcl_deinit(&tcl);
     free(module);

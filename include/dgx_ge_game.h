@@ -92,8 +92,9 @@ extern dgx_ge_vars_t *dgx_ge_game_vars;
  * <C type> {score int32} ..., whose C type has an int32_t for each variable in the order of their numbers: the number
  * of a field is the number of the variable. Called once the game has set dgx_ge_game_vars and before a module that
  * names ::game is loaded; false, and nothing linked, without the store, for a description of anything but its
- * variables, all of them, or when the interpreter refuses the name (its error function told). The store stays open and
- * where it is as long as the interpreter lives.
+ * variables, all of them, or when the interpreter refuses the name (its error function told). As long as the
+ * interpreter lives, the store stays open and where it is, desc stays where it is, and dgx_ge_game_vars goes on pointing
+ * at that store: at another, the expressions would read and write that one, the scripts of Tcl still the first.
  *
  * A script of an actor writes as the scripts of code do: a rehearsal writes none, and goes on as though it had; a
  * change tells the game (DGX_GE_ANIM_VAR) at the next command of the step that says something, or as the step stops,

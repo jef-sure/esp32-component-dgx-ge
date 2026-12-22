@@ -392,6 +392,7 @@ static void rehearsed(void)
             CHECK(store_tcl.values[0] == 30 && store_tcl.values[1] == 40 && store_tcl.values[2] == 50);
         }
         CHECK(differ == 0);
+        CHECK(a.image >= 0 && (a.holding || a.due_ms > 400)); /* it has stepped all the way */
     }
     CHECK(errors == 0);
 }
