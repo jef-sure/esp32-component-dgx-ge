@@ -35,6 +35,7 @@ from functools import lru_cache
 MAGIC = 0x4B504744  # "DGPK"
 VERSION = 4
 HEADER_BYTES = 56  # the last 8: the fingerprints of the pack (dgx_ge_pack_id) and of its names (dgx_ge_pack_names)
+ID_HEADER_BYTES = 52  # the header the fingerprint of the pack is made with: it had no names
 TILES_MAGIC = 0x53544744  # "DGTS"
 TILES_VERSION = 9
 
@@ -2193,8 +2194,19 @@ class Pack:
         write_files([(path, self.letters() + "\n")])
 
     def build(self):
+        """
+        The bytes of the pack. Its fingerprint (a save of a game knows its data by it) is the CRC-32 of the same pack with
+        a header of 52 bytes, which has no names in it, the fingerprint 0 meanwhile: it depends on what the pack holds
+        alone, and a pack made again of the same has the one it had before its header came to have the names.
+        """
+        pack = self._laid_out(HEADER_BYTES)
+        struct.pack_into("<II", pack, 48, zlib.crc32(self._laid_out(ID_HEADER_BYTES)), self.names())
+        return bytes(pack)
+
+    def _laid_out(self, header_bytes):
+        """The pack with a header of so many bytes, 0 where its fingerprints are."""
         tables = len(self.sets) * 8 + len(self.images) * 16 + len(self.blobs) * 8 + len(self.masks) * 16 + len(self.points) * 8
-        data_at = HEADER_BYTES + tables
+        data_at = header_bytes + tables
         data = bytearray()
 
         def place(chunk):
@@ -2210,33 +2222,30 @@ class Pack:
         masks = b"".join(struct.pack("<HBBhhHHI", im, index, 0, x, y, w, h, place(bits))
                          for im, index, x, y, w, h, bits in sorted(self.masks, key=lambda m: (m[0], m[1])))
         points = b"".join(struct.pack("<HBbhh", im, number, z, x, y) for (im, number), (x, y, z) in sorted(self.points.items()))
-        sets_at = HEADER_BYTES
+        sets_at = header_bytes
         images_at = sets_at + len(sets)
         blobs_at = images_at + len(images)
         masks_at = blobs_at + len(blobs)
         points_at = masks_at + len(masks)
         meets_at = place(struct.pack("<32H", *self.meets["own"], *self.meets["foreign"])) if self.meets else 0
         size = data_at + len(data)
-        header = struct.pack("<IHHIHHHHIIIIIHHI", MAGIC, VERSION, HEADER_BYTES, size, len(self.sets), len(self.images), len(self.blobs),
+        header = struct.pack("<IHHIHHHHIIIIIHHI", MAGIC, VERSION, header_bytes, size, len(self.sets), len(self.images), len(self.blobs),
                              len(self.masks), sets_at, images_at, blobs_at, masks_at, points_at, len(self.points), 0, meets_at)
-        pack = bytearray(header + struct.pack("<II", 0, self.names()) + sets + images + blobs + masks + points + bytes(data))
-        # its fingerprint, made after that of the names: the CRC-32 of the whole pack, the names' among it and its own 0
-        # meanwhile (a save of a game knows its data by it)
-        struct.pack_into("<I", pack, 48, zlib.crc32(pack))
-        return bytes(pack)
+        return bytearray(header + bytes(header_bytes - len(header)) + sets + images + blobs + masks + points + bytes(data))
 
     def names(self):
         """
-        The fingerprint of the names and numbers of the pack (dgx_ge_pack_names): the CRC-32 of its C header, but for the
-        line that says it. A program built with another number was built with other numbers than the pack's. 0 when the
-        header would give a name twice: there is none then.
+        The fingerprint of the names and numbers of the pack (dgx_ge_pack_names): the CRC-32 of the lines #define of its C
+        header, in their order, but for the one that says it; what else is there, checks of the build and comments, does not
+        count. A program built with another number was built with other numbers than the pack's. 0 when the header would give
+        a name twice: there is none then.
         """
         try:
             lines = self.header(self.prefix, names=0).splitlines(True)
         except _NameClash:
             return 0  # no header, so no program built with one; the pack is made as it is, header() refuses
         own = f"#define {self.prefix}_PACK_NAMES "
-        return zlib.crc32("".join(line for line in lines if not line.startswith(own)).encode())
+        return zlib.crc32("".join(line for line in lines if line.startswith("#define ") and not line.startswith(own)).encode())
 
     def header(self, guard, names=None):
         """The C header of the pack; names: what it says their fingerprint is, self.names() when not given."""

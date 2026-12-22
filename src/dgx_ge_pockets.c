@@ -85,7 +85,8 @@ const dgx_ge_anim_t *dgx_ge_kind(dgx_ge_kinds_t *k, int id)
     dgx_ge_anim_t anim;
     if (!data || (!tcl && !dgx_ge_anim_open(&anim, data, size))) return NULL;
 #else
-    if (!data || !version_of(data, size)) return NULL;
+    const unsigned version = data ? version_of(data, size) : 0;
+    if (!tcl && (version < 11 || version > DGX_GE_ANIM_VERSION)) return NULL; /* of no machine, as dgx_ge_anim_open has it */
 #endif
     if (free_at < 0) {
         /* more kinds than the game said: its constants are wrong, and what this kind would do is lost */

@@ -41,8 +41,9 @@ extern "C" {
  *   meets       64 bytes when given: 16 rows of own, 16 of foreign, 16 bits each
  *   data        colors, pixels, blobs and the bits of masks
  *
- * The packer makes the fingerprint of the names first (of the text of the C header), then that of the pack, over its
- * bytes with the names' among them and its own 0 meanwhile.
+ * The fingerprint of the pack is the CRC-32 of the pack laid out with a header of 52 bytes, its last 4, the fingerprint,
+ * 0: the names are not in it, and a pack made again of the same content has the one it had with that header. It is not the
+ * CRC-32 of these bytes.
  *
  * The packer adds blobs of its own, each known by its first four bytes and told of where it is read. One of them, for a
  * pack with kinds whose scripts are Tcl: "PARAM_NAMES", the names of the params of its kinds of .anim, which the scripts
@@ -118,19 +119,21 @@ bool dgx_ge_pack_meets(const dgx_ge_pack_t *pack, dgx_ge_meets_t *meets);
 const uint8_t *dgx_ge_pack_blob(const dgx_ge_pack_t *pack, int id, size_t *size);
 
 /*
- * The fingerprint of the pack: the CRC-32 of all its bytes, the fingerprint
- * 0 meanwhile, as the packer wrote it (not checked here: read, it costs
- * nothing). A save of a game knows its data by it. 0: the pack has none.
+ * The fingerprint of what the pack holds, a CRC-32 the packer made (of which
+ * bytes: the header, above; not checked here: read, it costs nothing). A save
+ * of a game knows its data by it. 0: the pack has none.
  */
 uint32_t dgx_ge_pack_id(const dgx_ge_pack_t *pack);
 
 /*
- * The fingerprint of the names and numbers of the pack: the CRC-32 of the text
- * of its C header, without the line <PREFIX>_PACK_NAMES, which says it. A
- * picture painted anew with the colors of its set leaves it as it was; a new
- * picture, script or name, a color more in a set, or another number of the
- * game, changes it, and the program is to be built again. 0: the pack has none
- * (made before, or without a header, two names of it being alike there).
+ * The fingerprint of the names and numbers of the pack: the CRC-32 of the
+ * lines #define of its C header, in their order, without that of
+ * <PREFIX>_PACK_NAMES, which says it; the checks of the build and the comments
+ * there do not count. A picture painted anew with the colors of its set leaves
+ * it as it was; a new picture, script or name, a color more in a set, or
+ * another number of the game, changes it, and the program is to be built again.
+ * 0: the pack has none (made before, or without a header, two names of it being
+ * alike there).
  */
 uint32_t dgx_ge_pack_names(const dgx_ge_pack_t *pack);
 

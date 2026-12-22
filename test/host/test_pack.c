@@ -32,6 +32,38 @@ static uint32_t crc32_of(const uint8_t *p, size_t n)
     return ~c;
 }
 
+static uint32_t u32_of(const uint8_t *p)
+{
+    return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+/* an offset of the pack 4 bytes less; 0 is none */
+static void nearer(uint8_t *p)
+{
+    const uint32_t at = u32_of(p) ? u32_of(p) - 4 : 0;
+    p[0] = (uint8_t)at, p[1] = (uint8_t)(at >> 8), p[2] = (uint8_t)(at >> 16), p[3] = (uint8_t)(at >> 24);
+}
+
+/* the fingerprint of a pack with its header of 52 bytes, the names out of it: what a packer that knew none gave it */
+static uint32_t id_before(const uint8_t *data, size_t size)
+{
+    static const struct {
+        uint8_t count, entry, at; /* where the header has how many, the bytes of one, the offset in it */
+    } tables[] = {{12, 8, 0}, {14, 16, 12}, {16, 8, 0}, {18, 16, 12}}; /* sets, pictures, blobs, masks */
+    uint8_t *b = malloc(size), *entry = b + 52;
+    memcpy(b, data, 52);
+    memcpy(b + 52, data + 56, size - 56);
+    b[6] = 52;
+    memset(b + 48, 0, 4);
+    nearer(b + 8), nearer(b + 44); /* the size, the meets */
+    for (int at = 20; at < 40; at += 4) nearer(b + at);
+    for (int t = 0; t < 4; ++t)
+        for (int n = b[tables[t].count] | b[tables[t].count + 1] << 8; n; --n, entry += tables[t].entry) nearer(entry + tables[t].at);
+    const uint32_t id = crc32_of(b, size - 4);
+    free(b);
+    return id;
+}
+
 int main(int argc, char **argv)
 {
     size_t   size = 0;
@@ -65,14 +97,13 @@ int main(int argc, char **argv)
     CHECK(blob && n == 12 && !memcmp(blob, "hello, level", 12));
     CHECK(!dgx_ge_pack_blob(&pack, TEST_BLOB_COUNT, &n));
 
-    /* its fingerprint: the CRC-32 of all of it, the fingerprint 0 meanwhile; a header of 48 bytes (a pack of before) has none */
-    uint8_t *zeroed = malloc(size);
-    memcpy(zeroed, data, size);
-    memset(zeroed + 48, 0, 4);
-    CHECK(dgx_ge_pack_id(&pack) != 0 && dgx_ge_pack_id(&pack) == crc32_of(zeroed, size));
-    zeroed[6] = 48; /* its own size said 48: the 4 bytes after are of the tables then, and it holds together still */
-    CHECK(dgx_ge_pack_open(&pack, zeroed, size) && dgx_ge_pack_id(&pack) == 0);
-    free(zeroed);
+    /* its fingerprint: the one it had when its header had no names; a header of 48 bytes (a pack of before) has none */
+    CHECK(dgx_ge_pack_id(&pack) != 0 && dgx_ge_pack_id(&pack) == id_before(data, size));
+    uint8_t *shorter = malloc(size);
+    memcpy(shorter, data, size);
+    shorter[6] = 48; /* its own size said 48: the 4 bytes after are of the tables then, and it holds together still */
+    CHECK(dgx_ge_pack_open(&pack, shorter, size) && dgx_ge_pack_id(&pack) == 0);
+    free(shorter);
     CHECK(dgx_ge_pack_open(&pack, data, size));
 
     /* the fingerprint of its names: the one the program was built with (its header), after a header of 56 bytes */

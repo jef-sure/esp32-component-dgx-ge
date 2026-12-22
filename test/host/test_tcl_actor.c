@@ -1915,6 +1915,13 @@ typedef struct {
     int            given;
 } asked_kinds_t;
 
+/* one kind of them, twice */
+static void ask_slider(void *arg)
+{
+    asked_kinds_t *a = arg;
+    for (int i = 0; i < 2; i++) a->given += dgx_ge_kind(&a->kinds, TEST_BLOB_SLIDER) != NULL;
+}
+
 static void ask_kinds(void *arg)
 {
     asked_kinds_t *a = arg;
@@ -1949,6 +1956,13 @@ static void code_refused(const char *path)
 
     asked_kinds_t a = {0};
     CHECK(data && dgx_ge_pack_open(&pack, data, size) && dgx_ge_kinds_init(&a.kinds, &pack, 2));
+    /* a version no machine ever had, or has not yet: no kind, as with the machine, and not said to be of .anim */
+    uint8_t *version = (uint8_t *)dgx_ge_pack_blob(&pack, TEST_BLOB_SLIDER, &size) + 4;
+    for (int i = 0; i < 2; i++) {
+        *version = i ? 15 : 10;
+        CHECK(log_lines_with(ask_slider, &a, "") == 0 && a.given == 0 && a.kinds.anims[0].id == 0xFFFF);
+    }
+    *version = 13;
     CHECK(log_lines_with(ask_kinds, &a, "is of .anim, and this build has no machine for it (CONFIG_DGX_GE_ANIM)") == 2 && a.given == 0);
     CHECK(log_lines_with(ask_kinds, &a, "") == 0 && a.given == 0);
 

@@ -372,7 +372,7 @@ po = read_po(os.path.join(out, "t.po"))
 check(po.get(("d", "Hello")) == "Привет" and "charset=UTF-8" in po.get(("", ""), ""), f"a .po made from the template: {po}")
 
 # the fingerprint of the names of a pack (<PREFIX>_PACK_NAMES, dgx_ge_pack_names): a program knows by it that the pack it
-# finds has the numbers it was built with; it is the CRC-32 of the C header but for its own line
+# finds has the numbers it was built with; it is the CRC-32 of the lines #define of the C header but for its own
 def built(colors=((255, 0, 0), (0, 0, 255)), pixel=1, extra=None, ms=100, script="stand", const=5):
     p = Pack("T")
     s = p.add_set("hero", list(colors))
@@ -382,6 +382,23 @@ def built(colors=((255, 0, 0), (0, 0, 255)), pixel=1, extra=None, ms=100, script
     p.add_constants(speed=const)
     p.add_anim("MAN", f"script stand\n    frame HERO {ms}ms\n    hold\n" + ("" if script == "stand" else f"script {script}\n    hold\n"))
     return p
+
+
+def id_before(blob):
+    """The fingerprint of the pack as a header of 52 bytes, with no names in it, gave it: such a pack made of this one, its CRC-32."""
+    b = bytearray(blob[:52] + blob[56:])
+    sets, images, blobs, masks = struct.unpack_from("<4H", b, 12)
+    offsets = [8, 20, 24, 28, 32, 36, 44]  # the size, the tables, the meets
+    at = 52
+    for count, size, field in ((sets, 8, 0), (images, 16, 12), (blobs, 8, 0), (masks, 16, 12)):
+        offsets += [at + size * i + field for i in range(count)]
+        at += size * count
+    for o in offsets:
+        value = struct.unpack_from("<I", b, o)[0]
+        struct.pack_into("<I", b, o, value - 4 if value else 0)
+    struct.pack_into("<H", b, 6, 52)
+    struct.pack_into("<I", b, 48, 0)
+    return zlib.crc32(b)
 
 
 def names_of_header(text):
@@ -395,10 +412,22 @@ header = p.header("T")
 blob = p.build()
 names = names_of_header(header)
 check(struct.unpack_from("<H", blob, 6)[0] == 56 and struct.unpack_from("<I", blob, 52)[0] == names, f"the names in the pack: {blob[:56].hex()}")
-told = "".join(line for line in header.splitlines(True) if not line.startswith("#define T_PACK_NAMES "))
-check(names == zlib.crc32(told.encode()), f"the names are the CRC-32 of the header: {names:#x}, {zlib.crc32(told.encode()):#x}")
-zeroed = blob[:48] + bytes(4) + blob[52:]
-check(struct.unpack_from("<I", blob, 48)[0] == zlib.crc32(zeroed), "the fingerprint of the pack is of its bytes, the names among them")
+told = "".join(line for line in header.splitlines(True) if line.startswith("#define ") and not line.startswith("#define T_PACK_NAMES "))
+check(names == zlib.crc32(told.encode()), f"the names are the CRC-32 of the names of the header: {names:#x}, {zlib.crc32(told.encode()):#x}")
+pack_id = struct.unpack_from("<I", blob, 48)[0]
+check(pack_id == id_before(blob), f"the fingerprint of the pack is the one a header of 52 bytes gave: {pack_id:#x}, {id_before(blob):#x}")
+
+
+# what else the header says to the compiler, a check of the build or a comment, changes neither: the same game is not to
+# lose its saves by it
+class Guarded(Pack):
+    def header(self, guard, names=None):
+        return super().header(guard, names) + "/* a word more */\n#if !SOMETHING\n#error \"no\"\n#endif\n"
+
+
+p = built()
+p.__class__ = Guarded
+check(p.build() == blob and names_of_header(p.header("T")) == names, "another check in the header: the names or the pack are not to change")
 # the same whichever is made first, and written together
 q = built()
 check(q.build() == blob and q.header("T") == header, "the pack first, then its header")
@@ -407,7 +436,8 @@ q.write(os.path.join(out, "names.pack"), os.path.join(out, "names_pack.h"))
 with open(os.path.join(out, "names.pack"), "rb") as f, open(os.path.join(out, "names_pack.h"), encoding="utf-8") as h:
     check(f.read() == blob and h.read() == header, "the pack and its header as written")
 for what, other in (("a picture painted anew with the colors of its set", built(pixel=2)), ("another time of a frame", built(ms=200))):
-    check(other.build() != blob and names_of_header(other.header("T")) == names, f"{what}: the names are not to change")
+    check(names_of_header(other.header("T")) == names, f"{what}: the names are not to change")
+    check(struct.unpack_from("<I", other.build(), 48)[0] != pack_id, f"{what}: the fingerprint of the pack is to change")
 for what, other in (("a new picture", built(extra="HAT")), ("a new script", built(script="run")), ("another constant of the game", built(const=6)),
                     ("a color more in a set", built(colors=((255, 0, 0), (0, 0, 255), (0, 255, 0))))):
     check(names_of_header(other.header("T")) != names, f"{what}: the names are to change")
