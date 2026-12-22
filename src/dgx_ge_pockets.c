@@ -5,6 +5,7 @@
 
 #include "dgx_ge_pockets.h"
 #include "dgx_ge_save.h"
+#include "dgx_ge_step.h"
 
 bool dgx_ge_kinds_init(dgx_ge_kinds_t *k, const dgx_ge_pack_t *pack, int capacity)
 {
@@ -191,7 +192,8 @@ bool dgx_ge_pockets_draw(dgx_ge_actor_t *holder, int point, int kind, uint32_t n
     const int place = dgx_ge_pockets_find(p, kind);
     int       hand  = -1;
     for (int i = 0; i < p->hand_count && hand < 0; ++i)
-        if (!p->hands[i].holder) hand = i;
+        /* free: held by nobody, and not in the middle of its own step (put away or let go by what it said there) */
+        if (!p->hands[i].holder && !dgx_ge_actor_stepping(&p->hands[i])) hand = i;
     if (place < 0 || hand < 0) return false;
     dgx_ge_actor_t *thing = &p->hands[hand];
     if (!dgx_ge_pocket_actor(p->kinds, &p->places[place], dgx_ge_actor_x(holder), dgx_ge_actor_y(holder), now_ms, thing)) return false;

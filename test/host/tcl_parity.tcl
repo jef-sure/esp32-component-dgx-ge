@@ -206,6 +206,12 @@ oo::class create PARITY {
         frame WALK_2 20
     }
 
+    method holds {} {frame STAND 1000; hold}
+    method stows {} {pocket stow hand; pocket draw hand WALKER; frame WALK_1 1000; hold}
+    method throws {} {release hand 10 0; pocket draw hand WALKER; frame WALK_2 1000; hold}
+    method stowed {} {tell holder hit; dx 50; frame TURN 1000; hold}
+    method thrown {} {tell holder stop; dx 50; frame TURN 1000; hold}
+
     method scores {} {
         set ::game(score) 5
         signal 1
@@ -410,8 +416,8 @@ oo::class create WRONG {
     method shoot_below {} {shoot hand -1; frame STAND 100}
     method shoot_speed {} {shoot hand WALKER -40000 0; frame STAND 100}
     method draw_point {} {pocket draw -1 WALKER; frame STAND 100}
-    method draw_kind {} {pocket draw hand 65535; frame STAND 100}
-    method draw_below {} {pocket draw hand -1; frame STAND 100}
+    method draw_kind {} {pocket draw off 65535; frame STAND 100}
+    method draw_below {} {pocket draw off -1; frame STAND 100}
     method stow_point {} {pocket stow 256; frame STAND 100}
     method picture_n {} {frame STAND 100 -n 0}
     method hidden_n {} {frame -1 100 -n 1}

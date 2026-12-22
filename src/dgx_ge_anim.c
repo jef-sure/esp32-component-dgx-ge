@@ -8,6 +8,7 @@
 #include "dgx_ge_expr.h"
 #include "dgx_ge_mask.h"
 #include "dgx_ge_pockets.h"
+#include "dgx_ge_step.h"
 #if DGX_GE_TCL
 #include "dgx_ge_actor_tcl.h"
 #endif
@@ -966,7 +967,7 @@ typedef struct in_step {
 } in_step_t;
 static in_step_t *stepping;
 
-static bool in_its_step(const dgx_ge_actor_t *a)
+bool dgx_ge_actor_stepping(const dgx_ge_actor_t *a)
 {
     for (const in_step_t *s = stepping; s; s = s->up)
         if (s->actor == a) return true;
@@ -1946,7 +1947,7 @@ static bool send_event(dgx_ge_actor_t *actor, int event, uint32_t now_ms, dgx_ge
 {
     const dgx_ge_anim_t *anim = actor->anim;
     if (!anim || event < 0 || event >= anim->events) return false;
-    const bool own = in_its_step(actor);
+    const bool own = dgx_ge_actor_stepping(actor);
     /* sent from what its own step says behind others at once: what it means is of the script those before lead to */
     if (own && actor->now[0]) return wait_now(actor, event);
     const cell_t cell = cell_of(actor, event);

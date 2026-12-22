@@ -135,7 +135,7 @@ bool dgx_ge_take(dgx_ge_actor_t *taker, dgx_ge_actor_t *thing, int event, uint32
  * One thing of a kind drawn from the holder's pockets into its hand at a
  * point (draw in a script): an actor of the pockets held there, in the script
  * it was put away in, its first steps made (its masks in a hand). False: none there, the point holds something, or no
- * hand is free.
+ * hand is free (nor is that of a thing whose own step led here, its holder having just put it away or let it go).
  */
 bool dgx_ge_pockets_draw(dgx_ge_actor_t *holder, int point, int kind, uint32_t now_ms);
 

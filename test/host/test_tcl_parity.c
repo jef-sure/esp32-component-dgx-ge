@@ -325,7 +325,7 @@ static int field_differs(const char *script, uint32_t t, const char *field, long
 
 static const char  *ended;      /* the script the last run came to */
 static const log_t *last_heard; /* what the actor of Tcl told in the last run */
-static int         drawn, thrown; /* the things looked at in the last run, a moment each: all, and those let go that fly */
+static int         drawn, flown; /* the things looked at in the last run, a moment each: all, and those let go that fly */
 static int         struck; /* the moments of the last run at which some mask did something to another */
 
 /* how many pairs of masks do not do the same when they meet, or one of them something and the other nothing */
@@ -401,7 +401,7 @@ static int stores_differ(const char *script, uint32_t t, bool print)
         if (!a->anim || !b->anim) continue;
         n += field_differs(script, t, "the picture a thing is held by", dgx_ge_held_image(a), dgx_ge_held_image(b), print);
         n += actors_differ("a thing drawn", t, a, b, print);
-        drawn++, thrown += !a->holder && (a->vx || a->vy);
+        drawn++, flown += !a->holder && (a->vx || a->vy);
     }
     return n;
 }
@@ -427,7 +427,7 @@ static void same(const char *script, const step_t *tape, int n, uint32_t until_m
     const int      first  = script_number(script);
     int            differ = 0, sent = 0;
 
-    errors = heard.count = heard_tcl.count = struck = drawn = thrown = 0;
+    errors = heard.count = heard_tcl.count = struck = drawn = flown = 0;
     heard.answered = heard_tcl.answered = answered;
     spoil_numbers();
     stores_begin();
@@ -522,6 +522,73 @@ static void rehearsed(void)
         }
         CHECK(differ == 0);
         CHECK(a.image >= 0 && (a.holding || a.due_ms > 400)); /* it has stepped all the way */
+    }
+    CHECK(errors == 0);
+}
+
+/* the game sends on what a thing tells its holder, at once */
+static void to_holder(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
+{
+    write_down(actor, what, value, at_ms, ctx);
+    if (what == DGX_GE_ANIM_TELL && actor->holder) CHECK(dgx_ge_actor_event(actor->holder, value, at_ms, to_holder, ctx));
+}
+
+/*
+ * A thing in a hand tells its holder something from its own step, and the holder puts it away (stows) or lets it go and
+ * draws another before that step is over: the other is drawn beside it, with a hand to spare, else not at all, and each
+ * is itself. On one machine; the actor that holds is left in *a, what is told in log.
+ */
+static void drawn_in_step(store_t *s, const dgx_ge_anim_t *kind, bool stows, bool spare, dgx_ge_actor_t *a, log_t *log)
+{
+    dgx_ge_actor_t *const pot = &s->hands[0], *const other = &s->hands[1];
+
+    play_in(s);
+    memset(s->places, 0, sizeof s->places);
+    s->places[0] = (dgx_ge_pocket_t){.kind = PARITY_KIND, .script = (uint8_t)script_number("strikes"), .count = 1, .params = {4, 5}};
+    dgx_ge_actor_start(a, kind, script_number("holds"), 160, 100, 0);
+    a->pockets = &s->pockets;
+    dgx_ge_actor_advance(a, 0, to_holder, log);
+    dgx_ge_actor_start(pot, kind, script_number(stows ? "stowed" : "thrown"), 170, 90, 0);
+    CHECK(dgx_ge_actor_hold(a, 4, pot));
+    if (!spare) {
+        dgx_ge_actor_start(other, kind, script_number("stand"), 150, 90, 0);
+        CHECK(dgx_ge_actor_hold(a, 0, other));
+    }
+    dgx_ge_actor_advance(pot, 0, to_holder, log);
+
+    visited[a->script] = visited[pot->script] = true;
+    CHECK(!strcmp(parity_scripts[a->script], stows ? "stows" : "throws") && a->image == (stows ? 2 : 3) && a->due_ms == 1000 && !a->holding);
+    /* the thing, its step made to the end */
+    CHECK(pot->script == script_number(stows ? "stowed" : "thrown") && pot->image == 4 && dgx_ge_actor_x(pot) == 220 && dgx_ge_actor_y(pot) == 90);
+    CHECK(!pot->holder && !pot->holding && pot->due_ms == 1000 && pot->params[0] == 2 && pot->vx == (stows ? 0 : 10 * 256));
+    CHECK(dgx_ge_pockets_count(&s->pockets, PARITY_KIND) == (spare ? 0 : 1) + (stows ? 1 : 0));
+    if (spare) {
+        CHECK(dgx_ge_actor_held(a, 4) == other && other->script == script_number("strikes") && other->image == 1 && other->masks == 5);
+        CHECK(other->params[0] == 4 && other->params[1] == 5 && dgx_ge_actor_x(other) == 160 && other->due_ms == 20 && !other->holding);
+    } else {
+        CHECK(!dgx_ge_actor_held(a, 4) && dgx_ge_actor_held(a, 0) == other && s->places[0].count == 1);
+        /* the step over, its place is free again */
+        CHECK(dgx_ge_pockets_draw(a, 4, PARITY_KIND, 10) && dgx_ge_actor_held(a, 4) == pot && pot->script == script_number("strikes") && pot->masks == 5);
+    }
+}
+
+static void hand_in_step(void)
+{
+    static log_t heard, heard_tcl;
+
+    errors = 0;
+    for (int way = 0; way < 4; way++) {
+        const bool     stows = way & 1, spare = way & 2;
+        dgx_ge_actor_t a, b;
+
+        stores_begin();
+        heard.count = heard_tcl.count = 0;
+        drawn_in_step(&store, &code, stows, spare, &a, &heard);
+        drawn_in_step(&store_tcl, &tcl_kind, stows, spare, &b, &heard_tcl);
+        CHECK(actors_differ(parity_scripts[a.script], 0, &a, &b, true) + stores_differ(parity_scripts[a.script], 0, true) == 0);
+        settle(&heard);
+        settle(&heard_tcl);
+        CHECK(heard.count == (stows ? 1 : 2) && logs_differ(&heard, &heard_tcl) == -1);
     }
     CHECK(errors == 0);
 }
@@ -646,7 +713,26 @@ static void event_to_another(void)
     CHECK(errors == 0);
 }
 
-/* a word out of range is an error that names its command: the actor holds, the game has heard nothing */
+/* an actor of a kind of Tcl in one of its scripts, with the pockets of its machine as they begin and one of the things there in its hand (4) */
+static void start_laden(dgx_ge_actor_t *a, const dgx_ge_anim_t *kind, int script)
+{
+    stores_begin();
+    dgx_ge_actor_start(a, kind, script, 0, 0, 0);
+    a->pockets = &store_tcl.pockets;
+    CHECK(dgx_ge_pockets_draw(a, 4, PARITY_KIND, 0));
+}
+
+/* one so started has done nothing with its masks, contacts, hands and pockets */
+static bool untouched(const dgx_ge_actor_t *a)
+{
+    const dgx_ge_actor_t  *thing = &store_tcl.hands[0];
+    const dgx_ge_pocket_t *p     = store_tcl.places;
+    return a->masks == 0 && !a->contact && a->contacts[0].mask == 0xFF && a->contacts[1].mask == 0xFF && a->items[0] == thing && thing->holder == a &&
+           a->carried[0] == -1 && a->carried_at[0] == 4 && !a->items[1] && a->carried[1] == -1 && a->released.image == -1 && a->shot.kind == 0 &&
+           a->shot.vx == 0 && thing->image == 1 && thing->vx == 0 && !store_tcl.hands[1].anim && p[0].count == 2 && p[1].count == 2 && p[2].count == 2;
+}
+
+/* a word out of range is an error that names its command: the actor holds, its hands and pockets as they were, the game has heard nothing */
 static void out_of_range(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs, const uint8_t *event_of, uint16_t event_names)
 {
     static const char *const names[] = {"layer_past", "layer_below", "holder_past", "holder_none", "cell_past",  "cell_none",
@@ -689,11 +775,10 @@ static void out_of_range(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char 
         dgx_ge_actor_t a;
         errors = log.count = 0;
         last_error[0] = 0;
-        dgx_ge_actor_start(&a, &kind, i, 0, 0, 0);
+        start_laden(&a, &kind, i);
         dgx_ge_actor_advance(&a, 50, write_down, &log);
-        const bool refused = errors == 1 && !strncmp(last_error, commands[i], strlen(commands[i])) && a.holding && log.count == 0 && a.masks == 0 &&
-                             !a.contact && a.contacts[0].mask == 0xFF && a.image == -1 && a.due_ms == 0 && a.carried[0] == -1 && a.carried_at[0] == 0 &&
-                             a.released.image == -1 && a.shot.kind == 0;
+        const bool refused = errors == 1 && !strncmp(last_error, commands[i], strlen(commands[i])) && a.holding && log.count == 0 && a.image == -1 &&
+                             a.due_ms == 0 && untouched(&a);
         if (!refused) fprintf(stderr, "%s: %d errors, %d messages: %s\n", names[i], errors, log.count, last_error);
         CHECK(refused);
     }
@@ -963,7 +1048,7 @@ int main(int argc, char **argv)
     SAME_ON("draws", 1000);
     pockets_ms = 0;
     SAME_ON("draws", 1000);
-    CHECK(drawn > 300 && thrown > 100 && changes[0] > 3 && changes[1] > 3);
+    CHECK(drawn > 300 && flown > 100 && changes[0] > 3 && changes[1] > 3);
     CHECK(store_tcl.places[0].count == 0 && store_tcl.places[1].count == 0 && store_tcl.places[2].count == 2);
     SAME_ON("draws", 300, {80, PARITY_EV_HIT});
     ANSWERED_ON("draws", DGX_GE_ANIM_RELEASE);
@@ -992,6 +1077,9 @@ int main(int argc, char **argv)
     CHECK(!strcmp(ended, "fallen"));
     SAME_ON("drops", 1000);
     ground_ms = 0;
+    SAME_ON("holds", 200, {150, PARITY_EV_HIT});
+    SAME_ON("holds", 200, {150, PARITY_EV_STOP});
+    hand_in_step();
     rehearsed();
     nothing_to_ask();
 

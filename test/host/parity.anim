@@ -265,6 +265,36 @@ script shoots
     frame WALK_2 20ms
     goto shoots
 
+# one that holds a thing like itself, which tells it something from the middle of a step of its own: it puts the thing
+# away, or lets it go, and draws another; the thing goes on with that step
+script holds
+    frame STAND 1000ms
+    hold
+
+script stows
+    stow hand
+    draw hand WALKER
+    frame WALK_1 1000ms
+    hold
+
+script throws
+    release hand 10 0
+    draw hand WALKER
+    frame WALK_2 1000ms
+    hold
+
+script stowed
+    tell holder hit
+    dx 50
+    frame TURN 1000ms
+    hold
+
+script thrown
+    tell holder stop
+    dx 50
+    frame TURN 1000ms
+    hold
+
 # variables of the game written before what is said, among params, twice, and at the end of the script
 script scores
     set game_var.score 5
@@ -395,6 +425,8 @@ on stop: turned -> stand end
 on hit: up -> fallen now
 on go: stand -> walk now
 on go: fallen -> stand end
+on hit: holds -> stows now
+on stop: holds -> throws now
 on hit: touches -> soaked now
 on go: soaked -> landed now
 on stop: landed -> dives now
