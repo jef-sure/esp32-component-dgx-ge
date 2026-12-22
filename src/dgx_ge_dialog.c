@@ -6,6 +6,7 @@
 #include "dgx_ge_dialog.h"
 #include "dgx_ge_expr.h"
 #include "dgx_ge_pockets.h"
+#include "dgx_ge_step.h"
 
 enum { OP_SAY = 1, OP_CHOOSE, OP_TELL, OP_GIVE, OP_GOTO, OP_END, OP_STYLE, OP_SAY_N, OP_SAY_NS };
 #define HEADER_BYTES 16u
@@ -420,6 +421,6 @@ bool dgx_ge_talk_control_range(const dgx_ge_talk_t *t, int shown, int *value, in
     const int32_t       *now  = anim ? control_value(t, a) : NULL;
     if (!now || anim->params < 4) return false;
     *value = *now;
-    *least = (int16_t)u16_at(anim->initial + 2), *most = (int16_t)u16_at(anim->initial + 4), *step = (int16_t)u16_at(anim->initial + 6);
+    *least = dgx_ge_anim_initial(anim, 1), *most = dgx_ge_anim_initial(anim, 2), *step = dgx_ge_anim_initial(anim, 3);
     return *most > *least && *step > 0;
 }

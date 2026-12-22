@@ -869,10 +869,8 @@ static dgx_tcl_write_t var_write(void *ctx, void *owner, int field, const dgx_tc
     return dgx_ge_actor_tcl_var_set(owner, field, value->number.i != values[field]) ? DGX_TCL_WRITE_IT : DGX_TCL_WRITE_SKIP;
 }
 
-bool dgx_ge_game_vars_link(struct dgx_tcl_t *tcl, const dgx_tcl_struct_t *desc)
+bool dgx_ge_game_vars_link(struct dgx_tcl_t *tcl, const dgx_ge_vars_t *vars, const dgx_tcl_struct_t *desc)
 {
-    const dgx_ge_vars_t *vars = dgx_ge_game_vars;
-
     if (!vars || !desc || desc->count != vars->count) return false;
     for (int i = 0; i < desc->count; ++i)
         if (desc->fields[i].kind != DGX_TCL_FIELD_INT32 || desc->fields[i].offset != (uint32_t)i * sizeof vars->values[0]) return false;

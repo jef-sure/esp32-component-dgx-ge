@@ -7,6 +7,7 @@
 #pragma once
 
 #include "dgx_ge_anim.h"
+#include "dgx_ge_game.h"
 #include "dgx_ge_step.h"
 
 typedef struct dgx_ge_actor dgx_ge_actor_t;
@@ -25,6 +26,15 @@ _Static_assert(DGX_GE_TCL_OWNER_PARAMS == DGX_GE_ANIM_PARAMS, "the owner line of
 
 /* True when the owner the commands were generated with holds no more variables than an actor has params (checks the generated table itself). */
 bool dgx_ge_tcl_owner_fits(void);
+
+/*
+ * The variables of the game linked to the scripts as the structure ::game: $::game(score) reads values[] itself, set and
+ * incr write it, with no copy. desc has an int32 for each variable in the order of their numbers: the number of a field is
+ * the number of the variable. Before a module that names ::game is loaded; false, and nothing linked, without the store,
+ * for a description of anything but its variables, all of them, or when the interpreter refuses the name (its error function
+ * told). As long as the interpreter lives, the store and desc stay where they are.
+ */
+bool dgx_ge_game_vars_link(struct dgx_tcl_t *tcl, const dgx_ge_vars_t *vars, const dgx_tcl_struct_t *desc);
 
 /* The method of a script of a kind of Tcl, by the number of the script, one the kind has. */
 dgx_tcl_proc_t dgx_ge_anim_method(const dgx_ge_anim_t *kind, int script);

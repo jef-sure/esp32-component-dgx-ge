@@ -203,7 +203,7 @@ static void give_param(dgx_ge_actor_t *child, int i, int32_t v)
 }
 
 #if DGX_GE_TCL
-/* The number of a param of a kind by its name; -1 none of it, as for any name of a kind whose names are not known (one of code). */
+/* The number of a param of a kind by its name; -1 none of it, as for any name of a kind whose names are not known. */
 static int param_named(const dgx_ge_anim_t *kind, dgx_tcl_str_t name)
 {
     const char *of = kind->param_names;
@@ -1922,6 +1922,14 @@ static bool step(dgx_ge_actor_t *a, dgx_ge_anim_say_fn say, void *ctx, bool rehe
     return shows;
 }
 
+int32_t dgx_ge_anim_initial(const dgx_ge_anim_t *kind, int param)
+{
+#if DGX_GE_TCL
+    if (kind->is_tcl) return (int32_t)u32_at(kind->initial32 + 4 * param); /* a kind of Tcl keeps them whole */
+#endif
+    return (int16_t)u16_at(kind->initial + 2 * param);
+}
+
 void dgx_ge_actor_start(dgx_ge_actor_t *actor, const dgx_ge_anim_t *anim, int script, int x, int y, uint32_t now_ms)
 {
     memset(actor, 0, sizeof(*actor));
@@ -1932,13 +1940,7 @@ void dgx_ge_actor_start(dgx_ge_actor_t *actor, const dgx_ge_anim_t *anim, int sc
     actor->due_ms   = now_ms;
     actor->moved_ms  = now_ms;
     actor->looked_ms = now_ms;
-#if DGX_GE_TCL
-    if (anim->is_tcl) {
-        /* a kind of Tcl keeps its starting values whole */
-        for (int i = 0; i < anim->params; ++i) actor->params[i] = (int32_t)u32_at(anim->initial32 + 4 * i);
-    } else
-#endif
-        for (int i = 0; i < anim->params; ++i) actor->params[i] = (int16_t)u16_at(anim->initial + 2 * i);
+    for (int i = 0; i < anim->params; ++i) actor->params[i] = dgx_ge_anim_initial(anim, i);
     for (int i = 0; i < DGX_GE_ANIM_CARRIED; ++i) actor->carried[i] = -1;
     actor->amount         = 1;
     actor->released.image = -1;

@@ -177,7 +177,7 @@ typedef struct {
     const uint8_t        *methods;     /* the number of the method of each script, u16 */
     const uint8_t        *key_methods; /* the number of the method of the keys rules of each script + 1, 0 none, u16: NULL no rules */
     const uint8_t        *initial32;   /* the values the params start with, 32 bits each */
-    const char           *param_names; /* the names of its params, by their numbers, one after another, each with its 0: NULL not known */
+    const char           *param_names; /* the names of its params, by their numbers, one after another, each with its 0: NULL not known (of a kind of code dgx_ge_kind knows them, given scripts) */
     const uint8_t        *event_of;    /* the pack's number of each event of its file: NULL it names none */
     uint16_t              event_names; /* how many events its file names, in event_of */
     uint16_t              take_count;  /* the rules in takes */
@@ -564,9 +564,9 @@ bool dgx_ge_anim_said_sound(const dgx_ge_sound_t *out, dgx_ge_anim_say_t what, u
  * and those it entered its script with). The game calls it after it has
  * started the child and before the child hears its event. How many were
  * written; 0 outside such a say. A script of Tcl (appear ... -with {<param>
- * <number> ...}) names them as the kind of child does (param_names of a kind
- * of Tcl): a name it has not, or any for a kind of code, which has no names,
- * is passed by, and the log says so once.
+ * <number> ...}) names them as the kind of child does (its param_names): a
+ * name it has not, or any for a kind whose names are not known, is passed by,
+ * and the log says so once.
  */
 int dgx_ge_anim_said_params(dgx_ge_actor_t *child);
 

@@ -12,7 +12,7 @@ CFLAGS  += -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare
 PYTHON  ?= python3
 BUILD   := build
 
-TESTS := test_pack test_scene test_frame test_anim test_mask test_tiles test_world test_save test_shots test_pockets test_cells test_graph test_timers test_show test_chase test_walk test_walk_bind test_dialog test_text test_label test_sound test_mixer test_music test_music_chip test_synth test_synth_chip test_synth_default test_talk_view test_crowd test_input test_layout test_hits test_now test_now_2 test_glue test_freertos test_freertos_mute test_game_vars test_orient test_keys test_going test_board test_take test_tcl_actor test_tcl_parity
+TESTS := test_pack test_scene test_frame test_anim test_mask test_tiles test_world test_save test_shots test_pockets test_cells test_graph test_timers test_show test_chase test_walk test_walk_bind test_dialog test_text test_label test_sound test_mixer test_music test_music_chip test_synth test_synth_chip test_synth_default test_talk_view test_crowd test_input test_layout test_hits test_now test_now_2 test_glue test_freertos test_freertos_mute test_game_vars test_orient test_keys test_going test_board test_take test_tcl_actor test_tcl_parity test_scripts
 
 # what of DGX the engine stands on, as DGX gives it for a computer (DGX 0.8: host/dgx_host.mk, its sources by group, the
 # stubs of ESP-IDF); its fonts each test names
@@ -529,3 +529,21 @@ $(BUILD)/test_tcl_parity: test_tcl_parity.c test_tcl.h $(ENGINE_SRCS) $(ROOT)/sr
 
 run-test_tcl_parity: $(BUILD)/test_tcl_parity $(BUILD)/tcl_parity.dgxt $(BUILD)/tcl_parity.procs $(BUILD)/test.pack
 	./$(BUILD)/test_tcl_parity $(BUILD)/tcl_parity.dgxt $(BUILD)/tcl_parity.procs $(BUILD)/test.pack
+
+# the scripts of a pack opened by one call: the packs of the kinds of kinds/, in a directory of their own, compiled as
+# run-kinds compiles its own; a command of the game beside those of the engine
+SCRIPTS_PACKS := $(BUILD)/scripts/scripts.pack $(BUILD)/scripts/scripts_pack.h $(BUILD)/scripts/own_pack.h $(BUILD)/scripts/fails_pack.h
+SCRIPTS_TOOLS := $(addprefix $(ROOT)/tools/, dgx_ge_pack.py dgx_ge_anim.py dgx_ge_dialog.py dgx_ge_graph.py dgx_ge_tcl.py)
+$(SCRIPTS_PACKS) &: make_scripts_pack.py lamp.tcmd $(shell find kinds -type f) $(SCRIPTS_TOOLS) $(wildcard $(ROOT)/src/tcl/*.tcmd) | $(BUILD)
+	CC=$(CC) DGX_DIR=$(abspath $(DGX)) XDG_CACHE_HOME=$(abspath $(BUILD))/cache $(PYTHON) -I make_scripts_pack.py $(BUILD)/scripts
+
+$(BUILD)/lamp_tcl.h $(BUILD)/lamp_tcl.c &: lamp.tcmd $(TCLC) | $(BUILD)
+	$(TCLC) -H $< -o $(BUILD)/lamp_tcl
+
+SCRIPTS_SRCS := $(ROOT)/src/dgx_ge_scripts.c $(ROOT)/src/dgx_ge_dialog.c $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(ROOT)/src/dgx_ge_input.c
+# the local variables of a script as the pack needs them (SCRIPTS_ACTOR_CELLS), as a game's build takes them from its pack
+$(BUILD)/test_scripts: test_scripts.c test_tcl.h $(SCRIPTS_SRCS) $(TCL_GEN) $(BUILD)/lamp_tcl.h $(BUILD)/lamp_tcl.c $(SCRIPTS_PACKS) $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) -DDGX_GE_ACTOR_CELLS=5 -I$(BUILD)/scripts $(CFLAGS) test_scripts.c $(BUILD)/lamp_tcl.c $(SCRIPTS_SRCS) -lm -o $@
+
+run-test_scripts: $(BUILD)/test_scripts $(BUILD)/scripts/scripts.pack
+	./$(BUILD)/test_scripts $(BUILD)/scripts

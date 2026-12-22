@@ -14,6 +14,9 @@
 /* Is a step of this actor being made now, by itself or under a step of another its say has led to? */
 bool dgx_ge_actor_stepping(const dgx_ge_actor_t *actor);
 
+/* The value a param of a kind begins with, of either language, by the number of the param, one the kind has. */
+int32_t dgx_ge_anim_initial(const dgx_ge_anim_t *kind, int param);
+
 /*
  * The ways of steer; the numbers of each: speed, force (the most the velocity changes at one steer), then seek, flee: dx,
  * dy; arrive: the radius of slowing, dx, dy; pursue, evade: dx, dy, its vx, vy; wander: the spread of the angle, degrees.

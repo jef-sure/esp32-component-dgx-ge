@@ -185,6 +185,7 @@ static bool opens(dgx_ge_anim_t *kind, dgx_tcl_t *tcl, const dgx_tcl_unit_t *uni
 }
 
 /* a kind of the class cls, of no pack, whose scripts are the methods names[0..n), by the numbers of the -p file; the rest of its parts as given */
+__attribute__((unused)) /* not every test makes one */
 static void kind_of(dgx_ge_anim_t *kind, dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs, const char *cls,
                     const char *const *names, int n, test_kind_t parts)
 {

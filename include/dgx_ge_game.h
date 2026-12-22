@@ -44,20 +44,28 @@ int32_t dgx_ge_game_value(const dgx_ge_game_t *game, int index, int32_t otherwis
  * game_var.<name>; scripts write them (set game_var.<name> <expression>, add game_var.<name> <expression>: within 32
  * bits, as params), and controls of dialogs edit them; the game's C reads and writes values[] by those numbers.
  *
- * The blob "VARIABLES": "DGVR", version u16, count u16, then the values they begin with, i32 each, by their numbers.
+ * The blob "VARIABLES": "DGVR", version u16, count u16, then the values they begin with, i32 each, by their numbers. In
+ * version 2, of a pack with kinds of Tcl, their names follow in the same order, each with a NUL: scripts in Tcl know a
+ * variable by its name, $::game(<name>) (dgx_ge_scripts.h). A build without DGX_GE_TCL takes version 1 alone.
  */
-#define DGX_GE_VARS_MAGIC   0x52564744u /* "DGVR" */
-#define DGX_GE_VARS_VERSION 1u
+#define DGX_GE_VARS_MAGIC         0x52564744u /* "DGVR" */
+#define DGX_GE_VARS_VERSION       1u
+#define DGX_GE_VARS_NAMED_VERSION 2u
 
 typedef struct dgx_ge_vars {
     int32_t       *values;  /* by the numbers of the header */
     uint16_t       count;
     const uint8_t *initial; /* the values they begin with, in the blob (i32 each); NULL none */
+#if DGX_GE_TCL
+    const char             *names;     /* their names, in the blob, one after another, each with its 0; NULL not known */
+    const dgx_tcl_struct_t *described; /* the engine's own: them as the structure ::game, made when scripts are first opened with them; NULL not yet */
+#endif
 } dgx_ge_vars_t;
 
 /*
  * The store of the variables of the blob (a pack without one: data NULL, no variables), each as it begins: 4 bytes of
- * the heap a variable. False when it is not one, or there is no memory (the store empty then).
+ * the heap a variable, and 12 more a variable once scripts in Tcl are opened with them. False when it is not one, or
+ * there is no memory (the store empty then).
  */
 bool dgx_ge_vars_open(dgx_ge_vars_t *vars, const void *data, size_t size);
 void dgx_ge_vars_free(dgx_ge_vars_t *vars);
@@ -84,25 +92,6 @@ static inline void dgx_ge_var_set(dgx_ge_vars_t *vars, int index, int64_t value)
  * a control of a dialog) writes none. A write that changed it tells the game (DGX_GE_ANIM_VAR) when there is a say.
  */
 extern dgx_ge_vars_t *dgx_ge_game_vars;
-
-#if DGX_GE_TCL
-/*
- * The variables linked to the scripts of Tcl as the structure ::game: $::game(score) reads values[] itself, set and
- * incr write it, with no copy. desc is made of a line of the game's file of descriptions (dgx_tclc -H), struct game
- * <C type> {score int32} ..., whose C type has an int32_t for each variable in the order of their numbers: the number
- * of a field is the number of the variable. Called once the game has set dgx_ge_game_vars and before a module that
- * names ::game is loaded; false, and nothing linked, without the store, for a description of anything but its
- * variables, all of them, or when the interpreter refuses the name (its error function told). As long as the
- * interpreter lives, the store stays open and where it is, desc stays where it is, and dgx_ge_game_vars goes on pointing
- * at that store: at another, the expressions would read and write that one, the scripts of Tcl still the first.
- *
- * A script of an actor writes as the scripts of code do: a rehearsal writes none, and goes on as though it had; a
- * change tells the game (DGX_GE_ANIM_VAR) before the next command that does something is made (dx, sound, frame; not a
- * question, as rnd), or as the script stops, each variable once, by their numbers, after the params changed. A script of
- * no actor writes them and tells nobody.
- */
-bool dgx_ge_game_vars_link(struct dgx_tcl_t *tcl, const dgx_tcl_struct_t *desc);
-#endif
 
 /*
  * Saved (a chunk VARS: the count, the values) and loaded. Refused, nothing changed: no such chunk (a save made before the

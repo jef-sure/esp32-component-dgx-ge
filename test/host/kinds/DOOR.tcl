@@ -3,7 +3,7 @@ enum game near
 
 oo::class create DOOR {
     superclass THING
-    variable speed
+    variable speed x y
     constructor {} {set speed -4}
 
     method shut {} {

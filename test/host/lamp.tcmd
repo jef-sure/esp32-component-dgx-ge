@@ -1,0 +1,3 @@
+# The command of a game of its own, beside those of the engine: a lamp of so much light, by which the test knows it was called.
+prefix test_
+command lamp {light int}

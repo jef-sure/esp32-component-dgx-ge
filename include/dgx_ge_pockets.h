@@ -50,19 +50,28 @@ extern "C" {
  * given up (actors point at it). As many places as the game says (its
  * constants, dgx_ge_game.h): more kinds than that is an error, told in the
  * log once.
+ *
+ * A pack with kinds of Tcl: scripts, its scripts opened (dgx_ge_scripts.h), given after dgx_ge_kinds_init and before the
+ * first kind is asked for. A kind of Tcl that is refused, or has no scripts given to it, is told of in the log once, keeps
+ * the place it took and is not tried again until dgx_ge_kinds_init. With the scripts a kind of .anim has the names of its
+ * params too, by which those of Tcl read and give them.
  */
+struct dgx_ge_scripts;
 typedef struct dgx_ge_kinds {
     const dgx_ge_pack_t *pack;
     dgx_ge_anim_t       *anims; /* id 0xFFFF: a free place */
     int                  capacity;
     bool                 told;  /* full, and said so */
+#if DGX_GE_TCL
+    const struct dgx_ge_scripts *scripts; /* those of the pack in Tcl, set by the game; NULL none */
+#endif
 } dgx_ge_kinds_t;
 
 /* Places for so many kinds of a pack; false when there is no memory. */
 bool dgx_ge_kinds_init(dgx_ge_kinds_t *kinds, const dgx_ge_pack_t *pack, int capacity);
 void dgx_ge_kinds_free(dgx_ge_kinds_t *kinds);
 
-/* The animation of a kind (a blob of the pack); NULL when it is none, or there is no room for more kinds (an error of the game's constants). */
+/* The animation of a kind (a blob of the pack); NULL when it is none, is refused, or there is no room for more kinds (an error of the game's constants). */
 const dgx_ge_anim_t *dgx_ge_kind(dgx_ge_kinds_t *kinds, int id);
 
 typedef struct dgx_ge_pocket {

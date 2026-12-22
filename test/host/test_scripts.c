@@ -1,0 +1,612 @@
+/*
+ * The scripts of a pack, opened by one call (dgx_ge_scripts.h): their kinds from dgx_ge_kind beside those of .anim, in an
+ * interpreter of the engine's or in one of the game; the variables of the game as ::game; the names of the params of
+ * another kind; what is refused, with its cause in the log and nothing left behind; a save that knows the scripts it was
+ * made with. The packs are of make_scripts_pack.py, of the kinds in kinds/.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "test_tcl.h"
+#include "dgx_ge_dialog.h"
+#include "dgx_ge_game.h"
+#include "dgx_ge_pack.h"
+#include "dgx_ge_pockets.h"
+#include "dgx_ge_save.h"
+#include "dgx_ge_scripts.h"
+#include "lamp_tcl.h"
+#include "scripts_pack.h"
+#include "own_pack.h"
+#include "fails_pack.h"
+
+enum { MEMORY = 48 * 1024 };
+
+static const char *folder; /* where the packs are */
+
+/* a pack in memory, `off` bytes past an address divisible by 4 */
+typedef struct {
+    uint8_t      *room, *data;
+    size_t        size;
+    dgx_ge_pack_t pack;
+} loaded_t;
+
+static void read_pack(loaded_t *l, const char *name, unsigned off)
+{
+    char path[256];
+    snprintf(path, sizeof path, "%s/%s.pack", folder, name);
+    *l            = (loaded_t){0};
+    uint8_t *file = read_file(path, &l->size);
+    CHECK(file != NULL);
+    if (!file) exit(EXIT_FAILURE);
+    l->room = malloc(l->size + off);
+    l->data = l->room + off;
+    memcpy(l->data, file, l->size);
+    free(file);
+    CHECK(dgx_ge_pack_open(&l->pack, l->data, l->size));
+}
+
+static void drop_pack(loaded_t *l)
+{
+    free(l->room);
+    *l = (loaded_t){0};
+}
+
+/* the bytes of a blob of a pack in memory, for the test to spoil */
+static uint8_t *blob_of(loaded_t *l, int blob, size_t *size)
+{
+    return l->data + (dgx_ge_pack_blob(&l->pack, blob, size) - l->data);
+}
+
+static bool vars_of(dgx_ge_vars_t *vars, const loaded_t *l)
+{
+    size_t         size;
+    const uint8_t *blob = dgx_ge_pack_blob(&l->pack, SCRIPTS_BLOB_VARIABLES, &size);
+    return dgx_ge_vars_open(vars, blob, size);
+}
+
+/* what the actors tell the game */
+typedef struct {
+    int             vars, last_var, appeared, appeared_event;
+    int             given; /* the params given to those that appeared, and the last of them */
+    dgx_ge_kinds_t *kinds;
+    dgx_ge_actor_t  child;
+} heard_t;
+
+static void hear(dgx_ge_actor_t *a, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
+{
+    heard_t *h = ctx;
+    (void)a;
+    if (what == DGX_GE_ANIM_VAR) h->vars++, h->last_var = value;
+    if (what != DGX_GE_ANIM_APPEAR) return;
+    h->appeared++;
+    h->appeared_event = value;
+    const dgx_ge_anim_t *kind = dgx_ge_kind(h->kinds, dgx_ge_anim_said(2));
+    CHECK(kind != NULL);
+    if (!kind) return;
+    dgx_ge_actor_start(&h->child, kind, 0, dgx_ge_anim_said(0), dgx_ge_anim_said(1), at_ms);
+    h->given += dgx_ge_anim_said_params(&h->child);
+}
+
+/* a game's part of the test: a pack, its variables, its kinds, its scripts */
+typedef struct {
+    loaded_t         pack;
+    dgx_ge_vars_t    vars;
+    dgx_ge_kinds_t   kinds;
+    dgx_ge_scripts_t scripts;
+    heard_t          heard;
+} game_t;
+
+static void game_begins(game_t *g)
+{
+    memset(g, 0, sizeof *g);
+    read_pack(&g->pack, "scripts", 0);
+    CHECK(vars_of(&g->vars, &g->pack));
+    dgx_ge_game_vars = &g->vars;
+    CHECK(dgx_ge_scripts_open(&g->scripts, &g->pack.pack, SCRIPTS_BLOB_SCRIPTS, MEMORY, &g->vars));
+    CHECK(dgx_ge_kinds_init(&g->kinds, &g->pack.pack, 8));
+    g->kinds.scripts = &g->scripts;
+    g->heard.kinds   = &g->kinds;
+}
+
+static void game_ends(game_t *g)
+{
+    dgx_ge_kinds_free(&g->kinds);
+    dgx_ge_scripts_close(&g->scripts);
+    dgx_ge_vars_free(&g->vars);
+    drop_pack(&g->pack);
+}
+
+/* the door goes: shut, where it calls a procedure of the scripts its kinds share, pushed open, its series, shut again */
+static void door_goes(game_t *g)
+{
+    const int32_t        score = dgx_ge_var(&g->vars, SCRIPTS_GAME_VAR_SCORE);
+    const dgx_ge_anim_t *kind  = dgx_ge_kind(&g->kinds, SCRIPTS_BLOB_DOOR);
+    dgx_ge_actor_t       door;
+
+    CHECK(kind && kind->is_tcl && kind->id == SCRIPTS_BLOB_DOOR && kind == dgx_ge_kind(&g->kinds, SCRIPTS_BLOB_DOOR));
+    if (!kind) return;
+    g->heard = (heard_t){.kinds = &g->kinds};
+    dgx_ge_actor_start(&door, kind, SCRIPTS_DOOR_SCRIPT_SHUT, 10, 20, 0);
+    CHECK(door.params[SCRIPTS_DOOR_PARAM_HP] == 6 && door.params[SCRIPTS_DOOR_PARAM_SPEED] == -4);
+    dgx_ge_actor_advance(&door, 0, hear, &g->heard);
+    CHECK(door.image == SCRIPTS_IMG_DOOR_SHUT && door.due_ms == 100 && door.params[SCRIPTS_DOOR_PARAM_HP] == 5);
+    dgx_ge_actor_advance(&door, 150, hear, &g->heard);
+    CHECK(door.holding && g->heard.vars == 0);
+    CHECK(dgx_ge_actor_event(&door, SCRIPTS_EVENT_PUSH, 200, hear, &g->heard));
+    dgx_ge_actor_advance(&door, 200, hear, &g->heard);
+    CHECK(door.image == SCRIPTS_IMG_DOOR_OPEN_1 && dgx_ge_var(&g->vars, SCRIPTS_GAME_VAR_SCORE) == score + 1);
+    CHECK(g->heard.vars == 1 && g->heard.last_var == SCRIPTS_GAME_VAR_SCORE);
+    dgx_ge_actor_advance(&door, 450, hear, &g->heard);
+    CHECK(door.image == SCRIPTS_IMG_DOOR_OPEN_3 && g->heard.appeared == 0);
+    dgx_ge_actor_advance(&door, 550, hear, &g->heard);
+    CHECK(door.holding && door.script == SCRIPTS_DOOR_SCRIPT_OPENS && g->heard.appeared == 1);
+    CHECK(g->heard.appeared_event == SCRIPTS_EVENT_HIT && g->heard.child.anim == dgx_ge_kind(&g->kinds, SCRIPTS_BLOB_CAT));
+}
+
+static void opens_the_scripts(void)
+{
+    game_t        g;
+    dgx_ge_anim_t alone;
+
+    game_begins(&g);
+    CHECK(g.scripts.tcl != NULL && g.scripts.pack == &g.pack.pack);
+    door_goes(&g);
+    /* a kind with no dgx_ge_kinds_t; numbers of a kind of .anim, of no kind, of no blob */
+    CHECK(dgx_ge_scripts_kind(&g.scripts, &alone, SCRIPTS_BLOB_DOOR) && alone.is_tcl && alone.id == SCRIPTS_BLOB_DOOR);
+    CHECK(!dgx_ge_scripts_kind(&g.scripts, &alone, SCRIPTS_BLOB_CAT));
+    CHECK(!dgx_ge_scripts_kind(&g.scripts, &alone, SCRIPTS_BLOB_COUNT) && !dgx_ge_scripts_kind(&g.scripts, &alone, -1));
+    game_ends(&g);
+    CHECK(!g.scripts.tcl);
+    dgx_ge_scripts_close(&g.scripts); /* closed already: nothing */
+}
+
+/* the same variable for the scripts, for the game's C and for expressions */
+static void variables(void)
+{
+    game_t g;
+
+    game_begins(&g);
+    CHECK(g.vars.count == 2 && dgx_ge_var(&g.vars, SCRIPTS_GAME_VAR_SCORE) == 5 && dgx_ge_var(&g.vars, SCRIPTS_GAME_VAR_LIVES) == 3);
+    dgx_ge_var_set(&g.vars, SCRIPTS_GAME_VAR_SCORE, 40);
+    door_goes(&g);
+    CHECK(dgx_ge_var(&g.vars, SCRIPTS_GAME_VAR_SCORE) == 41 && dgx_ge_var(&g.vars, SCRIPTS_GAME_VAR_LIVES) == 3);
+    game_ends(&g);
+}
+
+/* closed and opened again, on the same variables too */
+static void again(void)
+{
+    game_t g;
+
+    for (int i = 0; i < 2; i++) {
+        game_begins(&g);
+        door_goes(&g);
+        dgx_ge_scripts_close(&g.scripts);
+        dgx_ge_kinds_free(&g.kinds);
+        CHECK(dgx_ge_scripts_open(&g.scripts, &g.pack.pack, SCRIPTS_BLOB_SCRIPTS, MEMORY, &g.vars));
+        CHECK(dgx_ge_kinds_init(&g.kinds, &g.pack.pack, 8));
+        g.kinds.scripts = &g.scripts;
+        door_goes(&g);
+        game_ends(&g);
+    }
+}
+
+/* the nearest actor of the kind asked, of those the game shows */
+static dgx_ge_actor_t *others[2];
+
+static bool sense(const dgx_ge_actor_t *actor, const dgx_ge_sense_t *query, dgx_ge_sensed_t *found, void *ctx)
+{
+    (void)ctx;
+    for (int i = 0; i < 2; i++) {
+        dgx_ge_actor_t *const o = others[i];
+        if (!o || o == actor || o->anim->id != query->kind) continue;
+        *found = (dgx_ge_sensed_t){.dx = o->x / 256 - query->x, .dy = o->y / 256 - query->y, .actor = o};
+        if (dgx_ge_actor_sees(actor, query->where, found, false)) return true;
+    }
+    return false;
+}
+
+/* kinds of the two languages in one pack: they sense one another, read the params of one another by name, make one appear */
+static void both(void)
+{
+    const dgx_ge_terrain_t terrain = {.sense = sense};
+    game_t                 g;
+    dgx_ge_actor_t         cat, door, mouse;
+
+    game_begins(&g);
+    const dgx_ge_anim_t *cats = dgx_ge_kind(&g.kinds, SCRIPTS_BLOB_CAT), *doors = dgx_ge_kind(&g.kinds, SCRIPTS_BLOB_DOOR);
+    const dgx_ge_anim_t *mice = dgx_ge_kind(&g.kinds, SCRIPTS_BLOB_MOUSE);
+    CHECK(cats && !cats->is_tcl && cats->param_names && !strcmp(cats->param_names, "naps") && doors && mice);
+    dgx_ge_actor_start(&cat, cats, SCRIPTS_CAT_SCRIPT_SIT, 0, 0, 0);
+    dgx_ge_actor_start(&door, doors, SCRIPTS_DOOR_SCRIPT_STAND, 30, 0, 0);
+    dgx_ge_actor_start(&mouse, mice, SCRIPTS_MOUSE_SCRIPT_LOOKS, 0, 40, 0);
+    cat.terrain = mouse.terrain = &terrain;
+    others[0] = &cat, others[1] = &door;
+    /* .anim of Tcl */
+    dgx_ge_actor_advance(&cat, 0, hear, &g.heard);
+    dgx_ge_actor_event(&cat, SCRIPTS_EVENT_PURR, 50, hear, &g.heard);
+    dgx_ge_actor_advance(&cat, 260, hear, &g.heard);
+    CHECK(cat.params[SCRIPTS_CAT_PARAM_SPEED] == -4 && g.heard.appeared == 1 && g.heard.appeared_event == SCRIPTS_EVENT_PUSH);
+    CHECK(g.heard.child.anim == doors && g.heard.given == 1 && g.heard.child.params[SCRIPTS_DOOR_PARAM_SPEED] == -3);
+    CHECK(g.heard.child.params[SCRIPTS_DOOR_PARAM_HP] == 6);
+    /* Tcl of .anim, by the names of its params */
+    cat.params[SCRIPTS_CAT_PARAM_NAPS] = 70001;
+    dgx_ge_actor_advance(&mouse, 0, hear, &g.heard);
+    CHECK(mouse.params[SCRIPTS_MOUSE_PARAM_FAR] == 40 && mouse.params[SCRIPTS_MOUSE_PARAM_NAPS] == 70001);
+    dgx_ge_actor_event(&mouse, SCRIPTS_EVENT_PUSH, 10, hear, &g.heard);
+    CHECK(g.heard.appeared == 2 && g.heard.child.anim == cats && g.heard.given == 2);
+    CHECK(g.heard.child.params[SCRIPTS_CAT_PARAM_NAPS] == 3 && g.heard.child.params[SCRIPTS_CAT_PARAM_SPEED] == 0);
+    others[0] = others[1] = NULL;
+    game_ends(&g);
+}
+
+/* a page of settings whose control is a kind of Tcl: its range is that of the values its params begin with, all 32 bits of them */
+static void control(void)
+{
+    game_t          g;
+    dgx_ge_dialog_t page;
+    dgx_ge_talk_t   talk;
+    size_t          size;
+    int             value = 0, least = 0, most = 0, step = 0, image = -1;
+
+    game_begins(&g);
+    const uint8_t *blob = dgx_ge_pack_blob(&g.pack.pack, SCRIPTS_BLOB_PAGE, &size);
+    CHECK(dgx_ge_dialog_open(&page, blob, size));
+    dgx_ge_talk_start(&talk, &page, &(dgx_ge_cast_t){.kinds = &g.kinds}, 0, 0, 0, NULL, NULL);
+    CHECK(talk.state == DGX_GE_TALK_CHOOSING && dgx_ge_talk_control(&talk, 0, &image) && image == SCRIPTS_IMG_CAT_SIT);
+    CHECK(dgx_ge_talk_control_range(&talk, 0, &value, &least, &most, &step));
+    CHECK(value == 3 && least == -2 && most == 100000 && step == 2);
+    game_ends(&g);
+}
+
+/* the command of the game itself */
+static int lamp_light;
+
+dgx_tcl_status_t test_lamp(dgx_tcl_call_t *call, int32_t light)
+{
+    (void)call;
+    lamp_light = light;
+    return DGX_TCL_OK;
+}
+
+/* an interpreter the game sets up, the errors of its scripts the game's */
+static void own_begins(dgx_tcl_t *tcl, dgx_tcl_memory_t *memory)
+{
+    *memory                       = (dgx_tcl_memory_t)DGX_TCL_MEMORY_HEAP(MEMORY);
+    const dgx_tcl_config_t config = {.memory = memory, .error = on_error, .arg = tcl};
+    CHECK(dgx_tcl_init(tcl, &config) == DGX_TCL_OK);
+}
+
+/* in an interpreter of the game, beside a command of its own; the same scripts without the command are refused */
+static void two_ways(void)
+{
+    dgx_tcl_t        tcl;
+    dgx_tcl_memory_t memory;
+    loaded_t         p;
+    dgx_ge_scripts_t scripts;
+    dgx_ge_anim_t    kind;
+    dgx_ge_actor_t   a;
+
+    read_pack(&p, "own", 0);
+    CHECK(!dgx_ge_scripts_open(&scripts, &p.pack, OWN_BLOB_SCRIPTS, MEMORY, NULL) && !scripts.tcl);
+    own_begins(&tcl, &memory);
+    CHECK(dgx_tcl_add_commands(&tcl, &test_commands, NULL) == DGX_TCL_OK);
+    errors = 0;
+    CHECK(dgx_ge_scripts_load(&scripts, &tcl, &p.pack, OWN_BLOB_SCRIPTS, NULL) && scripts.tcl == &tcl && errors == 0);
+    CHECK(tcl.config.error == on_error && tcl.config.arg == &tcl);
+    CHECK(dgx_ge_scripts_kind(&scripts, &kind, OWN_BLOB_LAMP));
+    dgx_ge_actor_start(&a, &kind, OWN_LAMP_SCRIPT_BURNS, 0, 0, 0);
+    dgx_ge_actor_advance(&a, 0, NULL, NULL);
+    CHECK(lamp_light == 40 && a.params[OWN_LAMP_PARAM_LIT] == 20 && a.image == OWN_IMG_CAT_SIT);
+    dgx_ge_scripts_close(&scripts);
+    CHECK(!scripts.tcl && tcl.modules != NULL && memory.used > 0); /* the interpreter stays the game's */
+    dgx_tcl_deinit(&tcl);
+    CHECK(memory.used == 0);
+    drop_pack(&p);
+
+    /* the variables of the game, through such an interpreter */
+    dgx_ge_vars_t vars;
+    read_pack(&p, "scripts", 0);
+    CHECK(vars_of(&vars, &p));
+    own_begins(&tcl, &memory);
+    CHECK(dgx_ge_scripts_load(&scripts, &tcl, &p.pack, SCRIPTS_BLOB_SCRIPTS, &vars));
+    CHECK(dgx_ge_scripts_kind(&scripts, &kind, SCRIPTS_BLOB_DOOR));
+    dgx_ge_actor_start(&a, &kind, SCRIPTS_DOOR_SCRIPT_OPENS, 0, 0, 0);
+    dgx_ge_actor_advance(&a, 0, NULL, NULL);
+    CHECK(vars.values[SCRIPTS_GAME_VAR_SCORE] == 6);
+    fprintf(stderr, "the scripts of scripts.pack take %u bytes of the interpreter's heap, %u at most\n", (unsigned)memory.used, (unsigned)memory.peak);
+    dgx_ge_scripts_close(&scripts);
+    dgx_tcl_deinit(&tcl);
+
+    /* the top of the scripts ends with an error: the game's function has it, and the scripts are refused */
+    loaded_t bad;
+    read_pack(&bad, "fails", 0);
+    own_begins(&tcl, &memory);
+    errors = 0;
+    CHECK(!dgx_ge_scripts_load(&scripts, &tcl, &bad.pack, FAILS_BLOB_SCRIPTS, NULL) && !scripts.tcl);
+    CHECK(errors == 1 && !strcmp(last_error, "no oil") && tcl.config.error == on_error && tcl.config.arg == &tcl);
+    dgx_tcl_deinit(&tcl);
+    drop_pack(&bad);
+    dgx_ge_vars_free(&vars);
+    drop_pack(&p);
+}
+
+/* an opening that is refused, for the lines of the log it writes */
+typedef struct {
+    const dgx_ge_pack_t *pack;
+    int                  blob;
+    size_t               memory;
+    dgx_ge_vars_t       *vars;
+} opening_t;
+
+static void refuse(void *arg)
+{
+    const opening_t *o = arg;
+    dgx_ge_scripts_t s;
+    memset(&s, 0xA5, sizeof s);
+    CHECK(!dgx_ge_scripts_open(&s, o->pack, o->blob, o->memory, o->vars));
+    CHECK(!s.tcl && !s.pack);
+    dgx_ge_scripts_close(&s);
+}
+
+/* refused for one cause, which one line of the log has */
+static bool refused_with(const opening_t *o, const char *text)
+{
+    return log_lines_with(refuse, (void *)o, text) == 1;
+}
+
+static void refused(void)
+{
+    loaded_t      p, bad;
+    dgx_ge_vars_t vars, unnamed;
+    size_t        size;
+
+    /* a pack at an address no module is read at */
+    for (unsigned off = 1; off <= 3; off++) {
+        read_pack(&bad, "scripts", off);
+        CHECK(vars_of(&vars, &bad));
+        CHECK(refused_with(&(opening_t){&bad.pack, SCRIPTS_BLOB_SCRIPTS, MEMORY, &vars},
+                           "the pack must lie at an address divisible by 4: embed it with dgx_ge_embed_pack()"));
+        dgx_ge_vars_free(&vars);
+        drop_pack(&bad);
+    }
+
+    read_pack(&p, "scripts", 0);
+    CHECK(vars_of(&vars, &p));
+    /* no blob; a blob of something else */
+    CHECK(refused_with(&(opening_t){&p.pack, SCRIPTS_BLOB_COUNT, MEMORY, &vars}, "the pack has no blob 13"));
+    CHECK(refused_with(&(opening_t){&p.pack, -1, MEMORY, &vars}, "the pack has no blob -1"));
+    CHECK(refused_with(&(opening_t){&p.pack, SCRIPTS_BLOB_STRINGS, MEMORY, &vars}, "module refused: "));
+    /* no memory, at whatever step it ends */
+    CHECK(refused_with(&(opening_t){&p.pack, SCRIPTS_BLOB_SCRIPTS, 1024, &vars}, "memory"));
+    for (size_t memory = 256; memory < MEMORY; memory += 128) {
+        dgx_ge_scripts_t s;
+        if (dgx_ge_scripts_open(&s, &p.pack, SCRIPTS_BLOB_SCRIPTS, memory, &vars)) {
+            dgx_ge_scripts_close(&s);
+            CHECK(memory > 1024);
+            break;
+        }
+        CHECK(memory + 128 < MEMORY);
+    }
+    /* the variables the scripts name: not given, or without their names, as an older pack has them */
+    CHECK(refused_with(&(opening_t){&p.pack, SCRIPTS_BLOB_SCRIPTS, MEMORY, NULL}, "the pack has 2 variables of the game, 0 are given"));
+    static const uint8_t old[] = {'D', 'G', 'V', 'R', 1, 0, 2, 0, 5, 0, 0, 0, 3, 0, 0, 0};
+    CHECK(dgx_ge_vars_open(&unnamed, old, sizeof old) && unnamed.count == 2 && unnamed.values[1] == 3);
+    CHECK(refused_with(&(opening_t){&p.pack, SCRIPTS_BLOB_SCRIPTS, MEMORY, &unnamed}, "names of the variables"));
+    dgx_ge_vars_free(&unnamed);
+
+    /* every byte in 97 of the module spoiled, and one of them at a time: refused, or a module still, whose kinds open or do not */
+    read_pack(&bad, "scripts", 0);
+    uint8_t *module = blob_of(&bad, SCRIPTS_BLOB_SCRIPTS, &size);
+    int      opened = 0, tried = 0;
+    for (size_t i = 0; i < size; i += 97, tried++) {
+        dgx_ge_scripts_t s;
+        module[i] ^= 0xFF;
+        if (dgx_ge_scripts_open(&s, &bad.pack, SCRIPTS_BLOB_SCRIPTS, MEMORY, &vars)) {
+            dgx_ge_anim_t kind;
+            opened++;
+            dgx_ge_scripts_kind(&s, &kind, SCRIPTS_BLOB_DOOR);
+        }
+        dgx_ge_scripts_close(&s);
+        module[i] ^= 0xFF;
+    }
+    CHECK(tried > 10 && opened < tried);
+    for (size_t i = 0; i < size; i += 97) module[i] ^= 0xFF;
+    CHECK(refused_with(&(opening_t){&bad.pack, SCRIPTS_BLOB_SCRIPTS, MEMORY, &vars}, "module refused: "));
+    drop_pack(&bad);
+
+    /* a command the firmware has not */
+    read_pack(&bad, "own", 0);
+    CHECK(refused_with(&(opening_t){&bad.pack, OWN_BLOB_SCRIPTS, MEMORY, NULL}, "\"lamp\""));
+    drop_pack(&bad);
+
+    /* the top of the scripts: an error, with its place, from the module or from the tables of lines beside it; a wait; no end */
+    read_pack(&bad, "fails", 0);
+    CHECK(refused_with(&(opening_t){&bad.pack, FAILS_BLOB_SCRIPTS, MEMORY, NULL}, "LAMP.tcl:7: no oil"));
+    drop_pack(&bad);
+    read_pack(&bad, "fails_short", 0);
+    CHECK(refused_with(&(opening_t){&bad.pack, FAILS_BLOB_SCRIPTS, MEMORY, NULL}, "no oil"));
+    CHECK(refused_with(&(opening_t){&bad.pack, FAILS_BLOB_SCRIPTS, MEMORY, NULL}, "LAMP.tcl"));
+    drop_pack(&bad);
+    read_pack(&bad, "waits", 0);
+    CHECK(refused_with(&(opening_t){&bad.pack, FAILS_BLOB_SCRIPTS, MEMORY, NULL}, "the top of the scripts does not end"));
+    drop_pack(&bad);
+    read_pack(&bad, "endless", 0);
+    CHECK(refused_with(&(opening_t){&bad.pack, FAILS_BLOB_SCRIPTS, MEMORY, NULL}, "the top of the scripts does not end"));
+    drop_pack(&bad);
+    dgx_ge_vars_free(&vars);
+    drop_pack(&p);
+}
+
+/* the names of the params of the kinds of .anim, spoiled in every part of their blob */
+static void names_spoiled(void)
+{
+    loaded_t      p;
+    dgx_ge_vars_t vars;
+    size_t        size;
+
+    read_pack(&p, "scripts", 0);
+    CHECK(vars_of(&vars, &p));
+    uint8_t *const names = blob_of(&p, SCRIPTS_BLOB_PARAM_NAMES, &size);
+    /* "DGPN", version 1, one kind: blob 0, its names from 12: naps, speed */
+    CHECK(size == 12 + 5 + 6 && names[4] == 1 && names[6] == 1 && names[8] == SCRIPTS_BLOB_CAT && names[10] == 12);
+    const struct {
+        size_t  at;
+        uint8_t value;
+    } spoiled[] = {
+        {4, 2},                       /* another version */
+        {6, 200},                     /* more kinds than it has room for */
+        {6, 2},                       /* the names read as a kind */
+        {8, SCRIPTS_BLOB_COUNT},      /* a kind there is not */
+        {8, SCRIPTS_BLOB_DOOR},       /* a kind of Tcl, which has its own */
+        {8, SCRIPTS_BLOB_STRINGS},    /* no kind */
+        {10, 9},                      /* names within the table */
+        {10, 18},                     /* fewer names than it has params */
+        {11, 0xFF},                   /* past the end */
+        {size - 1, 'y'},              /* the last without its end */
+    };
+    for (size_t i = 0; i < sizeof spoiled / sizeof spoiled[0]; i++) {
+        const uint8_t was    = names[spoiled[i].at];
+        names[spoiled[i].at] = spoiled[i].value;
+        CHECK(refused_with(&(opening_t){&p.pack, SCRIPTS_BLOB_SCRIPTS, MEMORY, &vars}, "the names of the params"));
+        names[spoiled[i].at] = was;
+    }
+    dgx_ge_scripts_t s;
+    CHECK(dgx_ge_scripts_open(&s, &p.pack, SCRIPTS_BLOB_SCRIPTS, MEMORY, &vars));
+    dgx_ge_scripts_close(&s);
+    dgx_ge_vars_free(&vars);
+    drop_pack(&p);
+}
+
+/* the names of the variables, cut and spoiled; more variables than the scripts can name */
+static void variables_spoiled(void)
+{
+    loaded_t      p;
+    dgx_ge_vars_t vars;
+    size_t        size;
+
+    read_pack(&p, "scripts", 0);
+    uint8_t *const blob = blob_of(&p, SCRIPTS_BLOB_VARIABLES, &size);
+    CHECK(size == 8 + 8 + 6 + 6 && blob[4] == 2);
+    for (size_t cut = 0; cut < size; cut++) CHECK(!dgx_ge_vars_open(&vars, blob, cut) && !vars.values && !vars.count);
+    blob[size - 1] = 'x';
+    CHECK(!vars_of(&vars, &p));
+    drop_pack(&p);
+
+    read_pack(&p, "fails", 0); /* a pack that has none itself */
+    uint8_t many[8 + 256 * 6] = {'D', 'G', 'V', 'R', 2, 0, 0, 1};
+    for (int i = 0; i < 256; i++) many[8 + 256 * 4 + 2 * i] = 'v';
+    CHECK(dgx_ge_vars_open(&vars, many, sizeof many) && vars.count == 256);
+    CHECK(refused_with(&(opening_t){&p.pack, FAILS_BLOB_SCRIPTS, MEMORY, &vars}, "256 variables of the game"));
+    dgx_ge_vars_free(&vars);
+    drop_pack(&p);
+}
+
+/* the kinds a game asks for each frame */
+static void frames(void *arg)
+{
+    dgx_ge_kinds_t *kinds = arg;
+    for (int i = 0; i < 20; i++) {
+        CHECK(!dgx_ge_kind(kinds, SCRIPTS_BLOB_DOOR) && !dgx_ge_kind(kinds, SCRIPTS_BLOB_MOUSE));
+        CHECK(dgx_ge_kind(kinds, SCRIPTS_BLOB_CAT) != NULL);
+    }
+}
+
+/* a kind that is refused is remembered: tried once, told of once; a new opening of the kinds knows nothing of it */
+static void refused_once(void)
+{
+    loaded_t         p;
+    dgx_ge_vars_t    vars;
+    dgx_ge_kinds_t   kinds;
+    dgx_ge_scripts_t scripts;
+    size_t           size;
+
+    read_pack(&p, "scripts", 0);
+    CHECK(vars_of(&vars, &p));
+    /* no scripts given */
+    CHECK(dgx_ge_kinds_init(&kinds, &p.pack, 3) && !kinds.scripts);
+    CHECK(log_lines_with(frames, &kinds, "blob 1") == 1);
+    dgx_ge_kinds_free(&kinds);
+    CHECK(dgx_ge_kinds_init(&kinds, &p.pack, 3));
+    CHECK(log_lines_with(frames, &kinds, "") == 2);
+    dgx_ge_kinds_free(&kinds);
+
+    /* blobs that are wrong: classes the module has not */
+    blob_of(&p, SCRIPTS_BLOB_DOOR, &size)[19]  = 0x77;
+    blob_of(&p, SCRIPTS_BLOB_MOUSE, &size)[19] = 0x77;
+    CHECK(dgx_ge_scripts_open(&scripts, &p.pack, SCRIPTS_BLOB_SCRIPTS, MEMORY, &vars));
+    static const struct {
+        const char *text;
+        int         lines;
+    } told[] = {{"blob 1", 1}, {"blob 5", 1}, {"is not in the module", 2}, {"", 4}};
+    for (int i = 0; i < 4; i++) {
+        CHECK(dgx_ge_kinds_init(&kinds, &p.pack, 3));
+        kinds.scripts = &scripts;
+        CHECK(log_lines_with(frames, &kinds, told[i].text) == told[i].lines);
+        dgx_ge_kinds_free(&kinds);
+    }
+    blob_of(&p, SCRIPTS_BLOB_DOOR, &size)[19] = 0;
+    CHECK(dgx_ge_kinds_init(&kinds, &p.pack, 3));
+    kinds.scripts = &scripts;
+    CHECK(dgx_ge_kind(&kinds, SCRIPTS_BLOB_DOOR) != NULL);
+    dgx_ge_kinds_free(&kinds);
+    dgx_ge_scripts_close(&scripts);
+    dgx_ge_vars_free(&vars);
+    drop_pack(&p);
+}
+
+/* a save is known by the pack it was made with, the scripts of which are in it: another constant in one, another pack */
+static void load_saves(void *arg)
+{
+    const loaded_t *packs = arg;
+    uint8_t         buffer[256];
+    dgx_ge_save_t   save;
+    dgx_ge_load_t   load;
+    dgx_ge_vars_t   vars;
+    uint32_t        then = 0;
+
+    CHECK(vars_of(&vars, &packs[0]));
+    dgx_ge_save_begin(&save, buffer, sizeof buffer, dgx_ge_pack_id(&packs[0].pack), 1234);
+    dgx_ge_vars_save(&vars, &save);
+    const size_t size = dgx_ge_save_end(&save);
+    CHECK(size != 0);
+    CHECK(dgx_ge_load_open(&load, buffer, size, dgx_ge_pack_id(&packs[0].pack), &then) && then == 1234 && dgx_ge_vars_load(&vars, &load));
+    CHECK(!dgx_ge_load_open(&load, buffer, size, dgx_ge_pack_id(&packs[1].pack), &then));
+    dgx_ge_vars_free(&vars);
+}
+
+static void saved(void)
+{
+    loaded_t packs[2];
+    size_t   size[2];
+
+    read_pack(&packs[0], "scripts", 0);
+    read_pack(&packs[1], "changed", 0);
+    /* nothing but the module differs */
+    const uint8_t *was = blob_of(&packs[0], SCRIPTS_BLOB_SCRIPTS, &size[0]), *now = blob_of(&packs[1], SCRIPTS_BLOB_SCRIPTS, &size[1]);
+    CHECK(packs[0].size == packs[1].size && size[0] == size[1] && memcmp(was, now, size[0]) != 0);
+    CHECK(dgx_ge_pack_id(&packs[0].pack) != 0 && dgx_ge_pack_id(&packs[0].pack) != dgx_ge_pack_id(&packs[1].pack));
+    CHECK(log_lines_with(load_saves, packs, "") == 0);
+    drop_pack(&packs[0]);
+    drop_pack(&packs[1]);
+}
+
+int main(int argc, char **argv)
+{
+    if (argc < 2) return fprintf(stderr, "usage: %s <the directory of the packs>\n", argv[0]), 2;
+    folder = argv[1];
+    opens_the_scripts();
+    variables();
+    again();
+    both();
+    control();
+    two_ways();
+    refused();
+    names_spoiled();
+    variables_spoiled();
+    refused_once();
+    saved();
+    CHECK(dgx_ge_game_vars == NULL);
+    CHECK_DONE();
+}

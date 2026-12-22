@@ -20,6 +20,7 @@
 #include "dgx_ge_mask.h"
 #include "dgx_ge_pack.h"
 #include "dgx_ge_pockets.h"
+#include "dgx_ge_script.h"
 #include "dgx_ge_tiles.h"
 #include "dgx_ge_timers.h"
 #include "tcl_game_desc.h"
@@ -1314,7 +1315,7 @@ int main(int argc, char **argv)
     CHECK(dgx_tcl_add_commands(&tcl, &dgx_ge_tcl_music_commands, NULL) == DGX_TCL_OK);
     CHECK(dgx_tcl_add_commands(&tcl, &dgx_ge_tcl_timer_commands, NULL) == DGX_TCL_OK);
     dgx_ge_game_vars = &store_tcl.vars;
-    CHECK(dgx_ge_game_vars_link(&tcl, &game_desc));
+    CHECK(dgx_ge_game_vars_link(&tcl, &store_tcl.vars, &game_desc));
     CHECK(dgx_tcl_load(&tcl, module, size, &unit) == DGX_TCL_OK);
 
     const dgx_ge_sound_t sound = {.ctx = &music_playing, .music_now = music_now};

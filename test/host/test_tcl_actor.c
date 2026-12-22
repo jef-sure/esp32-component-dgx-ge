@@ -1824,7 +1824,7 @@ enum { GAME_VARS = 255 };
 static int32_t       game_values[GAME_VARS];
 static dgx_ge_vars_t game_store = {.values = game_values, .count = GAME_VARS};
 
-/* linked once the game has given its store, by a description of its int32_t variables and no other, once */
+/* linked by a description of the int32_t variables of the store and no other, once */
 static void game_linked(dgx_tcl_t *tcl)
 {
     static char             names[GAME_VARS][8];
@@ -1836,20 +1836,20 @@ static void game_linked(dgx_tcl_t *tcl)
         fields[i] = i < game_desc.count ? game_desc.fields[i] : (dgx_tcl_field_t){names[i], (uint32_t)i * 4, 4, DGX_TCL_FIELD_INT32};
     }
     errors = 0;
-    CHECK(dgx_ge_game_vars == NULL && !dgx_ge_game_vars_link(tcl, &desc));
+    CHECK(!dgx_ge_game_vars_link(tcl, NULL, &desc));
     dgx_ge_game_vars = &game_store;
-    CHECK(!dgx_ge_game_vars_link(tcl, NULL));
-    CHECK(!dgx_ge_game_vars_link(tcl, &game_desc)); /* of another count */
+    CHECK(!dgx_ge_game_vars_link(tcl, &game_store, NULL));
+    CHECK(!dgx_ge_game_vars_link(tcl, &game_store, &game_desc)); /* of another count */
     fields[7].kind = DGX_TCL_FIELD_FLOAT;
-    CHECK(!dgx_ge_game_vars_link(tcl, &desc));
+    CHECK(!dgx_ge_game_vars_link(tcl, &game_store, &desc));
     fields[7].kind   = DGX_TCL_FIELD_INT32;
     fields[7].offset = 32;
-    CHECK(!dgx_ge_game_vars_link(tcl, &desc));
+    CHECK(!dgx_ge_game_vars_link(tcl, &game_store, &desc));
     fields[7].offset = 28;
     CHECK(errors == 0);
-    CHECK(dgx_ge_game_vars_link(tcl, &desc));
+    CHECK(dgx_ge_game_vars_link(tcl, &game_store, &desc));
     CHECK(errors == 0);
-    CHECK(!dgx_ge_game_vars_link(tcl, &desc)); /* the name is taken: the interpreter says so */
+    CHECK(!dgx_ge_game_vars_link(tcl, &game_store, &desc)); /* the name is taken: the interpreter says so */
     CHECK(errors == 1);
     errors = 0;
 }
