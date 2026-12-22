@@ -148,7 +148,8 @@ def write_files(files):
 
 
 # the blobs the packer adds itself as it writes the pack (write): no other may take their names
-OWN_BLOBS = ("STRINGS", "GAME", "CHASE", "TIMERS", "STYLES", "SOUNDS", "VARIABLES", "SCRIPTS")
+OWN_BLOBS = ("STRINGS", "GAME", "CHASE", "TIMERS", "STYLES", "SOUNDS", "VARIABLES")
+SCRIPTS = "SCRIPTS"  # one more such blob, only of a pack with kinds of Tcl: any other may have a blob of that name
 VARS_MAGIC = 0x52564744  # "DGVR": the game's variables (dgx_ge_game.h)
 VARS_MAX = 256  # a variable's number is a byte in the steps of scripts and dialogs
 
@@ -482,7 +483,7 @@ class Pack:
             raise ValueError(f"picture {image} has point {name} at {was} and at {(x, y, z)}")
         self.points[(image, number)] = (x, y, z)
 
-    def add_sprites(self, path, images=None):
+    def add_sprites(self, path, images=None, commands=()):
         """
         A document of the format "dgx-ge-sprites" (what the sprite editor
         saves; any tool may write it): every set a set of colors (those of its PNGs),
@@ -493,9 +494,9 @@ class Pack:
         which of them meet (add_meets); "constants", the game's names of numbers its scripts write
         (add_constants); "variables", the game's variables, [{"name", "value"}] by their numbers (add_variable). A set
         with a file
-        <set>.anim next to the JSON gets its animation too (all of them made together, add_anims: they sense and
-        bear one another whatever the order of the sets), one with <set>.tcl its scripts in Tcl (add_kinds, after those,
-        with what is in scripts/*.tcl for their bases); its sets of tiles
+        <set>.anim next to the JSON gets its animation too, one with <set>.tcl its scripts in Tcl, with what is in
+        scripts/*.tcl for their bases and commands, .tcmd files of the game's own commands in C (all of them made
+        together, add_both: they sense and bear one another whatever the order of the sets); its sets of tiles
         become blobs of tiles (add_tileset); the sounds it names take their samples from sounds/<name>.wav next to
         it, where there is one (_add_game_of). images: where the
         PNGs are, by default next to the JSON (in <set>/ or right there).
@@ -612,13 +613,14 @@ class Pack:
                 with open(anim, encoding="utf-8") as f:
                     anims.append((name_of(st["name"]), f.read(), anim))
         # the animations of the sets together, in their order: each knows the others (sense, appear) and every picture
-        if anims:
-            self.add_anims(anims)
+        bases, later = [], None
         if kinds:
             from dgx_ge_tcl import later_of
             shared = os.path.join(here, "scripts")
             bases = [os.path.join(shared, f) for f in sorted(os.listdir(shared)) if f.endswith(".tcl")] if os.path.isdir(shared) else []
-            self.add_kinds(kinds, bases, later=later_of(doc, here))
+            later = later_of(doc, here)
+        if anims or kinds:
+            self.add_both(anims, kinds, bases, commands, later)
         # palettes: sets of colors of no pictures (the 16 of the EGA, the colors of guards), named as sets: a piece's color
         # [name, n] may be of one, and the header names it (<PREFIX>_SET_<NAME>)
         for pal in doc.get("palettes", []):
@@ -1756,7 +1758,7 @@ class Pack:
         return len(self.blobs) - 1
 
     def _new_blob_name(self, name):
-        if name_of(name) in OWN_BLOBS:
+        if name_of(name) in OWN_BLOBS + ((SCRIPTS,) if self.tcl else ()):
             raise ValueError(f"a blob named {name}: the packer's own blob {name_of(name)} has that name (an animation, a dialog, a blob)")
         if any(n == name for n, _ in self.blobs):
             raise ValueError(f"a blob named {name} twice (an animation and a dialog of one name?)")
@@ -1898,26 +1900,46 @@ class Pack:
         add_anim each, but every one knows the others as kinds (sense, shoot, appear, count) and their params (its.),
         whatever their order: their blobs are numbered first, in this order, then each is made. Returns their numbers.
         """
+        return self.add_both(anims)
+
+    def add_both(self, anims, kinds=(), bases=(), commands=(), later=None):
+        """
+        Kinds of both languages that name one another, whatever their order: anims as add_anims takes them, the rest as
+        add_kinds does. Each knows the others and their params, and a timer or a music that one names the others may name
+        too. The blobs of anims are numbered first, then those of kinds. Returns their numbers.
+        """
         from dgx_ge_anim import assemble
 
         anims = [(a[0], a[1], a[2] if len(a) > 2 else None) for a in anims]
         names = [n for n, _, _ in anims]
         if len(set(names)) != len(names) or any(n == b for n in names for b, _ in self.blobs):
             raise ValueError(f"animations {names}: a name twice")
+        if kinds and not self.tcl:
+            from dgx_ge_tcl import Scripts
+            if any(name_of(n) == SCRIPTS for n, _ in self.blobs):
+                raise ValueError(f"a blob named {SCRIPTS}: in a pack with kinds of Tcl it is the packer's own, their scripts: the game's needs another name")
+            self.tcl = Scripts()
         for name in names:
             self._new_blob_name(name)
         first = len(self.blobs)
         for name in names:
             self.blobs.append((name, None))  # a number now, the blob below
+        for name, _ in kinds:
+            self._new_blob_name(name)
+            self.blobs.append((name, None))
         images = {im[0]: i for i, im in enumerate(self.images)}
         points = self.script_points()
-        kinds = {n: i for i, (n, _) in enumerate(self.blobs)}
+        known = {n: i for i, (n, _) in enumerate(self.blobs)}
         kind_params = {n: list(ps) for n, _, _, ps in self.anims}
         for name, text, _ in anims:  # the params each declares, in order: param <name> <value>
             kind_params[name] = [m.group(1) for m in (re.match(r"\s*param\s+(\w+)\b", line.split("#")[0]) for line in text.splitlines()) if m]
+        if kinds:
+            self.tcl.add(kinds, bases, commands, later, len(self.images))
+            if anims:
+                kind_params.update(self.tcl.params(self, [text for _, text, _ in anims]))
         for i, (name, text, path) in enumerate(anims):
             with _errors_of(path, f"animation {name}"):
-                done = assemble(text, images, points, self.events, kinds, self.timers, kind_params, (name, first + i), self.constants,
+                done = assemble(text, images, points, self.events, known, self.timers, kind_params, (name, first + i), self.constants,
                                 self.script_masks(), musics=self.musics, game_vars=self._variable_names(), late_talks=True)
                 self._questions_not_variables(done.games)
             self.anims.append((name, done.scripts, done.events, done.params))
@@ -1925,7 +1947,14 @@ class Pack:
             self.blobs[first + i] = (name, done.blob)
             self.late_talks += [(first + i, at, talk) for at, talk in done.talks]
         self._number_known_talks()
-        return list(range(first, first + len(anims)))
+        if kinds:
+            self.tcl.compile(self)
+        for name, _ in kinds:
+            scripts, params, games = self.tcl.anim(name)
+            self._questions_not_variables(games, f"{self.tcl.module.homes[name]}: ")
+            self.anims.append((name, scripts, list(self.events), params))
+            self.games[name] = games
+        return list(range(first, first + len(anims) + len(kinds)))
 
     def add_kinds(self, kinds, bases=(), commands=(), later=None):
         """
@@ -1933,25 +1962,12 @@ class Pack:
         they share, compiled before them; commands: .tcmd files of the game's own commands in C; later: names the scripts
         use of what is added after them, {"talk": [...], "exit": [...], "timer": [...], "music": [...]}. Returns their numbers.
 
-        They are kinds as those of add_anims are, for all that names one, and the header gets the same names of them. The
-        pictures they name are those added before, a series of them (WALK_1, WALK_2, ... one after another) as WALK. All
-        the scripts of a pack are one module, the blob SCRIPTS, made as the pack is written, when all has its number.
+        They are kinds as those of add_anims are, for all that names one, and the header gets the same names of them; kinds
+        of the two languages that name one another are added together (add_both). The pictures they name are those added
+        before, a series of them (WALK_1, WALK_2, ... one after another) as WALK. All the scripts of a pack are one module,
+        the blob SCRIPTS, made as the pack is written, when all has its number.
         """
-        from dgx_ge_tcl import Scripts
-
-        first = len(self.blobs)
-        for name, _ in kinds:
-            self._new_blob_name(name)
-            self.blobs.append((name, None))  # a number now, the blob below
-        self.tcl = self.tcl or Scripts()
-        self.tcl.add(kinds, bases, commands, later, len(self.images))
-        self.tcl.compile(self)
-        for name, _ in kinds:
-            scripts, params, games = self.tcl.anim(name)
-            self._questions_not_variables(games, f"{self.tcl.module.homes[name]}: ")
-            self.anims.append((name, scripts, list(self.events), params))
-            self.games[name] = games
-        return list(range(first, len(self.blobs)))
+        return self.add_both((), kinds, bases, commands, later)
 
     def _questions_not_variables(self, questions, where=""):
         """The questions to the game an animation declares: none named as a variable (alike in upper case too); where: before the error."""
@@ -2377,7 +2393,7 @@ class Pack:
         if self.tcl:
             # the scripts of all the kinds of Tcl, one module, compiled now that every name has its number
             self.tcl.compile(self, final=True, lines=lines_path)
-            self._own_blob("SCRIPTS", self.tcl.module.bytes)
+            self._own_blob(SCRIPTS, self.tcl.module.bytes)
             self.warnings += self.tcl.module.warnings
             if lines_path:
                 files.append((lines_path, self.tcl.module.lines))

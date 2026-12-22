@@ -413,6 +413,13 @@ def later_of(doc, folder):
             "music": doc.get("music", []) + [sc["music"] for sc in scenes if sc.get("music") and sc["music"] != "stop"]}
 
 
+def named_in(texts):
+    """The timers and the musics scripts of .anim name: a pack gets them as those are made (assemble of dgx_ge_anim.py)."""
+    text = "\n".join(line.split("#")[0] for t in texts for line in t.splitlines())
+    return {"timer": re.findall(r"\btimer\s*\(\s*([A-Za-z_]\w*)", text) + re.findall(r"^\s*timer\s+\w+\s+([A-Za-z_]\w*)", text, flags=re.M),
+            "music": [n for n in re.findall(r"^\s*music\s+([A-Za-z_]\w*)", text, flags=re.M) if n not in ("stop", "volume")]}
+
+
 class Scripts:
     """
     The kinds of a pack whose scripts are Tcl, all of them one module. They are compiled as they are added, for the names
@@ -436,7 +443,7 @@ class Scripts:
             had += [path for path in more if path not in had]
         self.images = images
 
-    def _names(self, pack, final):
+    def _names(self, pack, final, later):
         """The names the scripts may write, for compile_kinds; what is to come (later) has the number 0 until it is final."""
         from dgx_ge_pack import name_of
 
@@ -454,7 +461,7 @@ class Scripts:
                     why["exit", name] = "two graphs of the pack have an exit of that name, of other numbers"
         for word, name in [key for key in why if key[0] == "exit"]:
             del names[word][name]
-        for word, given in self.later.items():
+        for word, given in later.items():
             for name in dict.fromkeys(n for g in given for n in ((g, name_of(g)) if word == "talk" else (g,))):
                 if name in names[word] or (word, name) in why:
                     continue
@@ -466,18 +473,32 @@ class Scripts:
                     why[word, name] = PROMISED
         return {**names, "const": pack.constants, "game": [n for n, _ in pack.variables], "why": why}
 
-    def compile(self, pack, final=False, lines=None):
-        """The module, and the blob of every kind in the pack; final: every name of it has its number now."""
+    def params(self, pack, texts):
+        """
+        The params of the kinds, {kind: names}, for the kinds of .anim of these texts that are made next: all have their
+        numbers in the pack, but not yet the timers and musics that only those texts name.
+        """
+        named = named_in(texts)
+        module = self._module(pack, self._names(pack, False, {word: given + named.get(word, []) for word, given in self.later.items()}))
+        return {kind: [n for n, _ in module.procs.classes[kind].variables] for kind, _ in self.kinds}
+
+    def _module(self, pack, names, lines=None):
+        """The scripts compiled with these names, each kind a class of its file."""
         if len(pack.variables) > VARS_MAX:
             raise ValueError(f"{len(pack.variables)} variables of the game: scripts of Tcl know {VARS_MAX} at most")
         folder = os.path.commonpath([os.path.dirname(os.path.abspath(path)) for _, path in self.kinds])
         files = [(os.path.relpath(path, folder).replace(os.sep, "/"), path) for path in self.bases + [path for _, path in self.kinds]]
-        names = self._names(pack, final)
         self._promised(names, files)
         module = compile_kinds(files, names, self.commands, lines)
         for (kind, _), (file, _) in zip(self.kinds, files[len(self.bases):]):
             if module.homes.get(kind) != file:
                 raise ValueError(f"{file}: no line oo::class create {kind}: the scripts of the kind {kind} are the class of that name")
+        return module
+
+    def compile(self, pack, final=False, lines=None):
+        """The module, and the blob of every kind in the pack; final: every name of it has its number now."""
+        names = self._names(pack, final, self.later)
+        module = self._module(pack, names, lines)
         if final and {n: c.methods for n, c in module.procs.classes.items()} != {n: c.methods for n, c in self.module.procs.classes.items()}:
             raise ValueError("the scripts have changed since they were added to the pack")
         for kind, _ in self.kinds:

@@ -5,6 +5,7 @@ refused and where it says the mistake is. It writes build/kinds/kinds.pack, a pa
 language, from kinds/.
 """
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -13,6 +14,7 @@ import sys
 from PIL import Image
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "tools"))
+from dgx_ge_anim import AnimError  # noqa: E402
 from dgx_ge_graph import Graph  # noqa: E402
 from dgx_ge_pack import Pack  # noqa: E402
 
@@ -33,10 +35,10 @@ def equal(got, want, what):
 
 
 def refused(what, call, words=()):
-    """call raises a ValueError whose message has all the words; the message."""
+    """call raises an error of the packer (or of .anim) whose message has all the words; the message."""
     try:
         call()
-    except ValueError as e:
+    except (ValueError, AnimError) as e:
         check(all(w in str(e) for w in words), f"{what}: {e}")
         return str(e)
     except Exception as e:  # noqa: BLE001
@@ -390,8 +392,101 @@ def refusals():
     p.add_variable("near")
     refused("a question named as a variable", lambda: p.add_kinds(files("refused", DOOR="enum game near\n" + ONE % "hold")),
             ("DOOR.tcl:", "near", "variable"))
+
+
+CAT = """event hit, purr
+param naps 2
+script sit
+    timer start nap
+    music purring 1s
+    sense DOOR within 40 where its.speed < count(DOOR) into _, _, _, naps = its.hp
+    appear DOOR, push, 1, 2 with speed = naps
+    shoot HAND DOOR 5 0
+    frame A 100ms
+    hold
+script sleeps
+    frame A timer(dream)
+on purr: sit -> sleeps now
+"""
+PET = """enum event hit push
+oo::class create DOOR {
+    variable hp speed
+    constructor {} {set hp 6; set speed -4}
+    method stand {} {
+        sense find CAT 40 seen
+        appear CAT push 1 2 -with {naps 3}
+        if {[pocket count CAT]} {shoot 0 CAT 5}
+        timer start nap; timer stop dream; music play purring
+        frame A 100
+    }
+    method seen {far dx dy} {set speed [its naps]}
+}
+take hit search -event purr
+"""
+
+
+def together():
+    """Kinds of the two languages that name one another, whatever their order; what one names of the pack the other has."""
+    doors = files("together", DOOR=PET)
+
+    def pack(door, before=()):
+        p = new_pack()
+        p.add_point(0, "HAND", 0, 0)
+        for name in before:
+            p.add_blob(name, b"")
+        if door:
+            numbers = p.add_both([("CAT", CAT)], door)
+        else:  # the same door in the other language: its params, its events
+            numbers = p.add_anims([("CAT", CAT), ("DOOR", "event hit, push\nparam hp 6\nparam speed -4\nscript stand\n    hold\n")])
+        equal(numbers, [len(before), len(before) + 1], "the kinds of .anim first, then those of Tcl")
+        for name in ("dream", "nap"):
+            p.add_timer(name, once="2s")
+        p.add_music("purring", TUNE)
+        return p, written(p, "together")
+
+    for before in ((), ("MAP", "ROAD", "SKY")):
+        p, blobs = pack(doors, before)
+        cat = len(before)
+        equal((p.timers, p.musics, p.events), (["nap", "dream"], ["purring"], ["hit", "purr", "push"]), "what the kinds name, the cat's first")
+        equal([(a[0], a[3]) for a in p.anims], [("CAT", ["naps"]), ("DOOR", ["hp", "speed"])], "the kinds and their params")
+        check(struct.pack("<BBHH", 40, 0, cat + 1, 40) in blobs["CAT"], "the cat senses the door by its number")
+        # a kind of .anim does not see which language the other is in
+        check(blobs["CAT"] == pack(None, before)[1]["CAT"], "the cat beside a door of Tcl and beside one of .anim")
+        # the module is that of the numbers themselves
+        q = new_pack()
+        text = re.sub(r"(find|appear|count|shoot 0) CAT", rf"\1 {cat}", PET)
+        text = text.replace("start nap", "start 0").replace("stop dream", "stop 1").replace("play purring", "play 0").replace("purr\n", "0\n")
+        q.add_kinds(files("together_numbers", DOOR=text))
+        check(written(q, "numbers")["SCRIPTS"] == blobs["SCRIPTS"], "the door names the cat, its timers and its music by their numbers")
+        equal(read_kind(blobs["DOOR"])["takes"], [(0, 3, 0xFF, 1, 0xFFFF)], "an event of the cat's in the door")
+    # a param the door has not, a kind there is not, a timer nobody names: each by its file and line
+    cat = os.path.join(out, "together", "CAT.anim")
+    refused("a param the other has not", lambda: new_pack().add_both([("CAT", CAT.replace("its.hp", "its.mp"), cat)], doors), ("CAT.anim", "line 6", "mp"))
+    refused("a kind there is not", lambda: new_pack().add_both([("CAT", CAT)], files("refused", DOOR=PET.replace("find CAT", "find DOG"))),
+            ('DOOR.tcl:6: bad kind "DOG"',))
+    refused("a timer nobody names", lambda: new_pack().add_both([("CAT", CAT + "# timer start noon\n")], files("refused", DOOR=PET.replace("start nap", "start noon"))),
+            ('DOOR.tcl:9: bad timer "noon"',))
+    refused("one name in two languages", lambda: new_pack().add_both([("DOOR", "script stand\n    hold\n")], doors), ("DOOR", "twice"))
+    equal(new_pack().add_both([("CAT", "script sit\n    hold\n")]), [0], "the kinds of one language alone")
+
+
+def own_name():
+    """The name SCRIPTS: the packer's in a pack with kinds of Tcl, the game's in any other."""
+    door = files("own", DOOR=ONE % "frame A 1")
     p = new_pack()
-    refused("a blob named SCRIPTS", lambda: p.add_blob("SCRIPTS", b""), ("SCRIPTS",))
+    p.add_blob("SCRIPTS", b"the game's")
+    p.add_anim("CAT", "script sit\n    hold\n")
+    equal(written(p, "own")["SCRIPTS"], b"the game's", "a blob of the game named SCRIPTS")
+    refused("kinds of Tcl after a blob SCRIPTS", lambda: p.add_kinds(door), ("SCRIPTS",))
+    equal(written(p, "own")["SCRIPTS"], b"the game's", "the blob of the game after the refusal")
+    p = new_pack()
+    p.add_kinds(door)
+    for name in ("SCRIPTS", "scripts"):
+        refused("a blob SCRIPTS after kinds of Tcl", lambda: p.add_blob(name, b""), (name, "SCRIPTS"))
+    written(p, "own")
+    refused("a blob SCRIPTS after the pack is written", lambda: p.add_blob("SCRIPTS", b""), ("SCRIPTS",))
+    equal(p.add_kinds([("GATE", files("own", GATE=(ONE % "frame A 1").replace("DOOR", "GATE"))[0][1])]), [2], "more kinds after the pack is written")
+    refused("a kind named SCRIPTS", lambda: new_pack().add_kinds(files("own", SCRIPTS=(ONE % "hold").replace("DOOR", "SCRIPTS"))), ("SCRIPTS",))
 
 
 def names_many():
@@ -423,9 +518,9 @@ def doc_in(folder):
     return folder
 
 
-def packed(folder, name):
+def packed(folder, name, **more):
     p = Pack("KINDS")
-    p.add_sprites(os.path.join(folder, "kinds.json"))
+    p.add_sprites(os.path.join(folder, "kinds.json"), **more)
     p.write(os.path.join(out, name + ".pack"), os.path.join(out, name + "_pack.h"))
     return p
 
@@ -441,6 +536,10 @@ def documents():
     equal(p.events[:3], ["hit", "purr", "push"], "the events of the pack")
     equal((got["event_of"], got["events"]), ([0, 2], len(p.events)), "the events of the door")
     equal(got["takes"], [(0, 1, p.point_names["HAND"], 1, blobs.index("HELLO"))], "what is done with the door taken")
+    # each names the other, by its number
+    cat = dict(p.blobs)["CAT"]
+    check(struct.pack("<BBHH", 40, 0, 1, 60) in cat and struct.pack("<BHB", 42, 1, p.events.index("push")) in cat, "the cat senses the door, and one appears")
+    equal(anim_of(p, "CAT")[3], ["naps", "speed"], "the params of the cat")
     scene = dict(p.blobs)["SCENE_HALL"]
     check(struct.pack("<HBB", 1, 2, 0) in scene, "a door in a scene, by its script")
     data = dict(p.blobs)["VARIABLES"]
@@ -476,6 +575,8 @@ def same_bytes():
 def beside():
     """The kinds of .anim are the same bytes with a kind of Tcl beside them and without."""
     folder = doc_in("alone")
+    with open(os.path.join(folder, "CAT.anim"), "w", encoding="utf-8") as f:
+        f.write("event hit, purr\nparam naps 2\nscript sit\n    frame CAT_SIT 100ms\n    hold\non purr: sit -> sit now\n")  # it names no door
     alike = packed(folder, "alone")
     os.remove(os.path.join(folder, "DOOR.tcl"))
     with open(os.path.join(folder, "kinds.json"), encoding="utf-8") as f:
@@ -551,6 +652,13 @@ def commands():
         text = f.read()
     check(text.count("DOOR.tcl:2: warning") == 1, f"a command named as the script runs: {text}")
     check(any("DOOR.tcl:2:" in w for w in p.warnings), "among the warnings of the pack")
+    # those of a document
+    folder = doc_in("own_commands")
+    with open(os.path.join(folder, "DOOR.tcl"), "a", encoding="utf-8") as f:
+        f.write("oo::define DOOR method falls {} {quake 3 HELLO; hold}\n")
+    refused("a command of the game not described", lambda: packed(folder, "own_commands"), ("DOOR.tcl:", "quake"))
+    p = packed(folder, "own_commands", commands=[path])
+    check("falls" in anim_of(p, "DOOR")[1] and "quake" in p.header("KINDS"), "a command of the game in a document")
 
 
 def compiler():
@@ -572,7 +680,7 @@ def compiler():
     os.environ["DGX_DIR"] = was
 
 
-for test in (procs, methods, events, declared, later, series, refusals, names_many, documents, same_bytes, beside, header, lines, commands, compiler):
+for test in (procs, methods, events, declared, later, series, refusals, together, own_name, names_many, documents, same_bytes, beside, header, lines, commands, compiler):
     test()
 
 print("test_kinds.py: ok" if not failed else "test_kinds.py:\n  " + "\n  ".join(failed))

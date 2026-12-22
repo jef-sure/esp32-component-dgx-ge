@@ -16,6 +16,7 @@ oo::class create DOOR {
         incr ::game(score)
         foreach n {0 1 2} {frame DOOR_OPEN 100 -n $n}
         timer start bomb
+        appear CAT hit $x $y
         goto swings
     }
 

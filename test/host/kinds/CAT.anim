@@ -1,9 +1,12 @@
-# a cat, in the language of .anim, beside a kind of Tcl
+# a cat, in the language of .anim, that knows a kind of Tcl: it senses the door and reads its param, and one appears by it
 event hit, purr
 param naps 2
+param speed 0
 script sit
     frame CAT_SIT 100ms
     hold
 script purrs
     frame CAT_SIT 200ms
+    sense DOOR within 60 where its.hp > 0 into _, _, _, speed = its.speed
+    appear DOOR, push, 10, 20 with speed = speed + 1
 on purr: sit -> purrs now
