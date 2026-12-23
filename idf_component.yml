@@ -72,8 +72,7 @@ files:
     - "examples/*/game_data/music/*.mml"
     - "examples/*/tools/*.py"
     - "tools/**/*.py"
-    # the tools' data: the engine's sets of instruments and palettes
-    - "tools/music_sets/*.mml"
+    # the tools' data: the engine's palettes
     - "tools/palettes/*.txt"
     - "README.md"
     - "CHANGES.md"

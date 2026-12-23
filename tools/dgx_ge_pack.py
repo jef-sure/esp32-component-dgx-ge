@@ -32,6 +32,8 @@ import zlib
 from contextlib import contextmanager
 from functools import lru_cache
 
+from dgx_ge_synth import synth_module
+
 MAGIC = 0x4B504744  # "DGPK"
 VERSION = 4
 HEADER_BYTES = 56  # the last 8: the fingerprints of the pack (dgx_ge_pack_id) and of its names (dgx_ge_pack_names)
@@ -164,68 +166,18 @@ TIMER_RESETS = ("never", "scene", "map")
 MUSIC_FADE_MS = 500  # a scene's change of music, unless it says (its musicFade): a scene is a change of place
 
 
-# How a sound's samples are kept (dgx_ge_sound.h): 8 bits unsigned, IMA ADPCM of 4 bits.
+# How the samples of a sound are kept, and the synthesizers of music: as fm-synthesizer has them, whose tools make the
+# samples and the songs of a pack (dgx_ge_synth.py). Written here too: a pack that only names its sounds and musics is
+# made without it.
 SOUND_CODECS = {"pcm8": 1, "adpcm": 2}
-IMA_STEPS = [7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130,
-             143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282,
-             1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630,
-             9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767]
-IMA_INDEX = [-1, -1, -1, -1, 2, 4, 6, 8]
+MUSIC_SYNTHS = {"chip": 0, "nes": 1, "fm": 2}
 
 
-def ima_adpcm_stream(samples):
-    """
-    Signed 16-bit samples as IMA ADPCM: the state it starts from (the predictor at the first sample, the step index
-    that follows its first 64 samples best: from the smallest step a loud start lags) and the nibbles.
-    """
-    def error(index):
-        state = [samples[0], index]
-        total = 0
-        for v in samples[:64]:
-            ima_code(state, v)
-            total += (state[0] - v) ** 2
-        return total
-
-    index   = min(range(89), key=error)
-    state   = [samples[0], index]
-    nibbles = [ima_code(state, v) for v in samples]
-    return (samples[0], index), bytes(nibbles[k] | (nibbles[k + 1] << 4 if k + 1 < len(nibbles) else 0) for k in range(0, len(nibbles), 2))
-
-
-def ima_code(state, v):
-    """The nibble of one sample against the state [predictor, step index] of its channel, the state moved on."""
-    pred, index = state
-    step, diff, code = IMA_STEPS[index], v - pred, 0
-    if diff < 0:
-        code, diff = 8, -diff
-    delta = step >> 3
-    if diff >= step:
-        code |= 4; diff -= step; delta += step
-    step >>= 1
-    if diff >= step:
-        code |= 2; diff -= step; delta += step
-    step >>= 1
-    if diff >= step:
-        code |= 1; delta += step
-    state[0] = max(-32768, min(32767, pred - delta if code & 8 else pred + delta))
-    state[1] = max(0, min(88, index + IMA_INDEX[code & 7]))
-    return code
-
-
-def read_wav(path, stereo=False):
-    """A WAV file of PCM, 8 or 16 bits: its samples, signed 16-bit (stereo: (left, right) pairs, else mono), and its rate."""
-    import wave
-    with wave.open(path, "rb") as w:
-        channels, width, rate, frames = w.getnchannels(), w.getsampwidth(), w.getframerate(), w.readframes(w.getnframes())
-    if width not in (1, 2):
-        raise ValueError(f"{path}: 8 or 16 bits a sample, not {8 * width}")
-    if width == 1:
-        values = [(b - 128) << 8 for b in frames]
-    else:
-        values = list(struct.unpack(f"<{len(frames) // 2}h", frames))
-    if stereo and channels == 2:
-        return [(values[i], values[i + 1]) for i in range(0, len(values), 2)], rate
-    return [sum(values[i:i + channels]) // channels for i in range(0, len(values), channels)], rate
+def __getattr__(name):
+    """What the packer had of the coding of samples up to 0.7, by its names here for all of 0.8.x: fm_synth_sounds.py's."""
+    if name in ("IMA_STEPS", "IMA_INDEX", "ima_adpcm_stream", "ima_code", "read_wav"):
+        return getattr(synth_module("fm_synth_sounds"), name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 @contextmanager
@@ -262,13 +214,13 @@ class Pack:
         self.graphs = []    # graphs of scenes (dgx_ge_graph.py), for the header
         self.game = []      # the constants of the game: (name, value), in the order written
         self.timers = []    # the names of the timers of the pack: their numbers (timer(NAME), add_timers)
-        self.sounds = []    # the names of the sounds, by their numbers (dgx_ge_sound.h)
+        self.sounds = []    # the names of the sounds, by their numbers (fm_synth_mixer.h)
         self.sound_data = []  # their samples, rate, loop, codec (None: a name only), by the same numbers
         self.sound_files = {}  # name -> the file beside a document its samples were taken from (add_sprites)
         self.musics = []    # the names of the musics, by their numbers (add_music; music <name> of scripts names them too)
-        self.music_data = []  # their songs (dgx_ge_music.py; None: a name only), by the same numbers
+        self.music_data = []  # their songs (fm_synth_music.py; None: a name only), by the same numbers
         self.music_synth = "fm"  # the project's synthesizer of music (a document's "synth"): a song's #synth overrides it
-        self.music_sets = {}  # name -> the text of a set of instruments of the project (add_music_set), before the engine's
+        self.music_sets = {}  # name -> the text of a set of instruments of the project (add_music_set), before the ready ones
         self.music_set_dirs = []  # music/sets/ beside the documents read: <name>.mml there is a set of the project
         self.timer_defs = {}  # name -> (kind, period ms, limit ms, reset, event name or None, starts with the game)
         self.chases = []    # (kind, its record) of the blob CHASE: how kinds chase the hero (add_chase)
@@ -1595,7 +1547,7 @@ class Pack:
 
     def add_sound(self, name, wav=None, samples=None, rate=0, loop=False, codec="adpcm", stereo=False, side=1, gain=1.0):
         """
-        A sound by its name, the next number (dgx_ge_sound.h): the header gets <PREFIX>_SOUND_<NAME>. Its samples, if
+        A sound by its name, the next number (fm_synth_mixer.h): the header gets <PREFIX>_SOUND_<NAME>. Its samples, if
         any: a WAV file (PCM of 8 or 16 bits, mono or stereo, any rate) or samples given (signed 16-bit, at rate: a
         list of values, or of (left, right) pairs for stereo); kept mono unless stereo (a stereo one is then kept so,
         a mono one is mono anyway); as IMA ADPCM, 4 bits a sample (codec "adpcm"), or 8 bits unsigned ("pcm8"); loop:
@@ -1613,22 +1565,11 @@ class Pack:
         if at is not None and (self.sound_data[at] is not None or (wav is None and samples is None)):
             raise ValueError(f"sound {name} twice")
         if wav is not None:
-            samples, rate = read_wav(wav, stereo)
-        if samples is not None and gain != 1.0:
-            def g(v):
-                return max(-32768, min(32767, int(round(v * gain))))
-            samples = [(g(v[0]), g(v[1])) if isinstance(v, (tuple, list)) else g(v) for v in samples]
-        if samples is not None and len(samples) and isinstance(samples[0], (tuple, list)):
-            # stereo made mono when it is not asked for, or when its channels differ by less than a step of 8 bits
-            if not stereo or max(abs(l - r) for l, r in samples) < 256:
-                samples = [(l + r) // 2 for l, r in samples]
-        if side is not None and not 0 <= side <= 3:
-            raise ValueError(f"sound {name}: side 0..3 (its rate the sound's / 2^side) or None, not {side}")
-        if samples is not None and (not rate or rate > 65535):
-            raise ValueError(f"sound {name}: a rate of 1..65535, not {rate}")
-        if codec not in SOUND_CODECS:
-            raise ValueError(f"sound {name}: codec adpcm or pcm8, not {codec}")
-        data = (list(samples), rate, loop, codec, side) if samples is not None and len(samples) else None
+            samples, rate = synth_module("fm_synth_sounds").read_wav(wav, stereo)
+        if samples is None and codec in SOUND_CODECS and (side is None or 0 <= side <= 3):
+            data = None  # a name only, with nothing wrong said of it
+        else:
+            data = synth_module("fm_synth_sounds").sound_data(name, samples, rate, loop, codec, stereo, side, gain)
         if at is not None:
             self.sound_data[at] = data  # the name's samples
             return at
@@ -1637,31 +1578,28 @@ class Pack:
         return len(self.sounds) - 1
 
     def set_music_synth(self, synth):
-        """The project's synthesizer of music: fm (the default), chip or nes; a song's #synth overrides it (dgx_ge_music.py)."""
-        from dgx_ge_music import SYNTHS
-
-        if synth not in SYNTHS:
+        """The project's synthesizer of music: fm (the default), chip or nes; a song's #synth overrides it (fm_synth_music.py)."""
+        if synth not in MUSIC_SYNTHS:
             raise ValueError(f"synth {synth!r}: chip, nes or fm")
         self.music_synth = synth
 
     def add_music_set(self, name, text, path=None):
         """
         A set of instruments of the project by its name (#set <name> of a song): its text, a #synth line and
-        instruments only (dgx_ge_music.py), checked here (its errors name path); it goes before the engine's sets of
-        the same name (tools/music_sets/). A document's sets are the files music/sets/<name>.mml beside it.
+        instruments only (fm_synth_music.py), checked here (its errors name path); it goes before the ready one of the
+        same name (tools/music_sets/ of fm-synthesizer). A document's sets are the files music/sets/<name>.mml beside it.
         """
-        from dgx_ge_music import NAME, MusicError, read_set
-
-        if not re.fullmatch(NAME, name) or name in self.music_sets:
+        notes = synth_module("fm_synth_music")
+        if not re.fullmatch(notes.NAME, name) or name in self.music_sets:
             raise ValueError(f"music set {name!r}: a name (a letter, then letters, digits, _ or -), once")
         try:
-            read_set(text, name)
-        except MusicError as e:
-            raise MusicError(f"{path or f'music set {name}'}: {e}") from None
+            notes.read_set(text, name)
+        except notes.MusicError as e:
+            raise notes.MusicError(f"{path or f'music set {name}'}: {e}") from None
         self.music_sets[name] = text
 
     def _music_set(self, name):
-        """The text of a set of the project, or None (then the engine's)."""
+        """The text of a set of the project, or None (then a ready one)."""
         if name in self.music_sets:
             return self.music_sets[name]
         for d in self.music_set_dirs:
@@ -1674,16 +1612,14 @@ class Pack:
     def add_music(self, name, text=None, path=None, synth=None):
         """
         A music by notes by its name, the next number: the header gets <PREFIX>_MUSIC_<NAME>. Its text is MML
-        (dgx_ge_music.py: channels A..H, instruments @n = ..., notes, lengths, ties, repeats, the loop point $), made
+        (fm_synth_music.py: channels A..H, instruments @n = ..., notes, lengths, ties, repeats, the loop point $), made
         into a song of channels, instruments and notes; its errors name the file (path; none: the music) and the line
         and column. Without a text it is only a name (the same as a script's music <name> before it): it plays
         nothing; a name given before without notes gets them now, at its number. synth: its synthesizer (chip, nes, fm;
         None: the project's, set_music_synth), unless the text says its own (#synth); its #set is a set of the project
-        (add_music_set, a document's music/sets/) or the engine's. The songs go with the sounds' samples (the blob
+        (add_music_set, a document's music/sets/) or a ready one. The songs go with the sounds' samples (the blob
         SOUNDS, its version 2; Pack.write's sounds_path): a board without sound carries none. Returns its number.
         """
-        from dgx_ge_music import MusicError, assemble
-
         if name in ("stop", "volume") or not re.fullmatch(r"[A-Za-z_]\w*", name):
             raise ValueError(f"music {name!r}: a name as scripts write it (a letter or _, then letters, digits, _), not stop or volume")
         at = self.musics.index(name) if name in self.musics else None
@@ -1691,10 +1627,11 @@ class Pack:
             raise ValueError(f"music {name} twice")
         song = None
         if text is not None:
+            notes = synth_module("fm_synth_music")
             try:
-                song = assemble(text, synth or self.music_synth, self._music_set)
-            except MusicError as e:
-                raise MusicError(f"{path or f'music {name}'}: {e}") from None
+                song = notes.assemble(text, synth or self.music_synth, self._music_set)
+            except notes.MusicError as e:
+                raise notes.MusicError(f"{path or f'music {name}'}: {e}") from None
         if at is None:
             if len(self.musics) == 255:
                 raise ValueError(f"music {name}: 255 musics at most (255 is a script's music stop)")
@@ -1707,47 +1644,8 @@ class Pack:
         return at
 
     def _sounds_blob(self):
-        """
-        SOUNDS: 'DGSN', version 1, the count; for each sound 12 bytes: the offset of its data from the start of the
-        blob, its samples, its rate, its codec (bits 0-3; bit 5: middle and side, bit 6: stereo, bit 7: it goes
-        round), the side's rate as a shift (its samples: samples >> shift, rounded up); then the data: a stream for
-        each channel one after the other (left and right, or the middle and the side), an ADPCM sound from the
-        predictor (int16), step index (byte) and a byte 0 of each stream, then each stream's nibbles from a byte of
-        its own (the first in the low half).
-        """
-        # with music, version 2: the count of the musics after that of the sounds, 8 bytes a music after the sounds'
-        # entries (the offset of its song, its size; 0: a name only), its songs after the samples; without, version 1
-        musics = self.musics if any(self._music_songs()) else []
-        head = struct.pack("<IHHHH", 0x4E534744, 2, len(self.sounds), len(musics), 0) if musics else struct.pack("<IHH", 0x4E534744, 1, len(self.sounds))
-        data, entries = b"", []
-        at = len(head) + 12 * len(self.sounds) + 8 * len(musics)
-        for d in self.sound_data:
-            if d is None:
-                entries.append(struct.pack("<IIHBB", 0, 0, 0, 0, 0))
-                continue
-            samples, rate, loop, codec, side = d
-            stereo, shift = isinstance(samples[0], (tuple, list)), 0
-            if not stereo:
-                streams = [samples]
-            elif side is None:
-                streams = [[l for l, _ in samples], [r for _, r in samples]]
-            else:
-                # the side at a 2^side-th of the rate: the mean of each run of its samples
-                shift, mid, dif = side, [(l + r) // 2 for l, r in samples], [(l - r) // 2 for l, r in samples]
-                k = 1 << shift
-                streams = [mid, [sum(dif[i:i + k]) // len(dif[i:i + k]) for i in range(0, len(dif), k)]]
-            if codec == "adpcm":
-                coded = [ima_adpcm_stream(st) for st in streams]
-                body  = b"".join(struct.pack("<hBB", p, i, 0) for (p, i), _ in coded) + b"".join(n for _, n in coded)
-            else:
-                body = b"".join(bytes((max(-32768, min(32767, v)) >> 8) + 128 for v in st) for st in streams)
-            flags = SOUND_CODECS[codec] | (0x20 if stereo and side is not None else 0) | (0x40 if stereo else 0) | (0x80 if loop else 0)
-            entries.append(struct.pack("<IIHBB", at + len(data), len(samples), rate, flags, shift))
-            data += body
-        for song in self._music_songs() if musics else []:
-            entries.append(struct.pack("<II", at + len(data) if song else 0, len(song or b"")))
-            data += song or b""
-        return head + b"".join(entries) + data
+        """The blob SOUNDS, the samples of the sounds and the songs of the musics by their numbers (sounds_blob of fm_synth_sounds.py)."""
+        return synth_module("fm_synth_sounds").sounds_blob(self.sound_data, self._music_songs())
 
     def _music_songs(self):
         """The songs of the musics by their numbers, None a name only (a script's music <name> named it last)."""

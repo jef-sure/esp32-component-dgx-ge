@@ -1229,22 +1229,26 @@ label back
 pack.write(sys.argv[1], sys.argv[2])
 
 
+from dgx_ge_synth import synth_module  # noqa: E402
+
+sounds = synth_module("fm_synth_sounds")
+
+
 # What the samples of the ADPCM sounds decode to, by IMA ADPCM done here apart from the mixer: test_sounds.c checks the
 # mixer's decoder against it (and so the packer's encoder against both)
 def ima_decode(state, nibbles, count):
-    from dgx_ge_pack import IMA_STEPS, IMA_INDEX
     pred, index, out = state[0], state[1], []
     for n in range(count):
         code = nibbles[n // 2] >> 4 if n & 1 else nibbles[n // 2] & 15
-        step = IMA_STEPS[index]
+        step = sounds.IMA_STEPS[index]
         delta = (step >> 3) + (step if code & 4 else 0) + (step >> 1 if code & 2 else 0) + (step >> 2 if code & 1 else 0)
         pred = max(-32768, min(32767, pred - delta if code & 8 else pred + delta))
-        index = max(0, min(88, index + IMA_INDEX[code & 7]))
+        index = max(0, min(88, index + sounds.IMA_INDEX[code & 7]))
         out.append(pred)
     return out
 
 
-from dgx_ge_pack import ima_adpcm_stream  # noqa: E402
+ima_adpcm_stream = sounds.ima_adpcm_stream
 beep = ima_decode(*ima_adpcm_stream(BEEP), len(BEEP))
 mid, dif = [(l + r) // 2 for l, r in WIDE], [(l - r) // 2 for l, r in WIDE]
 side = [sum(dif[i:i + 2]) // len(dif[i:i + 2]) for i in range(0, len(dif), 2)]

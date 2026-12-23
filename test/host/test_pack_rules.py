@@ -2,7 +2,8 @@
 The packer's refusals and the care it takes of what it writes: the prefix of a pack, names the header would give twice,
 the names of its own blobs, the palettes of a set's frames, an empty last script, a graph's references, errors that
 name the file, a .po with a BOM or in NFD, outputs written whole or not at all, the params of the pack checked as the
-game compiles.
+game compiles; fm-synthesizer, which makes the samples and the songs: where it is looked for, which of two copies is
+taken, a pack that does without it.
 """
 import json
 import os
@@ -12,6 +13,7 @@ import struct
 import subprocess
 import sys
 import unicodedata
+import wave
 import zlib
 
 from PIL import Image
@@ -20,7 +22,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "tools"))
 from dgx_ge_anim import AnimError, assemble  # noqa: E402
 from dgx_ge_dialog import DialogError, read_po  # noqa: E402
 from dgx_ge_graph import Graph  # noqa: E402
+import dgx_ge_pack  # noqa: E402
 from dgx_ge_pack import Pack  # noqa: E402
+from dgx_ge_synth import synth_dir, synth_module  # noqa: E402
 
 here = os.path.dirname(os.path.abspath(__file__))
 out = os.path.join(here, "build", "pack_rules")
@@ -268,8 +272,7 @@ with open(os.path.join(out, "pr.c"), "w") as f:
     f.write('#include "pr_pack.h"\nint hero_params = PR_ANIM_PARAMS;\n')
 cc = os.environ.get("CC", "gcc")
 # the engine's headers take in those of fm-synthesizer
-synth = os.environ.get("FM_SYNTH") or os.path.join(here, "..", "..", "..", "esp32-component-fm-synthesizer")
-includes = ["-I", os.path.join(here, "..", "..", "include"), "-I", os.path.join(synth, "include")]
+includes = ["-I", os.path.join(here, "..", "..", "include"), "-I", os.path.join(synth_dir(), "include")]
 
 
 def compiles(*flags):
@@ -479,6 +482,163 @@ for what, p, macro in (("two pictures", pictures, "T_IMG_STAND_1"), ("two consta
     refused(f"{what} alike, the header", lambda: p.header("T"), (macro,))
     refused(f"{what} alike, written with a header", lambda: p.write(path, os.path.join(out, "alike_pack.h")), (macro,))
     check(not os.path.exists(path), f"{what} alike: a pack written beside a refused header")
+
+# fm-synthesizer makes the samples and the songs of a pack. A pack of names alone does without it: what such a pack
+# needs of its lists the packer has itself, the same
+tools = os.path.normpath(os.path.join(here, "..", "..", "tools"))
+synth = synth_dir()
+check(dgx_ge_pack.MUSIC_SYNTHS == synth_module("fm_synth_music").SYNTHS, f"the synthesizers: {dgx_ge_pack.MUSIC_SYNTHS}")
+check(dgx_ge_pack.SOUND_CODECS == synth_module("fm_synth_sounds").SOUND_CODECS, f"the codecs: {dgx_ge_pack.SOUND_CODECS}")
+
+
+def document(name, files=(), **more):
+    """A document of the editor in a folder of its own, files beside it: its path."""
+    folder = os.path.join(out, name)
+    os.makedirs(folder)
+    for path, data in dict(files).items():
+        os.makedirs(os.path.dirname(os.path.join(folder, path)), exist_ok=True)
+        with open(os.path.join(folder, path), "wb") as f:
+            f.write(data)
+    with open(os.path.join(folder, "game.json"), "w") as f:
+        json.dump({"format": "dgx-ge-sprites", "formatVersion": 1, "name": "g", "sets": [], **more}, f)
+    return os.path.join(folder, "game.json")
+
+
+def of_document(path):
+    p = Pack("D")
+    p.add_sprites(path)
+    return p
+
+
+beep = os.path.join(out, "beep.wav")
+with wave.open(beep, "wb") as w:
+    w.setparams((1, 2, 8000, 0, "NONE", ""))
+    w.writeframes(struct.pack("<4h", 0, 1000, -1000, 0))
+with open(beep, "rb") as f:
+    beep_bytes = f.read()
+
+nothing = os.path.join(out, "nothing")
+os.mkdir(nothing)
+was = os.environ.get("FM_SYNTHESIZER_DIR")
+os.environ["FM_SYNTHESIZER_DIR"] = nothing
+try:
+    p = Pack("N")
+    p.set_music_synth("nes")
+    p.add_anim("PLAYER", "script go\n    sound 1\n    music theme\n    hold\n")
+    p.add_sound("step")
+    p.add_sound("hum", samples=None, rate=8000, codec="pcm8", side=None, loop=True)
+    p.add_music("jingle")
+    p.write(os.path.join(out, "names_only.pack"), os.path.join(out, "names_only.h"), os.path.join(out, "names_only.sounds"))
+    with open(os.path.join(out, "names_only.h")) as f:
+        header = f.read()
+    check(all(f"#define N_{line}\n" in header for line in ("SOUND_STEP 0", "SOUND_HUM 1", "SOUND_COUNT 2", "MUSIC_THEME 0", "MUSIC_JINGLE 1", "MUSIC_COUNT 2")),
+          f"names alone, no fm-synthesizer: {header}")
+    check("SOUNDS" not in [n for n, _ in p.blobs] and not os.path.exists(os.path.join(out, "names_only.sounds")), "names alone: no blob of sounds")
+    d = of_document(document("names_doc", {"music/sets/bells.mml": b"#synth nes\n@1 bell = triangle\n"}, synth="nes", sounds=["step"], music=["theme"]))
+    d.write(os.path.join(out, "names_doc.pack"), os.path.join(out, "names_doc.h"))
+    check((d.music_synth, d.sounds, d.musics) == ("nes", ["step"], ["theme"]), "a document of names alone")
+    refused("a synthesizer that is not there", lambda: Pack("N").set_music_synth("opl3"), ("opl3",))
+except ValueError as e:
+    check(False, f"names alone need no fm-synthesizer: {e}")
+told = ("FM_SYNTHESIZER_DIR", "fm-synthesizer", nothing)
+p = Pack("N")
+refused("samples, no fm-synthesizer", lambda: p.add_sound("beep", samples=[0, 1000], rate=8000), told)
+refused("a WAV, no fm-synthesizer", lambda: p.add_sound("beep", wav=beep), told)
+refused("notes, no fm-synthesizer", lambda: p.add_music("theme", "A c"), told)
+refused("a set, no fm-synthesizer", lambda: p.add_music_set("bells", "#synth nes\n@1 bell = triangle\n"), told)
+check(p.sounds == [] and p.musics == [], f"what was refused is not in the pack: {p.sounds} {p.musics}")
+refused("a document with a WAV", lambda: of_document(document("wav_doc", {"sounds/beep.wav": beep_bytes}, sounds=["beep"])), told)
+refused("a document with notes", lambda: of_document(document("mml_doc", {"music/theme.mml": b"A c"}, music=["theme"])), told)
+if was is None:
+    del os.environ["FM_SYNTHESIZER_DIR"]
+else:
+    os.environ["FM_SYNTHESIZER_DIR"] = was
+
+
+# where it is looked for: FM_SYNTHESIZER_DIR and no other place, else those a build of ESP-IDF takes it from, in the order
+# of the build (components/ of the project, beside the engine, managed_components/), else a checkout beside the engine's
+def copy_of(*path, engine=False):
+    """A copy of the tools of fm-synthesizer, or of the engine, there: its folder."""
+    folder = os.path.join(out, "places", *path)
+    shutil.copytree(tools if engine else os.path.join(synth, "tools"), os.path.join(folder, "tools"), ignore=shutil.ignore_patterns("__pycache__", "synth"))
+    return folder
+
+
+def run_in(engine, code, given=None):
+    """Python with the packer of that engine; given: FM_SYNTHESIZER_DIR."""
+    env = {k: v for k, v in os.environ.items() if k != "FM_SYNTHESIZER_DIR"}
+    if given is not None:
+        env["FM_SYNTHESIZER_DIR"] = given
+    r = subprocess.run([sys.executable, "-I", "-B", "-c", f"import sys\nsys.path.insert(0, {os.path.join(engine, 'tools')!r})\n{code}"],
+                       capture_output=True, text=True, env=env, cwd=out)
+    return r.stdout.strip() if r.returncode == 0 else r.stderr.strip()
+
+
+WHERE = "from dgx_ge_synth import synth_dir\nprint(synth_dir())"
+MANAGED, COMPONENTS, NAME = "managed_components", "components", "jef-sure__fm-synthesizer"
+
+# the engine of the registry
+engine = copy_of("a", MANAGED, "jef-sure__dgx-ge", engine=True)
+said = run_in(engine, WHERE)
+looked = [os.path.join(out, "places", "a", *path) for path in ((COMPONENTS, NAME), (MANAGED, NAME), (MANAGED, "esp32-component-fm-synthesizer"))]
+check(said.splitlines()[-1].startswith("ValueError") and all(w in said for w in (*looked, "FM_SYNTHESIZER_DIR")), f"nowhere: {said}")
+managed = copy_of("a", MANAGED, NAME)
+check(run_in(engine, WHERE) == managed, f"beside the engine of the registry: {run_in(engine, WHERE)}")
+own = copy_of("a", COMPONENTS, NAME)
+check(run_in(engine, WHERE) == own, f"components/ of the project over managed_components/: {run_in(engine, WHERE)}")
+check(run_in(engine, WHERE, managed) == managed, "FM_SYNTHESIZER_DIR over them all")
+check(run_in(engine, WHERE, os.path.relpath(managed, out)) == managed, "FM_SYNTHESIZER_DIR from the folder the packer is run in")
+check(run_in(engine, WHERE, "") == own, "FM_SYNTHESIZER_DIR empty: not given")
+said = run_in(engine, WHERE, nothing)
+check("ValueError" in said and nothing in said and own not in said, f"FM_SYNTHESIZER_DIR wrong: no other place is taken: {said}")
+# an engine of the project's own
+engine = copy_of("b", COMPONENTS, "jef-sure__dgx-ge", engine=True)
+managed = copy_of("b", MANAGED, NAME)
+check(run_in(engine, WHERE) == managed, f"the engine in components/, fm-synthesizer of the registry: {run_in(engine, WHERE)}")
+own = copy_of("b", COMPONENTS, NAME)
+check(run_in(engine, WHERE) == own, f"both in components/: {run_in(engine, WHERE)}")
+# two checkouts side by side; and the engine a component by links to a checkout: what is beside the component is taken,
+# never what is beside the checkout, which the build may know nothing of
+checkout = copy_of("c", "esp32-component-dgx-ge", engine=True)
+beside = copy_of("c", "esp32-component-fm-synthesizer")
+check(run_in(checkout, WHERE) == beside, f"checkouts side by side: {run_in(checkout, WHERE)}")
+linked, whole = os.path.join(out, "places", "d", "component", "jef-sure__dgx-ge"), os.path.join(out, "places", "e", COMPONENTS, "jef-sure__dgx-ge")
+try:
+    os.makedirs(linked)
+    os.symlink(os.path.join(checkout, "tools"), os.path.join(linked, "tools"))
+    os.makedirs(os.path.dirname(whole))
+    os.symlink(checkout, whole)
+except OSError as e:  # Windows without the right to make links
+    print(f"test_pack_rules.py: an engine by links skipped ({e})")
+else:
+    for engine, where in ((linked, ("d", "component")), (whole, ("e", MANAGED))):
+        said = run_in(engine, WHERE)
+        check("ValueError" in said and beside not in said, f"an engine by links, nothing beside it: {said}")
+        copy = copy_of(*where, NAME)
+        check(run_in(engine, WHERE) == copy, f"an engine by links: {run_in(engine, WHERE)}")
+
+# two copies: the songs are made by the one that is named (the other's ready set of instruments is another)
+engine, other = os.path.join(out, "places", "b", COMPONENTS, "jef-sure__dgx-ge"), copy_of("f", "other")
+with open(os.path.join(other, "tools", "music_sets", "chip.mml"), "w") as f:
+    f.write("#synth chip\n@1 lead = noise\n")
+SONG = "from dgx_ge_pack import Pack\np = Pack('T')\np.add_music('a', '#synth chip\\n#set chip\\nA @lead c')\nprint(p.music_data[0][10])"
+check((run_in(engine, SONG), run_in(engine, SONG, managed), run_in(engine, SONG, other)) == ("1", "1", "4"), f"two copies, the one named: {run_in(engine, SONG, other)}")
+# a copy a script has taken already stays in Python for good: another one named after it is not passed over in silence
+said = run_in(engine, f"sys.path.insert(0, {os.path.join(managed, 'tools')!r})\nimport fm_synth_music\n{SONG}", other)
+check("ValueError" in said and all(w in said for w in (os.path.join(managed, "tools"), os.path.join(other, "tools"))), f"another copy taken before: {said}")
+
+# the names these modules had for the sound before it was a component: kept for 0.8.x
+OLD = {"dgx_ge_pack": ("fm_synth_sounds", "SOUND_CODECS IMA_STEPS IMA_INDEX ima_adpcm_stream ima_code read_wav"),
+       "dgx_ge_music": ("fm_synth_music", "MAGIC VERSION TICKS CHANNELS SYNTHS WAVES DUTIES NES_DUTIES NES_NOISES NOTES NOTE REST SLUR INSTRUMENT VOLUME TEMPO GATE "
+                        "END LONGEST DEFAULT NO_TAIL NEVER MULTS KSL FM_WAVES FM_FLAGS SETS NAME MusicError FM default_of read_set engine_set assemble "
+                        "channels_of synth_of main")}
+for module, (now, names) in OLD.items():
+    said = run_in(os.path.dirname(tools), f"from {module} import {', '.join(names.split())}\nimport {module}\nfrom dgx_ge_synth import synth_module\n"
+                  f"print([n for n in {names.split()} if getattr({module}, n) != getattr(synth_module({now!r}), n)])", synth)
+    check(said == "[]", f"the old names of {module}: {said}")
+check(not hasattr(dgx_ge_pack, "no_such_name"), "a name the packer never had")
+r = subprocess.run([sys.executable, "-I", os.path.join(tools, "dgx_ge_music.py"), "none.mml"], capture_output=True, text=True, env={**os.environ, "FM_SYNTHESIZER_DIR": nothing})
+check(r.returncode == 1 and "FM_SYNTHESIZER_DIR" in r.stderr and r.stderr.count("\n") == 1, f"the assembler by its old name, no fm-synthesizer: {r}")
 
 print("test_pack_rules.py: ok" if not failed else "test_pack_rules.py:\n  " + "\n  ".join(failed))
 sys.exit(1 if failed else 0)

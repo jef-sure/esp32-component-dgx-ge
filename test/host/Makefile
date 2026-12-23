@@ -36,6 +36,9 @@ CPPFLAGS += -DDGX_GE_TCL=1
 FM_SYNTH ?= $(firstword $(wildcard $(ROOT)/../../managed_components/jef-sure__fm-synthesizer) $(ROOT)/../esp32-component-fm-synthesizer)
 include $(FM_SYNTH)/host/fm_synth_host.mk
 CPPFLAGS += $(FM_SYNTH_HOST_CPPFLAGS)
+# the packer takes its tools from the same copy
+export FM_SYNTHESIZER_DIR := $(FM_SYNTH_ROOT)
+SYNTH_TOOLS := $(ROOT)/tools/dgx_ge_synth.py $(wildcard $(FM_SYNTH_ROOT)/tools/*.py) $(wildcard $(FM_SYNTH_ROOT)/tools/music_sets/*.mml)
 # the synthesizers of music, as a game's build says them (dgx_ge_synths): all three
 SYNTHS   := -DFM_SYNTH_CHIP=1 -DFM_SYNTH_NES=1 -DFM_SYNTH_FM=1
 CPPFLAGS += $(SYNTHS)
@@ -179,7 +182,7 @@ run-test_freertos: $(BUILD)/test_freertos $(BUILD)/test.pack
 run-%: $(BUILD)/%
 	./$<
 
-$(BUILD)/test.pack $(BUILD)/test_pack.h $(BUILD)/test_sounds.h &: make_test_pack.py test.po $(ROOT)/tools/dgx_ge_pack.py $(ROOT)/tools/dgx_ge_anim.py $(ROOT)/tools/dgx_ge_dialog.py | $(BUILD)
+$(BUILD)/test.pack $(BUILD)/test_pack.h $(BUILD)/test_sounds.h &: make_test_pack.py test.po $(SYNTH_TOOLS) $(ROOT)/tools/dgx_ge_pack.py $(ROOT)/tools/dgx_ge_anim.py $(ROOT)/tools/dgx_ge_dialog.py | $(BUILD)
 	$(PYTHON) -I make_test_pack.py $(BUILD)/test.pack $(BUILD)/test_pack.h
 
 $(BUILD)/test_pack: test_pack.c $(ROOT)/src/dgx_ge_pack.c $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
@@ -293,7 +296,7 @@ run-now-rules:
 	$(PYTHON) -I test_now_events.py
 
 run-pack-rules: | $(BUILD)
-	CC=$(CC) FM_SYNTH=$(FM_SYNTH_ROOT) $(PYTHON) -I test_pack_rules.py
+	CC=$(CC) $(PYTHON) -I test_pack_rules.py
 
 # a set of a ready palette (tools/palettes/, a document's palettes): the packer brings the pictures' colors to it
 run-palettes: | $(BUILD)
@@ -426,14 +429,14 @@ $(BUILD)/test_game_vars: test_game_vars.c $(ROOT)/src/dgx_ge_dialog.c $(ANIM_SRC
 	$(CC) $(CPPFLAGS) $(CFLAGS) test_game_vars.c $(ROOT)/src/dgx_ge_dialog.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c -lm -o $@
 
 # the sounds and the songs of packs, as the packer made them, in the mixer of fm-synthesizer
-$(BUILD)/synth/synth.pack $(BUILD)/synth/synth_pack.h $(BUILD)/synth/synth.sounds &: make_synth_pack.py $(ROOT)/tools/dgx_ge_pack.py $(ROOT)/tools/dgx_ge_music.py $(wildcard $(ROOT)/tools/music_sets/*.mml) | $(BUILD)
+$(BUILD)/synth/synth.pack $(BUILD)/synth/synth_pack.h $(BUILD)/synth/synth.sounds &: make_synth_pack.py $(ROOT)/tools/dgx_ge_pack.py $(SYNTH_TOOLS) | $(BUILD)
 	$(PYTHON) -I make_synth_pack.py $(BUILD)/synth
 
 $(BUILD)/test_sounds: test_sounds.c $(FM_SYNTH_HOST_SRCS) $(ROOT)/src/dgx_ge_pack.c $(BUILD)/test_pack.h $(BUILD)/test_sounds.h $(BUILD)/synth/synth_pack.h $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) -I$(BUILD)/synth $(CFLAGS) test_sounds.c $(FM_SYNTH_HOST_SRCS) $(ROOT)/src/dgx_ge_pack.c -o $@
 
 # music and scripts: a pack (the songs with the sounds, apart), a script playing its musics and waiting on one
-$(BUILD)/music/music.pack $(BUILD)/music/music_pack.h $(BUILD)/music/music.sounds &: make_music_pack.py $(ROOT)/tools/dgx_ge_pack.py $(ROOT)/tools/dgx_ge_music.py $(ROOT)/tools/dgx_ge_anim.py | $(BUILD)
+$(BUILD)/music/music.pack $(BUILD)/music/music_pack.h $(BUILD)/music/music.sounds &: make_music_pack.py $(ROOT)/tools/dgx_ge_pack.py $(SYNTH_TOOLS) $(ROOT)/tools/dgx_ge_anim.py | $(BUILD)
 	$(PYTHON) -I make_music_pack.py $(BUILD)/music
 
 $(BUILD)/test_music: test_music.c $(FM_SYNTH_HOST_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(BUILD)/music/music_pack.h $(HEADERS) | $(BUILD)
@@ -441,7 +444,7 @@ $(BUILD)/test_music: test_music.c $(FM_SYNTH_HOST_SRCS) $(ANIM_SRCS) $(ROOT)/src
 
 run-music-rules:
 	$(PYTHON) -I test_music.py
-	FM_SYNTH=$(FM_SYNTH_ROOT) $(PYTHON) -I test_synths.py
+	$(PYTHON) -I test_synths.py
 
 $(BUILD)/test_input: test_input.c $(ROOT)/src/dgx_ge_input.c $(DI_SRCS) $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(DI_FLAGS) $(CFLAGS) test_input.c $(ROOT)/src/dgx_ge_input.c $(DI_SRCS) -lm -o $@
@@ -461,7 +464,7 @@ $(BUILD)/test_talk_view: test_talk_view.c $(ROOT)/src/dgx_ge_input.c $(ROOT)/src
 	$(CC) $(CPPFLAGS) $(CFLAGS) test_talk_view.c $(ROOT)/src/dgx_ge_input.c $(ROOT)/src/dgx_ge_talk_view.c $(ROOT)/src/dgx_ge_text.c $(ROOT)/src/dgx_ge_dialog.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(ENGINE_SRCS) $(DGX_SRCS) $(DGX)/src/fonts/TerminusTTFMedium12.c $(DGX)/src/fonts/font0ss.c $(TALK_DI) -lm -o $@
 
 # the packer, for the packs with scripts in Tcl
-PACK_TOOLS := $(addprefix $(ROOT)/tools/, dgx_ge_pack.py dgx_ge_anim.py dgx_ge_dialog.py dgx_ge_graph.py dgx_ge_tcl.py)
+PACK_TOOLS := $(addprefix $(ROOT)/tools/, dgx_ge_pack.py dgx_ge_anim.py dgx_ge_dialog.py dgx_ge_graph.py dgx_ge_tcl.py) $(SYNTH_TOOLS)
 
 # --- Tcl of DGX: the interpreter, the compiler of scripts, the commands of an actor -----------------------------------
 # DGX's Tcl built here once into a library of the tests' flags, and its compiler dgx_tclc of the same sources
