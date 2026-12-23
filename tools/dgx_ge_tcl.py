@@ -31,21 +31,27 @@ IMAGE_LAST = 32767  # the last picture a script can name
 PROMISED = "it was to be added after the scripts (later), and the pack has none"
 
 ENGINE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+NAME = "jef-sure__dgx"
 EXE = ".exe" if os.name == "nt" else ""
 
 
 # --- the compiler ----------------------------------------------------------------------------------------------------
 
 def dgx_dir():
-    """The directory of DGX: DGX_DIR, else where a project or a checkout has it beside the engine."""
+    """
+    The directory of DGX: DGX_DIR, else where a build of ESP-IDF takes it from, seen from the engine: components/ of the
+    project, beside the engine, managed_components/; else a checkout beside the engine's.
+    """
     given = os.environ.get("DGX_DIR")
-    beside = [os.path.join(ENGINE, *p) for p in (("..", "jef-sure__dgx"), ("..", "..", "managed_components", "jef-sure__dgx"),
+    beside = [os.path.join(ENGINE, *p) for p in (("..", "..", "components", NAME), ("..", NAME), ("..", "..", "managed_components", NAME),
                                                  ("..", "esp32-component-dgx"))]
-    for path in [given] if given else beside:
+    # the paths as they are written: of an engine that is a link, or a folder of them, beside the link and not beside
+    # what it leads to
+    paths = list(dict.fromkeys(os.path.abspath(p) for p in ([given] if given else beside)))
+    for path in paths:
         if os.path.isdir(os.path.join(path, "src")):
-            return os.path.normpath(path)
-    raise ValueError(f"DGX_DIR: no DGX in {given}" if given else
-                     f"no DGX beside the engine ({', '.join(os.path.normpath(p) for p in beside)}): DGX_DIR says where it is")
+            return path
+    raise ValueError(f"DGX_DIR: no DGX in {paths[0]}" if given else f"no DGX beside the engine ({', '.join(paths)}): DGX_DIR says where it is")
 
 
 def _cache():

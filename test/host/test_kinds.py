@@ -1005,7 +1005,62 @@ def compiler():
     del os.environ["DGX_TCLC"]
 
 
-for test in (procs, methods, events, declared, later, series, refusals, together, names_of_params, own_name, names_many, documents, examples, same_examples, same_bytes, beside, header, machines, names, lines, commands, compiler):
+def places():
+    """
+    Where DGX is with no DGX_DIR: where a build of ESP-IDF takes it, in its order (components/ of the project, beside the
+    engine, managed_components/), else a checkout beside the engine's; and the folder told is there, also when the engine is
+    a component by links to a checkout: what is beside the component is taken, never what is beside the checkout.
+    """
+    managed, components, name = "managed_components", "components", "jef-sure__dgx"
+
+    def at(*path):
+        return os.path.join(out, "places", *path)
+
+    def dgx(*path):
+        os.makedirs(os.path.join(at(*path), "src"))
+        return at(*path)
+
+    def engine(*path):
+        os.makedirs(os.path.join(at(*path), "tools"))
+        shutil.copy(os.path.join(here, "..", "..", "tools", "dgx_ge_tcl.py"), os.path.join(at(*path), "tools"))
+        return at(*path)
+
+    def found(engine):
+        code = f"import sys\nsys.path.insert(0, {os.path.join(engine, 'tools')!r})\nfrom dgx_ge_tcl import dgx_dir\nprint(dgx_dir())"
+        r = subprocess.run([sys.executable, "-I", "-B", "-c", code], capture_output=True, text=True, cwd=out,
+                           env={k: v for k, v in os.environ.items() if k != "DGX_DIR"})
+        return (r.stdout or r.stderr).strip()
+
+    registry = engine("a", managed, "jef-sure__dgx-ge")
+    said = found(registry)
+    check("ValueError" in said and all(w in said for w in ("DGX_DIR", at("a", components, name), at("a", managed, name))), f"no DGX: {said}")
+    of_registry = dgx("a", managed, name)
+    equal(found(registry), of_registry, "beside the engine of the registry")
+    of_project = dgx("a", components, name)
+    equal(found(registry), of_project, "components/ of the project over managed_components/")
+    own = engine("b", components, "jef-sure__dgx-ge")
+    of_registry = dgx("b", managed, name)
+    equal(found(own), of_registry, "the engine in components/, DGX of the registry")
+    checkout = engine("c", "esp32-component-dgx-ge")
+    beside = dgx("c", "esp32-component-dgx")
+    equal(found(checkout), beside, "checkouts side by side")
+    parts, whole = at("d", "component", "jef-sure__dgx-ge"), at("e", components, "jef-sure__dgx-ge")
+    try:
+        os.makedirs(parts)
+        os.symlink(os.path.join(checkout, "tools"), os.path.join(parts, "tools"))
+        os.makedirs(os.path.dirname(whole))
+        os.symlink(checkout, whole)
+    except OSError as e:  # Windows without the right to make links
+        print(f"test_kinds.py: an engine by links skipped ({e})")
+        return
+    for linked, where in ((parts, ("d", "component")), (whole, ("e", managed))):
+        said = found(linked)
+        check("ValueError" in said and beside not in said, f"an engine by links, no DGX beside it: {said}")
+        of_build = dgx(*where, name)
+        equal(found(linked), of_build, "an engine by links")
+
+
+for test in (procs, methods, events, declared, later, series, refusals, together, names_of_params, own_name, names_many, documents, examples, same_examples, same_bytes, beside, header, machines, names, lines, commands, compiler, places):
     test()
 
 print("test_kinds.py: ok" if not failed else "test_kinds.py:\n  " + "\n  ".join(failed))
