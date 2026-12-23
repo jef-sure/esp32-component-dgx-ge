@@ -66,7 +66,7 @@ static const char *names_of(const dgx_ge_scripts_t *s, int id)
 #endif
 #endif
 
-const dgx_ge_anim_t *dgx_ge_kind(dgx_ge_kinds_t *k, int id)
+DGX_GE_STEP const dgx_ge_anim_t *dgx_ge_kind(dgx_ge_kinds_t *k, int id)
 {
     if (!k || id < 0 || id >= 0xFFFF) return NULL;
     int free_at = -1;

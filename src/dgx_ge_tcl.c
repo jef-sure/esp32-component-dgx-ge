@@ -21,6 +21,7 @@
 #include "dgx_ge_music_tcl.h"
 #include "dgx_ge_pockets.h"
 #include "dgx_ge_script.h"
+#include "dgx_ge_step.h"
 #include "dgx_ge_timer_tcl.h"
 
 /*
@@ -29,7 +30,7 @@
  * command of C runs, takes effect only when that procedure ends. A jump made in a procedure or a method that the script
  * called replaces only that one, so the transitions belong in the method of the script itself.
  */
-static dgx_tcl_status_t into_script(dgx_tcl_call_t *call, dgx_ge_actor_t *a)
+DGX_GE_STEP static dgx_tcl_status_t into_script(dgx_tcl_call_t *call, dgx_ge_actor_t *a)
 {
     a->entering = false;
     return dgx_tcl_jump(call, dgx_ge_anim_method(a->anim, a->script));
@@ -40,7 +41,7 @@ bool dgx_ge_tcl_owner_fits(void)
     return dgx_ge_tcl_commands.owner && dgx_ge_tcl_commands.owner->nparams <= DGX_GE_ANIM_PARAMS;
 }
 
-bool dgx_ge_tcl_event(dgx_tcl_call_t *call, const char *name, int32_t word, int32_t *event)
+DGX_GE_STEP bool dgx_ge_tcl_event(dgx_tcl_call_t *call, const char *name, int32_t word, int32_t *event)
 {
     const dgx_ge_anim_t *kind = ((const dgx_ge_actor_t *)call->owner)->anim;
 
@@ -53,14 +54,14 @@ bool dgx_ge_tcl_event(dgx_tcl_call_t *call, const char *name, int32_t word, int3
 }
 
 /* a command of an actor, or a question about it, in a script that has one; false, the error of Tcl set, in one no actor runs */
-static bool of_actor(dgx_tcl_call_t *call, const char *name)
+DGX_GE_STEP static bool of_actor(dgx_tcl_call_t *call, const char *name)
 {
     if (call->owner) return true;
     dgx_tcl_errorf(call, "%s: no actor runs this script", name);
     return false;
 }
 
-bool dgx_ge_tcl_in_step(dgx_tcl_call_t *call, const char *name)
+DGX_GE_STEP bool dgx_ge_tcl_in_step(dgx_tcl_call_t *call, const char *name)
 {
     if (!of_actor(call, name)) return false;
     if (dgx_ge_actor_tcl_asked(call->owner) == ASK_NOTHING) return true;
@@ -69,7 +70,7 @@ bool dgx_ge_tcl_in_step(dgx_tcl_call_t *call, const char *name)
 }
 
 /* may the question `name` be asked here: anywhere but in the formula of a path; false, the error of Tcl set, there */
-static bool may_ask(dgx_tcl_call_t *call, const char *name)
+DGX_GE_STEP static bool may_ask(dgx_tcl_call_t *call, const char *name)
 {
     if (dgx_ge_actor_tcl_asked(call->owner) != ASK_FORMULA) return true;
     dgx_tcl_errorf(call, "%s: not in the formula of a path: the place depends on t and the params alone", name);
@@ -77,13 +78,13 @@ static bool may_ask(dgx_tcl_call_t *call, const char *name)
 }
 
 /* in the rules of keys of an actor? */
-static bool in_keys(const dgx_tcl_call_t *call)
+DGX_GE_STEP static bool in_keys(const dgx_tcl_call_t *call)
 {
     return call->owner && dgx_ge_actor_tcl_asked(call->owner) == ASK_KEYS;
 }
 
 /* may the command `name`, which the rules of keys alone do, be done here; false, the error of Tcl set, anywhere else */
-static bool of_keys(dgx_tcl_call_t *call, const char *name)
+DGX_GE_STEP static bool of_keys(dgx_tcl_call_t *call, const char *name)
 {
     if (!of_actor(call, name)) return false;
     if (in_keys(call)) return true;
@@ -97,7 +98,7 @@ static bool of_keys(dgx_tcl_call_t *call, const char *name)
  * script has changed since its last step is told to the game first, and when an event at once in the answer leads into
  * another script, that one goes on from here and this step is not made, as in the code.
  */
-static bool begins(dgx_tcl_call_t *call, const char *name, dgx_tcl_status_t *end)
+DGX_GE_STEP static bool begins(dgx_tcl_call_t *call, const char *name, dgx_tcl_status_t *end)
 {
     *end = DGX_TCL_ERROR;
     if (!dgx_ge_tcl_in_step(call, name)) return false;
@@ -107,7 +108,7 @@ static bool begins(dgx_tcl_call_t *call, const char *name, dgx_tcl_status_t *end
 }
 
 /* an event the command tells: one there is, none of it an error too (255 is none in what is said) */
-static bool told_event(dgx_tcl_call_t *call, const char *name, int32_t word, int32_t *event)
+DGX_GE_STEP static bool told_event(dgx_tcl_call_t *call, const char *name, int32_t word, int32_t *event)
 {
     if (!dgx_ge_tcl_event(call, name, word, event)) return false;
     if (*event >= 0 && *event < 0xFF) return true;
@@ -116,14 +117,14 @@ static bool told_event(dgx_tcl_call_t *call, const char *name, int32_t word, int
 }
 
 /* an event the command may name: one there is, or -1 for none */
-static bool named_event(dgx_tcl_call_t *call, const char *name, int32_t word, int32_t *event)
+DGX_GE_STEP static bool named_event(dgx_tcl_call_t *call, const char *name, int32_t word, int32_t *event)
 {
     *event = -1;
     return word == -1 || told_event(call, name, word, event);
 }
 
 /* a number of the command within its limits */
-static bool within(dgx_tcl_call_t *call, const char *name, int32_t n, int32_t low, int32_t high)
+DGX_GE_STEP static bool within(dgx_tcl_call_t *call, const char *name, int32_t n, int32_t low, int32_t high)
 {
     if (n >= low && n <= high) return true;
     dgx_tcl_errorf(call, "%s: %d, not within %d..%d", name, (int)n, (int)low, (int)high);
@@ -149,7 +150,7 @@ static bool a_kind(dgx_tcl_call_t *call, const char *name, int32_t k)
  * with which is an error of Tcl, and one that is read ends the path even when the script catches that error or does not
  * use it.
  */
-dgx_tcl_number_t dgx_ge_tcl_field_get(void *owner, uint32_t field)
+DGX_GE_STEP dgx_tcl_number_t dgx_ge_tcl_field_get(void *owner, uint32_t field)
 {
     const dgx_ge_actor_t *a = owner;
     float                 vx = (float)a->vx / 256.0f, vy = (float)a->vy / 256.0f;
@@ -177,7 +178,7 @@ dgx_tcl_number_t dgx_ge_tcl_field_get(void *owner, uint32_t field)
  * May a script of this owner write a param or a variable of the game now: in a step, and of the methods the engine calls in
  * the one that takes what a sense has found; false, the log to tell what it was, in the others.
  */
-static bool may_write(const void *owner, const char *what)
+DGX_GE_STEP static bool may_write(const void *owner, const char *what)
 {
     const ask_t asked = dgx_ge_actor_tcl_asked(owner);
     if (asked == ASK_NOTHING || asked == ASK_TAKING) return true;
@@ -186,7 +187,7 @@ static bool may_write(const void *owner, const char *what)
 }
 
 /* A param written by a script: the game is told of the change, a rehearsal tells nobody. */
-dgx_tcl_status_t dgx_ge_tcl_param_set(void *owner, uint32_t param, int32_t value)
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_param_set(void *owner, uint32_t param, int32_t value)
 {
     if (param >= DGX_GE_ANIM_PARAMS) return DGX_TCL_ERROR; /* never: a class with more variables than the actor holds is not loaded */
     if (!may_write(owner, "a param")) return DGX_TCL_ERROR;
@@ -201,7 +202,7 @@ dgx_tcl_status_t dgx_ge_tcl_param_set(void *owner, uint32_t param, int32_t value
  * kept within the series, its first when n is not given. ok false, the error of Tcl set: n of a single picture, or a
  * number that is neither, a series whose pictures go past 32767.
  */
-static int32_t picture_of(dgx_tcl_call_t *call, const char *name, int32_t img, int32_t n, bool *ok)
+DGX_GE_STEP static int32_t picture_of(dgx_tcl_call_t *call, const char *name, int32_t img, int32_t n, bool *ok)
 {
     const int32_t first = img & 0xFFFF, last = first + (img >> 16) - 1;
 
@@ -222,7 +223,7 @@ static int32_t picture_of(dgx_tcl_call_t *call, const char *name, int32_t img, i
  * instead, with no picture of this one. The time is kept within 1..65535 ms and the picture within -1..32767, as those
  * of the code are; n: which one of a series.
  */
-dgx_tcl_status_t dgx_ge_tcl_frame(dgx_tcl_call_t *call, int32_t img, int32_t ms, dgx_tcl_list_t at, int32_t n)
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_frame(dgx_tcl_call_t *call, int32_t img, int32_t ms, dgx_tcl_list_t at, int32_t n)
 {
     dgx_ge_actor_t *a     = call->owner;
     const size_t    words = dgx_tcl_list_count(at);
@@ -242,7 +243,7 @@ dgx_tcl_status_t dgx_ge_tcl_frame(dgx_tcl_call_t *call, int32_t img, int32_t ms,
 }
 
 /* moved forward and down so many points, of its axes as it faces now; a path goes on from the new place */
-static void move_by(dgx_ge_actor_t *a, int32_t dx, int32_t dy)
+DGX_GE_STEP static void move_by(dgx_ge_actor_t *a, int32_t dx, int32_t dy)
 {
     dgx_ge_orient_apply(dgx_ge_actor_orient(a), &dx, &dy);
     a->x += dx, a->y += dy;
@@ -250,12 +251,12 @@ static void move_by(dgx_ge_actor_t *a, int32_t dx, int32_t dy)
 }
 
 /* points of a move, as many as a step of the code moves by */
-static bool a_move(dgx_tcl_call_t *call, const char *name, int32_t n)
+DGX_GE_STEP static bool a_move(dgx_tcl_call_t *call, const char *name, int32_t n)
 {
     return within(call, name, n, -128, 127);
 }
 
-dgx_tcl_status_t dgx_ge_tcl_dx(dgx_tcl_call_t *call, int32_t n)
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_dx(dgx_tcl_call_t *call, int32_t n)
 {
     dgx_tcl_status_t end;
     if (!begins(call, "dx", &end)) return end;
@@ -264,7 +265,7 @@ dgx_tcl_status_t dgx_ge_tcl_dx(dgx_tcl_call_t *call, int32_t n)
     return DGX_TCL_OK;
 }
 
-dgx_tcl_status_t dgx_ge_tcl_dy(dgx_tcl_call_t *call, int32_t n)
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_dy(dgx_tcl_call_t *call, int32_t n)
 {
     dgx_tcl_status_t end;
     if (!begins(call, "dy", &end)) return end;
@@ -273,7 +274,7 @@ dgx_tcl_status_t dgx_ge_tcl_dy(dgx_tcl_call_t *call, int32_t n)
     return DGX_TCL_OK;
 }
 
-dgx_tcl_status_t dgx_ge_tcl_flip(dgx_tcl_call_t *call)
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_flip(dgx_tcl_call_t *call)
 {
     dgx_tcl_status_t end;
     if (!begins(call, "flip", &end)) return end;
@@ -290,7 +291,7 @@ dgx_tcl_status_t dgx_ge_tcl_rotate(dgx_tcl_call_t *call, float degrees, bool to)
     return DGX_TCL_OK;
 }
 
-dgx_tcl_status_t dgx_ge_tcl_velocity(dgx_tcl_call_t *call, float x, float y)
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_velocity(dgx_tcl_call_t *call, float x, float y)
 {
     dgx_tcl_status_t end;
     if (!begins(call, "velocity", &end)) return end;
@@ -298,7 +299,7 @@ dgx_tcl_status_t dgx_ge_tcl_velocity(dgx_tcl_call_t *call, float x, float y)
     return DGX_TCL_OK;
 }
 
-dgx_tcl_status_t dgx_ge_tcl_accel(dgx_tcl_call_t *call, float x, float y)
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_accel(dgx_tcl_call_t *call, float x, float y)
 {
     dgx_tcl_status_t end;
     if (!begins(call, "accel", &end)) return end;
@@ -315,7 +316,7 @@ dgx_tcl_status_t dgx_ge_tcl_path(dgx_tcl_call_t *call, dgx_tcl_proc_t x, dgx_tcl
 }
 
 /* masks by their numbers, 0..15, as a bit each */
-static bool mask_bits(dgx_tcl_call_t *call, const char *name, dgx_tcl_ints_t list, uint16_t *bits)
+DGX_GE_STEP static bool mask_bits(dgx_tcl_call_t *call, const char *name, dgx_tcl_ints_t list, uint16_t *bits)
 {
     *bits = 0;
     for (uint32_t i = 0; i < list.count; ++i) {
@@ -325,7 +326,7 @@ static bool mask_bits(dgx_tcl_call_t *call, const char *name, dgx_tcl_ints_t lis
     return true;
 }
 
-dgx_tcl_status_t dgx_ge_tcl_masks(dgx_tcl_call_t *call, dgx_tcl_ints_t list)
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_masks(dgx_tcl_call_t *call, dgx_tcl_ints_t list)
 {
     uint16_t         bits;
     dgx_tcl_status_t end;
@@ -351,13 +352,13 @@ dgx_tcl_status_t dgx_ge_tcl_carry(dgx_tcl_call_t *call, int32_t p, int32_t img)
  * Something told to the game at the moment of the step: led, an event at once that its answer sent to the actor leads
  * into the new script from here, the rest of this method not run.
  */
-static dgx_tcl_status_t told(dgx_tcl_call_t *call, bool led)
+DGX_GE_STEP static dgx_tcl_status_t told(dgx_tcl_call_t *call, bool led)
 {
     return led ? into_script(call, call->owner) : DGX_TCL_OK;
 }
 
 /* a message of one number, within 0..255 */
-static dgx_tcl_status_t say(dgx_tcl_call_t *call, const char *name, dgx_ge_anim_say_t what, int32_t n)
+DGX_GE_STEP static dgx_tcl_status_t say(dgx_tcl_call_t *call, const char *name, dgx_ge_anim_say_t what, int32_t n)
 {
     dgx_tcl_status_t end;
     if (!begins(call, name, &end)) return end;
@@ -398,7 +399,7 @@ dgx_tcl_status_t dgx_ge_tcl_shoot(dgx_tcl_call_t *call, int32_t p, int32_t k, fl
     return told(call, dgx_ge_actor_tcl_shoot(call->owner, (uint8_t)p, (uint16_t)k, x, y));
 }
 
-dgx_tcl_status_t dgx_ge_tcl_signal(dgx_tcl_call_t *call, int32_t n)
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_signal(dgx_tcl_call_t *call, int32_t n)
 {
     if (!in_keys(call)) return say(call, "signal", DGX_GE_ANIM_SIGNAL, n);
     if (!within(call, "signal", n, 0, 255)) return DGX_TCL_ERROR;
@@ -406,7 +407,7 @@ dgx_tcl_status_t dgx_ge_tcl_signal(dgx_tcl_call_t *call, int32_t n)
     return DGX_TCL_OK;
 }
 
-dgx_tcl_status_t dgx_ge_tcl_sound(dgx_tcl_call_t *call, int32_t n)
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_sound(dgx_tcl_call_t *call, int32_t n)
 {
     return say(call, "sound", DGX_GE_ANIM_SOUND, n);
 }
@@ -419,7 +420,7 @@ dgx_tcl_status_t dgx_ge_tcl_tint(dgx_tcl_call_t *call, int32_t layer, int32_t rg
     return told(call, dgx_ge_actor_tcl_tint(call->owner, (uint8_t)layer, rgb, amount));
 }
 
-dgx_tcl_status_t dgx_ge_tcl_on(dgx_tcl_call_t *call, int32_t e)
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_on(dgx_tcl_call_t *call, int32_t e)
 {
     int32_t          event;
     dgx_tcl_status_t end;
@@ -429,7 +430,7 @@ dgx_tcl_status_t dgx_ge_tcl_on(dgx_tcl_call_t *call, int32_t e)
     return DGX_TCL_OK;
 }
 
-dgx_tcl_status_t dgx_ge_tcl_off(dgx_tcl_call_t *call)
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_off(dgx_tcl_call_t *call)
 {
     dgx_tcl_status_t end;
     if (!begins(call, "contact off", &end)) return end;
@@ -438,7 +439,7 @@ dgx_tcl_status_t dgx_ge_tcl_off(dgx_tcl_call_t *call)
 }
 
 /* the sides of contact watch, as the steps of the code have them (dgx_ge_actor_tcl_watch) */
-static uint8_t sides_of(dgx_ge_tcl_side_t side)
+DGX_GE_STEP static uint8_t sides_of(dgx_ge_tcl_side_t side)
 {
     switch (side) {
     case DGX_GE_TCL_SIDE_INSIDE: return DGX_GE_TOUCH_INSIDE;
@@ -454,7 +455,7 @@ static uint8_t sides_of(dgx_ge_tcl_side_t side)
     return DGX_GE_TOUCH_INSIDE | DGX_GE_TOUCH_BELOW | DGX_GE_TOUCH_ABOVE | DGX_GE_TOUCH_LEFT | DGX_GE_TOUCH_RIGHT;
 }
 
-dgx_tcl_status_t dgx_ge_tcl_watch(dgx_tcl_call_t *call, int32_t m, dgx_ge_tcl_side_t side, int32_t reach, int32_t on, int32_t off, int32_t first)
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_watch(dgx_tcl_call_t *call, int32_t m, dgx_ge_tcl_side_t side, int32_t reach, int32_t on, int32_t off, int32_t first)
 {
     static const char name[] = "contact watch";
     int32_t           on_event, off_event;
@@ -471,7 +472,7 @@ dgx_tcl_status_t dgx_ge_tcl_watch(dgx_tcl_call_t *call, int32_t m, dgx_ge_tcl_si
     return DGX_TCL_OK;
 }
 
-dgx_tcl_status_t dgx_ge_tcl_unwatch(dgx_tcl_call_t *call, int32_t m)
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_unwatch(dgx_tcl_call_t *call, int32_t m)
 {
     dgx_tcl_status_t end;
     if (!begins(call, "contact unwatch", &end)) return end;
@@ -480,7 +481,7 @@ dgx_tcl_status_t dgx_ge_tcl_unwatch(dgx_tcl_call_t *call, int32_t m)
     return DGX_TCL_OK;
 }
 
-dgx_tcl_status_t dgx_ge_tcl_hit(dgx_tcl_call_t *call, int32_t m, int32_t damage, int32_t event, int32_t recoil, dgx_tcl_ints_t on)
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_hit(dgx_tcl_call_t *call, int32_t m, int32_t damage, int32_t event, int32_t recoil, dgx_tcl_ints_t on)
 {
     uint16_t         bits;
     int32_t          sent, back;
@@ -589,7 +590,7 @@ dgx_tcl_status_t dgx_ge_tcl_vanish(dgx_tcl_call_t *call)
 }
 
 /* the nearest one looked for, given to a method; cond NULL: any will do. The error of a method that failed is told already; the command ends with one too */
-static dgx_tcl_status_t sense(dgx_tcl_call_t *call, const char *name, int32_t what, float radius, const dgx_tcl_proc_t *cond, dgx_tcl_proc_t into, bool seen)
+DGX_GE_STEP static dgx_tcl_status_t sense(dgx_tcl_call_t *call, const char *name, int32_t what, float radius, const dgx_tcl_proc_t *cond, dgx_tcl_proc_t into, bool seen)
 {
     dgx_tcl_status_t end;
     if (!begins(call, name, &end)) return end;
@@ -598,18 +599,18 @@ static dgx_tcl_status_t sense(dgx_tcl_call_t *call, const char *name, int32_t wh
     return failed ? dgx_tcl_errorf(call, "%s: its %s failed", name, failed) : DGX_TCL_OK;
 }
 
-dgx_tcl_status_t dgx_ge_tcl_find(dgx_tcl_call_t *call, int32_t what, float radius, dgx_tcl_proc_t into, bool seen)
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_find(dgx_tcl_call_t *call, int32_t what, float radius, dgx_tcl_proc_t into, bool seen)
 {
     return sense(call, "sense find", what, radius, NULL, into, seen);
 }
 
-dgx_tcl_status_t dgx_ge_tcl_where(dgx_tcl_call_t *call, int32_t what, float radius, dgx_tcl_proc_t cond, dgx_tcl_proc_t into, bool seen)
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_where(dgx_tcl_call_t *call, int32_t what, float radius, dgx_tcl_proc_t cond, dgx_tcl_proc_t into, bool seen)
 {
     return sense(call, "sense where", what, radius, &cond, into, seen);
 }
 
 /* of the one a sense of this actor has found, in the methods that sense calls; elsewhere an error, whatever another looks for meanwhile */
-dgx_tcl_status_t dgx_ge_tcl_its(dgx_tcl_call_t *call, dgx_tcl_str_t name)
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_its(dgx_tcl_call_t *call, dgx_tcl_str_t name)
 {
     dgx_tcl_number_t v;
     if (!of_actor(call, "its") || !may_ask(call, "its")) return DGX_TCL_ERROR;
@@ -667,7 +668,7 @@ dgx_tcl_status_t dgx_ge_tcl_wander(dgx_tcl_call_t *call, float speed, float forc
  * its start: a script (a method the class exports), whose row of the rules the actor is in from now, or a label (one it
  * does not), in the same script.
  */
-dgx_tcl_status_t dgx_ge_tcl_goto(dgx_tcl_call_t *call, dgx_tcl_proc_t target)
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_goto(dgx_tcl_call_t *call, dgx_tcl_proc_t target)
 {
     dgx_tcl_status_t end;
     if (!begins(call, "goto", &end)) return end;
@@ -684,7 +685,7 @@ dgx_tcl_status_t dgx_ge_tcl_goto(dgx_tcl_call_t *call, dgx_tcl_proc_t target)
 }
 
 /* a branch point: a transition waiting for one is taken here, the rest of the method not run */
-dgx_tcl_status_t dgx_ge_tcl_branch(dgx_tcl_call_t *call)
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_branch(dgx_tcl_call_t *call)
 {
     dgx_tcl_status_t end;
     if (!begins(call, "branch", &end)) return end;
@@ -696,7 +697,7 @@ dgx_tcl_status_t dgx_ge_tcl_branch(dgx_tcl_call_t *call)
  * The actor stays on its last frame until an event its rules name comes, whenever they say it is taken; a transition
  * waiting, or an event at once waiting, is taken here first.
  */
-dgx_tcl_status_t dgx_ge_tcl_hold(dgx_tcl_call_t *call)
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_hold(dgx_tcl_call_t *call)
 {
     dgx_tcl_status_t end;
     if (!begins(call, "hold", &end)) return end;
@@ -710,14 +711,14 @@ dgx_tcl_status_t dgx_ge_tcl_go(dgx_tcl_call_t *call, int32_t e)
 }
 
 /* the answer of the game: an integer when it is whole and within 32 bits, else a float */
-dgx_tcl_status_t dgx_ge_tcl_game(dgx_tcl_call_t *call, int32_t q)
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_game(dgx_tcl_call_t *call, int32_t q)
 {
     if (!may_ask(call, "game") || !within(call, "game", q, 0, 255)) return DGX_TCL_ERROR;
     const float v = dgx_ge_expr_ask ? dgx_ge_expr_ask(q, call->owner, dgx_ge_expr_ask_ctx) : 0;
     return v >= -2147483648.0f && v < 2147483648.0f && v == truncf(v) ? dgx_tcl_return_int(call, (int32_t)v) : dgx_tcl_return_float(call, v);
 }
 
-dgx_tcl_status_t dgx_ge_tcl_rnd(dgx_tcl_call_t *call, int32_t n)
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_rnd(dgx_tcl_call_t *call, int32_t n)
 {
     if (!may_ask(call, "rnd")) return DGX_TCL_ERROR;
     return dgx_tcl_return_int(call, dgx_ge_expr_rnd(n));
@@ -727,7 +728,7 @@ dgx_tcl_status_t dgx_ge_tcl_rnd(dgx_tcl_call_t *call, int32_t n)
  * A number the scripts call a button by, last the greatest the command takes: those past the buttons of a pad and before
  * the pointer are none.
  */
-static bool a_button(dgx_tcl_call_t *call, const char *name, int32_t b, int32_t last)
+DGX_GE_STEP static bool a_button(dgx_tcl_call_t *call, const char *name, int32_t b, int32_t last)
 {
     if ((b >= 0 && b <= DGX_GE_TCL_BUTTON_R3) || (b >= DGX_GE_TCL_BUTTON_TAP && b <= last)) return true;
     dgx_tcl_errorf(call, "%s: %d, no button", name, (int)b);
@@ -735,24 +736,24 @@ static bool a_button(dgx_tcl_call_t *call, const char *name, int32_t b, int32_t 
 }
 
 /* a button read one of the ways KEY_*: one of a pad, the pointer, or an arrow by the way it faces; the four arrows (32) are no one button */
-static dgx_tcl_status_t key(dgx_tcl_call_t *call, const char *name, int32_t b, unsigned how)
+DGX_GE_STEP static dgx_tcl_status_t key(dgx_tcl_call_t *call, const char *name, int32_t b, unsigned how)
 {
     if (!may_ask(call, name) || !a_button(call, name, b, DGX_GE_TCL_BUTTON_BACK)) return DGX_TCL_ERROR;
     if ((b == KEY_FWD || b == KEY_BACK) && !of_actor(call, name)) return DGX_TCL_ERROR;
     return dgx_tcl_return_bool(call, dgx_ge_expr_key((unsigned)b | how << 5, call->owner) != 0);
 }
 
-dgx_tcl_status_t dgx_ge_tcl_held(dgx_tcl_call_t *call, int32_t b)
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_held(dgx_tcl_call_t *call, int32_t b)
 {
     return key(call, "key held", b, KEY_HELD);
 }
 
-dgx_tcl_status_t dgx_ge_tcl_fresh(dgx_tcl_call_t *call, int32_t b)
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_fresh(dgx_tcl_call_t *call, int32_t b)
 {
     return key(call, "key fresh", b, KEY_FRESH);
 }
 
-dgx_tcl_status_t dgx_ge_tcl_pressed(dgx_tcl_call_t *call, int32_t b)
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_pressed(dgx_tcl_call_t *call, int32_t b)
 {
     return key(call, "key pressed", b, KEY_PRESSED);
 }
@@ -760,7 +761,7 @@ dgx_tcl_status_t dgx_ge_tcl_pressed(dgx_tcl_call_t *call, int32_t b)
 _Static_assert(DGX_GE_TCL_A_LX == (int)DGX_GE_AXIS_LX && DGX_GE_TCL_A_LY == (int)DGX_GE_AXIS_LY && DGX_GE_TCL_A_RX == (int)DGX_GE_AXIS_RX &&
                    DGX_GE_TCL_A_RY == (int)DGX_GE_AXIS_RY && DGX_GE_TCL_A_LT == (int)DGX_GE_AXIS_LT && DGX_GE_TCL_A_RT == (int)DGX_GE_AXIS_RT,
                "the axes of key axis are those of the input, in its order");
-dgx_tcl_status_t dgx_ge_tcl_axis(dgx_tcl_call_t *call, dgx_ge_tcl_a_t a)
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_axis(dgx_tcl_call_t *call, dgx_ge_tcl_a_t a)
 {
     if (!may_ask(call, "key axis")) return DGX_TCL_ERROR;
     return dgx_tcl_return_float(call, dgx_ge_expr_axis(a));
@@ -768,7 +769,7 @@ dgx_tcl_status_t dgx_ge_tcl_axis(dgx_tcl_call_t *call, dgx_ge_tcl_a_t a)
 
 _Static_assert(DGX_GE_TCL_BUTTON_FWD == (int)KEY_FWD && DGX_GE_TCL_BUTTON_BACK == (int)KEY_BACK && DGX_GE_TCL_BUTTON_TAP == (int)KEY_TAP,
                "fwd and back are bits of the buttons used, tap is none of them");
-dgx_tcl_status_t dgx_ge_tcl_use(dgx_tcl_call_t *call, dgx_tcl_ints_t keys)
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_use(dgx_tcl_call_t *call, dgx_tcl_ints_t keys)
 {
     uint32_t bits = 0;
     if (!of_keys(call, "key use")) return DGX_TCL_ERROR;
@@ -784,7 +785,7 @@ dgx_tcl_status_t dgx_ge_tcl_use(dgx_tcl_call_t *call, dgx_tcl_ints_t keys)
 }
 
 /* the steps of the script the event leads to are made here, inside the method, which goes on after them */
-dgx_tcl_status_t dgx_ge_tcl_send(dgx_tcl_call_t *call, int32_t e)
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_send(dgx_tcl_call_t *call, int32_t e)
 {
     int32_t event;
     if (!of_keys(call, "send") || !told_event(call, "send", e, &event)) return DGX_TCL_ERROR;
@@ -862,7 +863,7 @@ dgx_tcl_status_t dgx_ge_tcl_timer_ms(dgx_tcl_call_t *call, int32_t t)
 }
 
 /* before a script writes a variable of the game: a rehearsal leaves it as it is, one that may not is refused; ctx, the values */
-static dgx_tcl_write_t var_write(void *ctx, void *owner, int field, const dgx_tcl_field_value_t *value)
+DGX_GE_STEP static dgx_tcl_write_t var_write(void *ctx, void *owner, int field, const dgx_tcl_field_value_t *value)
 {
     const int32_t *values = ctx;
     if (!may_write(owner, "a variable of the game")) return DGX_TCL_WRITE_REFUSE;

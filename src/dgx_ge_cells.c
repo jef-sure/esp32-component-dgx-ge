@@ -3,6 +3,7 @@
 
 #include "dgx_ge_cells.h"
 #include "dgx_ge_save.h"
+#include "dgx_ge_step.h"
 #include "dgx_ge_timers.h"
 
 #define PARAM_MOD  0
@@ -68,7 +69,7 @@ typedef struct {
     uint16_t        cell;
 } heard_t;
 
-static void say(dgx_ge_actor_t *a, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
+DGX_GE_STEP static void say(dgx_ge_actor_t *a, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
 {
     (void)a;
     const heard_t *h = ctx;
@@ -82,7 +83,7 @@ static void say(dgx_ge_actor_t *a, dgx_ge_anim_say_t what, uint8_t value, uint32
  * Where a life is in its script, as an actor of it comes and goes: its place in the code; of a kind of Tcl its light
  * context, which is numbers alone and goes on from a copy (one played inside its own say goes on from another).
  */
-static void place_to(dgx_ge_actor_t *a, const dgx_ge_life_t *life)
+DGX_GE_STEP static void place_to(dgx_ge_actor_t *a, const dgx_ge_life_t *life)
 {
 #if DGX_GE_TCL
     if (a->anim->is_tcl) {
@@ -96,7 +97,7 @@ static void place_to(dgx_ge_actor_t *a, const dgx_ge_life_t *life)
 #endif
 }
 
-static void place_of(dgx_ge_life_t *life, const dgx_ge_actor_t *a)
+DGX_GE_STEP static void place_of(dgx_ge_life_t *life, const dgx_ge_actor_t *a)
 {
     life->pc = a->pc;
 #if DGX_GE_TCL
@@ -111,7 +112,7 @@ static void place_of(dgx_ge_life_t *life, const dgx_ge_actor_t *a)
  * to now, given back to its record (found again: what the game did on a
  * signal may have moved it, or ended it). True when it holds: it ends.
  */
-static bool play(dgx_ge_cells_t *c, const dgx_ge_life_t *was, const dgx_ge_anim_t *anim, int event, uint32_t now_ms)
+DGX_GE_STEP static bool play(dgx_ge_cells_t *c, const dgx_ge_life_t *was, const dgx_ge_anim_t *anim, int event, uint32_t now_ms)
 {
     dgx_ge_life_t  copy = *was, *life = &copy;
     dgx_ge_actor_t a;
@@ -169,7 +170,7 @@ bool dgx_ge_cells_timer(dgx_ge_cells_t *c, const dgx_ge_timer_t *timer, uint32_t
     return dgx_ge_cells_event(c, timer->owner, life_of(timer->owner, ctx), timer->event, -1, 0, at_ms);
 }
 
-void dgx_ge_cells_play(dgx_ge_cells_t *c, uint32_t now_ms)
+DGX_GE_STEP void dgx_ge_cells_play(dgx_ge_cells_t *c, uint32_t now_ms)
 {
     for (int i = 0; i < c->count;) {
         dgx_ge_life_t       *life = &c->lives[i];

@@ -2,6 +2,7 @@
 #include <string.h>
 
 #include "dgx_ge_expr.h"
+#include "dgx_ge_step.h"
 #include "dgx_ge_timers.h"
 
 #define EXPR_STACK 16
@@ -35,7 +36,7 @@ static float its_value(unsigned k)
 }
 
 /* The arrow that points forward of an actor (back: the other way), as it faces now in the scene; no actor: none. */
-uint32_t dgx_ge_expr_arrow(const dgx_ge_actor_t *who, bool back)
+DGX_GE_STEP uint32_t dgx_ge_expr_arrow(const dgx_ge_actor_t *who, bool back)
 {
     if (!who) return 0;
     int32_t x = back ? -1 : 1, y = 0;
@@ -43,7 +44,7 @@ uint32_t dgx_ge_expr_arrow(const dgx_ge_actor_t *who, bool back)
     return x > 0 ? DGX_GE_KEY_RIGHT : x < 0 ? DGX_GE_KEY_LEFT : y > 0 ? DGX_GE_KEY_DOWN : DGX_GE_KEY_UP;
 }
 
-float dgx_ge_expr_key(unsigned code, const dgx_ge_actor_t *who)
+DGX_GE_STEP float dgx_ge_expr_key(unsigned code, const dgx_ge_actor_t *who)
 {
     const dgx_ge_input_t *in = dgx_ge_expr_input;
     const unsigned        k = code & 31u, how = code >> 5 & 3u;
@@ -54,12 +55,12 @@ float dgx_ge_expr_key(unsigned code, const dgx_ge_actor_t *who)
     return (keys & key) ? 1.0f : 0.0f;
 }
 
-float dgx_ge_expr_axis(unsigned axis)
+DGX_GE_STEP float dgx_ge_expr_axis(unsigned axis)
 {
     return dgx_ge_expr_input && axis < DGX_GE_AXES ? dgx_ge_expr_input->axes[axis] * (1.0f / DGX_GE_AXIS_MAX) : 0;
 }
 
-int32_t dgx_ge_expr_rnd(int32_t n)
+DGX_GE_STEP int32_t dgx_ge_expr_rnd(int32_t n)
 {
     if (!dgx_ge_dice || n < 0) return 0;
     *dgx_ge_dice = *dgx_ge_dice * 214013u + 2531011u;

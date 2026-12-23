@@ -6,6 +6,7 @@
 #include "dgx_ge_anim.h"
 #include "dgx_ge_timers.h"
 #include "dgx_ge_save.h"
+#include "dgx_ge_step.h"
 
 const dgx_ge_timers_t *dgx_ge_timers_seen;
 
@@ -144,7 +145,7 @@ bool dgx_ge_timers_set_elapsed(dgx_ge_timers_t *t, int name, int owner_kind, int
     return true;
 }
 
-bool dgx_ge_timers_said(dgx_ge_timers_t *t, int what, int name, int owner_kind, int owner, int map, int scene, uint32_t at_ms)
+DGX_GE_STEP bool dgx_ge_timers_said(dgx_ge_timers_t *t, int what, int name, int owner_kind, int owner, int map, int scene, uint32_t at_ms)
 {
     if (!t) return false;
     switch (what) {

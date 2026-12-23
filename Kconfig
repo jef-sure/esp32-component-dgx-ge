@@ -21,6 +21,22 @@ config DGX_GE_TCL
         Takes the interpreter of DGX and those of its commands the scripts
         call.
 
+config DGX_GE_TCL_IN_IRAM
+    bool "Keep the engine's code of the steps of actors in Tcl in IRAM"
+    depends on DGX_GE_TCL && !IDF_TARGET_LINUX
+    default n
+    help
+        Makes the steps of actors in Tcl faster. They run once a tick, and the
+        drawing between two ticks pushes their code out of the instruction
+        cache, so every tick reads it from flash again.
+
+        Turn on DGX_TCL_IN_IRAM of DGX too, where DGX has it: the interpreter is
+        the larger part of that code.
+
+        Takes 8 to 18 KB of IRAM, by the commands the scripts call. On an
+        ESP32 the linker says "IRAM0 segment data does not fit" when there is
+        no room; on other chips it is taken from the heap.
+
 config DGX_GE_ANIM
     bool "Scripts of actors in .anim (the old language, until 0.9.0)" if DGX_GE_TCL
     default y

@@ -509,7 +509,7 @@ bool dgx_ge_anim_open_tcl(dgx_ge_anim_t *kind, struct dgx_tcl_t *tcl, const dgx_
 }
 #undef REFUSE
 
-dgx_tcl_proc_t dgx_ge_anim_method(const dgx_ge_anim_t *kind, int script)
+DGX_GE_STEP dgx_tcl_proc_t dgx_ge_anim_method(const dgx_ge_anim_t *kind, int script)
 {
     return dgx_tcl_proc_at(kind->tcl, kind->unit, u16_at(kind->methods + 2 * script));
 }
@@ -566,7 +566,7 @@ typedef struct {
 } asked_t;
 static asked_t asked;
 
-ask_t dgx_ge_actor_tcl_asked(const void *owner)
+DGX_GE_STEP ask_t dgx_ge_actor_tcl_asked(const void *owner)
 {
     return asked.of == owner ? asked.what : ASK_NOTHING;
 }
@@ -587,7 +587,7 @@ void dgx_ge_actor_tcl_write_refused(const char *what)
  * write refused is told by the log besides, for the interpreter does not say why); and when a formula of a path read a
  * field of the actor, which the interpreter has no way to refuse.
  */
-static bool tcl_called(const dgx_ge_actor_t *a, dgx_tcl_proc_t method, const dgx_tcl_number_t *words, uint32_t n, ask_t what, bool *number, dgx_tcl_number_t *got)
+DGX_GE_STEP static bool tcl_called(const dgx_ge_actor_t *a, dgx_tcl_proc_t method, const dgx_tcl_number_t *words, uint32_t n, ask_t what, bool *number, dgx_tcl_number_t *got)
 {
     const asked_t was    = asked;
     const int     script = a->script; /* rules of keys may lead it into another */
@@ -608,7 +608,7 @@ static bool tcl_called(const dgx_ge_actor_t *a, dgx_tcl_proc_t method, const dgx
 }
 
 /* The same for a number it must give: true and the number. False too when it gave no finite one, which the log tells. */
-static bool tcl_number(const dgx_ge_actor_t *a, dgx_tcl_proc_t method, const dgx_tcl_number_t *words, uint32_t n, ask_t what, float *v)
+DGX_GE_STEP static bool tcl_number(const dgx_ge_actor_t *a, dgx_tcl_proc_t method, const dgx_tcl_number_t *words, uint32_t n, ask_t what, float *v)
 {
     dgx_tcl_number_t got;
     bool             number;
@@ -627,20 +627,20 @@ static bool tcl_number(const dgx_ge_actor_t *a, dgx_tcl_proc_t method, const dgx
  */
 #define FIXED_MOST 1073741824
 
-static int32_t fixed_within(int64_t v)
+DGX_GE_STEP static int32_t fixed_within(int64_t v)
 {
     return v > FIXED_MOST ? FIXED_MOST : v < -FIXED_MOST ? -FIXED_MOST : (int32_t)v;
 }
 
 /* points, of a place or a speed, as 1/256 of a point, not a number as none, and kept within FIXED_MOST */
-static int32_t fixed_of(float v)
+DGX_GE_STEP static int32_t fixed_of(float v)
 {
     const float f = v * 256.0f;
     return f != f ? 0 : f >= (float)FIXED_MOST ? FIXED_MOST : f <= -(float)FIXED_MOST ? -FIXED_MOST : (int32_t)lroundf(f);
 }
 
 /* The two formulas of a path of Tcl at the time t; false when one of them gives no number, the second not asked after the first. */
-static bool tcl_path(const dgx_ge_actor_t *a, float t, float *x, float *y)
+DGX_GE_STEP static bool tcl_path(const dgx_ge_actor_t *a, float t, float *x, float *y)
 {
     const dgx_tcl_number_t word = dgx_tcl_number_float(t);
     return tcl_number(a, a->path_by[0], &word, 1, ASK_FORMULA, x) && tcl_number(a, a->path_by[1], &word, 1, ASK_FORMULA, y);
@@ -648,7 +648,7 @@ static bool tcl_path(const dgx_ge_actor_t *a, float t, float *x, float *y)
 #endif
 
 /* Points a formula or a steer gave as 1/256 of a point: of code as they come, of Tcl kept within limits (fixed_of). */
-static int32_t units_of(const dgx_ge_actor_t *a, float v)
+DGX_GE_STEP static int32_t units_of(const dgx_ge_actor_t *a, float v)
 {
 #if DGX_GE_TCL
     if (IS_TCL(a->anim)) return fixed_of(v);
@@ -657,7 +657,7 @@ static int32_t units_of(const dgx_ge_actor_t *a, float v)
 }
 
 /* So far from where the path began, of Tcl within the same limits. */
-static int32_t place_of(const dgx_ge_actor_t *a, int32_t from, int32_t way)
+DGX_GE_STEP static int32_t place_of(const dgx_ge_actor_t *a, int32_t from, int32_t way)
 {
 #if DGX_GE_TCL
     if (IS_TCL(a->anim)) return fixed_within((int64_t)from + way);
@@ -669,7 +669,7 @@ static int32_t place_of(const dgx_ge_actor_t *a, int32_t from, int32_t way)
  * Where a path puts the actor at a moment, and how fast it goes there: 1/256 of a point, and of a point a second. False
  * when a formula of Tcl gives no number: where the actor is, at rest.
  */
-static bool path_at(const dgx_ge_actor_t *a, uint32_t ms, int32_t *x, int32_t *y, int32_t *vx, int32_t *vy)
+DGX_GE_STEP static bool path_at(const dgx_ge_actor_t *a, uint32_t ms, int32_t *x, int32_t *y, int32_t *vx, int32_t *vy)
 {
     const float t = (float)(int32_t)(ms - a->path_ms) / 1000.0f, h = 0.001f;
     float       fx, fy, gx, gy;
@@ -714,7 +714,7 @@ static void begin_path(dgx_ge_actor_t *a, uint16_t path)
  * are counted from, so that a way counted back from a place is the way
  * counted forward to it.
  */
-static int64_t nearest(int64_t n, int64_t d)
+DGX_GE_STEP static int64_t nearest(int64_t n, int64_t d)
 {
     const int64_t m = n + d / 2;
     return m / d - (m % d < 0);
@@ -728,7 +728,7 @@ static int64_t nearest(int64_t n, int64_t d)
  * a call cannot show. A velocity that does not change is what it was set to,
  * and a place at rest where it was put (the game may set them).
  */
-static void axis_on(int32_t *p, int32_t *rp, int32_t *v, int32_t *rv, int32_t acc, int32_t dt)
+DGX_GE_STEP static void axis_on(int32_t *p, int32_t *rp, int32_t *v, int32_t *rv, int32_t acc, int32_t dt)
 {
     if (!acc) *rv = 0;
     if (!acc && !*v) {
@@ -746,7 +746,7 @@ static void axis_on(int32_t *p, int32_t *rp, int32_t *v, int32_t *rv, int32_t ac
 }
 
 /* The motion brought to a moment, forward or back (where the motion alone takes it: steps between are not undone). */
-static void move_by(dgx_ge_actor_t *a, uint32_t ms)
+DGX_GE_STEP static void move_by(dgx_ge_actor_t *a, uint32_t ms)
 {
     if (a->path) {
         /* a formula that gives no number is the end of its path, the actor left where it was, at rest: it is not worked out again */
@@ -764,7 +764,7 @@ static void move_by(dgx_ge_actor_t *a, uint32_t ms)
 }
 
 /* Bring the motion up to a moment. */
-static void move_to(dgx_ge_actor_t *a, uint32_t ms)
+DGX_GE_STEP static void move_to(dgx_ge_actor_t *a, uint32_t ms)
 {
     if ((int32_t)(ms - a->moved_ms) > 0) move_by(a, ms);
 }
@@ -794,7 +794,7 @@ static void set_masks(dgx_ge_actor_t *a, uint16_t masks)
 }
 
 /* Into a script at the moment due_ms, where it is now. */
-static void enter(dgx_ge_actor_t *a, int script)
+DGX_GE_STEP static void enter(dgx_ge_actor_t *a, int script)
 {
     a->entered_ms   = a->due_ms;
     a->entered_x    = a->x;
@@ -819,7 +819,7 @@ static void enter(dgx_ge_actor_t *a, int script)
 }
 
 /* Has a transition waited for this place? Then the actor is in its script now. */
-static bool take_pending(dgx_ge_actor_t *a, bool at_end)
+DGX_GE_STEP static bool take_pending(dgx_ge_actor_t *a, bool at_end)
 {
     if (!a->pending || (!at_end && a->pending_when != DGX_GE_WHEN_BRANCH)) return false;
     enter(a, a->pending - 1);
@@ -836,7 +836,7 @@ typedef struct {
  * (found by halves among those sorted by event) that names the script, by itself or in its group; they all agree.
  * Version 12: its rule, found by halves among those sorted by script and event. 11: the cell of the full matrix.
  */
-static cell_t cell_of(const dgx_ge_actor_t *a, int event)
+DGX_GE_STEP static cell_t cell_of(const dgx_ge_actor_t *a, int event)
 {
     const dgx_ge_anim_t *anim = a->anim;
     if (event < 0 || event >= anim->events) return (cell_t){0, 0};
@@ -876,7 +876,7 @@ static cell_t cell_of(const dgx_ge_actor_t *a, int event)
 }
 
 /* How many events at once its own say gave wait in turn. */
-static int now_waiting(const dgx_ge_actor_t *a)
+DGX_GE_STEP static int now_waiting(const dgx_ge_actor_t *a)
 {
     int n = 0;
     while (n < DGX_GE_ANIM_NOW_EVENTS && a->now[n]) ++n;
@@ -891,7 +891,7 @@ static int now_waiting(const dgx_ge_actor_t *a)
  * rest wait on. An actor at its hold takes any it means (as dgx_ge_actor_event
  * for one that holds). True when it is in a new script.
  */
-static bool take_now(dgx_ge_actor_t *a, bool holding)
+DGX_GE_STEP static bool take_now(dgx_ge_actor_t *a, bool holding)
 {
     while (a->now[0]) {
         const int event = a->now[0] - 1;
@@ -910,7 +910,7 @@ static bool take_now(dgx_ge_actor_t *a, bool holding)
 }
 
 /* An event at once from the actor's own say, behind those waiting; false when they fill the queue, the log told once. */
-static bool wait_now(dgx_ge_actor_t *a, int event)
+DGX_GE_STEP static bool wait_now(dgx_ge_actor_t *a, int event)
 {
     const int n = now_waiting(a);
     if (n == DGX_GE_ANIM_NOW_EVENTS) {
@@ -924,14 +924,14 @@ static bool wait_now(dgx_ge_actor_t *a, int event)
 }
 
 #if DGX_GE_TCL
-bool dgx_ge_actor_tcl_take_now(dgx_ge_actor_t *a)
+DGX_GE_STEP bool dgx_ge_actor_tcl_take_now(dgx_ge_actor_t *a)
 {
     return a->now[0] && take_now(a, false);
 }
 #endif
 
 /* A param given a value at the moment of the step, kept within 32 bits; the game is told when it has changed. */
-static void set_param(dgx_ge_actor_t *a, int i, int64_t v, dgx_ge_anim_say_fn say, void *ctx)
+DGX_GE_STEP static void set_param(dgx_ge_actor_t *a, int i, int64_t v, dgx_ge_anim_say_fn say, void *ctx)
 {
     const int32_t was = a->params[i];
     a->params[i]      = dgx_ge_param(v);
@@ -939,7 +939,7 @@ static void set_param(dgx_ge_actor_t *a, int i, int64_t v, dgx_ge_anim_say_fn sa
 }
 
 /* The one a sense found, as its. reads it: its velocity in the axes of the one looking (x its forward). */
-static dgx_ge_its_t its_of(const dgx_ge_actor_t *looking, const dgx_ge_sensed_t *f, bool cells)
+DGX_GE_STEP static dgx_ge_its_t its_of(const dgx_ge_actor_t *looking, const dgx_ge_sensed_t *f, bool cells)
 {
     dgx_ge_its_t w = {0};
     if (cells) {
@@ -959,7 +959,7 @@ static dgx_ge_its_t its_of(const dgx_ge_actor_t *looking, const dgx_ge_sensed_t 
 
 #if DGX_GE_TCL
 /* A method of a kind of Tcl called as tcl_called calls it, its the one found for as long as it runs, NULL nobody. */
-static bool tcl_called_with(const dgx_ge_actor_t *a, const dgx_ge_its_t *its, dgx_tcl_proc_t method, const dgx_tcl_number_t *words, uint32_t n, ask_t what)
+DGX_GE_STEP static bool tcl_called_with(const dgx_ge_actor_t *a, const dgx_ge_its_t *its, dgx_tcl_proc_t method, const dgx_tcl_number_t *words, uint32_t n, ask_t what)
 {
     const dgx_ge_its_t *was = dgx_ge_expr_its;
     dgx_tcl_number_t    got;
@@ -980,7 +980,7 @@ typedef struct {
     bool          *broke;
 } condition_t;
 
-bool dgx_ge_actor_tcl_its(dgx_tcl_str_t name, dgx_tcl_number_t *v)
+DGX_GE_STEP bool dgx_ge_actor_tcl_its(dgx_tcl_str_t name, dgx_tcl_number_t *v)
 {
     const dgx_ge_its_t *w = dgx_ge_expr_its;
     const struct {
@@ -1005,7 +1005,7 @@ bool dgx_ge_actor_tcl_its(dgx_tcl_str_t name, dgx_tcl_number_t *v)
 #endif
 
 /* Does the one looking take it: where of its own, its. the one found (NULL where: yes)? */
-static bool sees(const dgx_ge_actor_t *looking, const uint8_t *where, const dgx_ge_sensed_t *f, bool cells)
+DGX_GE_STEP static bool sees(const dgx_ge_actor_t *looking, const uint8_t *where, const dgx_ge_sensed_t *f, bool cells)
 {
     if (!where) return true;
     dgx_ge_its_t        w   = its_of(looking, f, cells);
@@ -1041,7 +1041,7 @@ typedef struct {
     const dgx_ge_sense_t      *q;
 } body_query_t;
 
-static bool body_counts(int handle, const struct dgx_ge_actor *actor, void *ctx)
+DGX_GE_STEP static bool body_counts(int handle, const struct dgx_ge_actor *actor, void *ctx)
 {
     const body_query_t *b = ctx;
     if (!actor || actor == b->looking || !actor->anim) return false;
@@ -1053,7 +1053,7 @@ static bool body_counts(int handle, const struct dgx_ge_actor *actor, void *ctx)
     return sees(b->looking, b->q->where, &f, false);
 }
 
-bool dgx_ge_sense_bodies(const struct dgx_ge_collisions *c, uint16_t owner, const dgx_ge_actor_t *actor, const dgx_ge_sense_t *query,
+DGX_GE_STEP bool dgx_ge_sense_bodies(const struct dgx_ge_collisions *c, uint16_t owner, const dgx_ge_actor_t *actor, const dgx_ge_sense_t *query,
                          dgx_ge_sensed_t *found)
 {
     body_query_t b = {c, actor, query};
@@ -1069,7 +1069,7 @@ bool dgx_ge_sense_bodies(const struct dgx_ge_collisions *c, uint16_t owner, cons
  * What an actor looks for from where it is: actors of a kind (0xFFFF any), or cells; the radius rounded and kept within
  * 0..65535; where: as dgx_ge_sense_t has it.
  */
-static dgx_ge_sense_t query_of(const dgx_ge_actor_t *a, uint16_t kind, bool cells, float radius, const uint8_t *where, bool seen)
+DGX_GE_STEP static dgx_ge_sense_t query_of(const dgx_ge_actor_t *a, uint16_t kind, bool cells, float radius, const uint8_t *where, bool seen)
 {
     const int32_t r = param_of(radius);
     return (dgx_ge_sense_t){.kind = kind, .cells = cells, .x = dgx_ge_actor_x(a), .y = dgx_ge_actor_y(a), .radius = r < 0 ? 0 : r > 65535 ? 65535 : r,
@@ -1077,7 +1077,7 @@ static dgx_ge_sense_t query_of(const dgx_ge_actor_t *a, uint16_t kind, bool cell
 }
 
 /* A sense answered by the terrain of the actor: got, the distance (-1 nobody) and the offset along its axes, x forward; false: nobody. */
-static bool sense(const dgx_ge_actor_t *a, const dgx_ge_sense_t *q, dgx_ge_sensed_t *f, int32_t got[3])
+DGX_GE_STEP static bool sense(const dgx_ge_actor_t *a, const dgx_ge_sense_t *q, dgx_ge_sensed_t *f, int32_t got[3])
 {
     memset(f, 0, sizeof(*f));
     const bool found = a->terrain && a->terrain->sense && a->terrain->sense(a, q, f, a->terrain->ctx);
@@ -1159,14 +1159,14 @@ static void go_steered(dgx_ge_actor_t *a, unsigned o, float vx, float vy)
  * sides its points outside find it on (the edge it crossed), and inside.
  */
 /* The side (DGX_GE_TOUCH_*) of the scene where what lies ahead (1) or behind (-1) of the actor is, as it faces. */
-static unsigned side_toward(const dgx_ge_actor_t *a, int32_t ahead)
+DGX_GE_STEP static unsigned side_toward(const dgx_ge_actor_t *a, int32_t ahead)
 {
     int32_t x = ahead, y = 0;
     dgx_ge_orient_apply(dgx_ge_actor_orient(a), &x, &y);
     return x > 0 ? DGX_GE_TOUCH_RIGHT : x < 0 ? DGX_GE_TOUCH_LEFT : y > 0 ? DGX_GE_TOUCH_BELOW : DGX_GE_TOUCH_ABOVE;
 }
 
-static uint8_t sides_now(const dgx_ge_actor_t *a, int32_t x, int32_t y, int i)
+DGX_GE_STEP static uint8_t sides_now(const dgx_ge_actor_t *a, int32_t x, int32_t y, int i)
 {
     const dgx_ge_terrain_t *w = a->terrain;
     if (!w || !w->sides) return 0;
@@ -1183,7 +1183,7 @@ static uint8_t sides_now(const dgx_ge_actor_t *a, int32_t x, int32_t y, int i)
  * Is nothing within the first reach of a watched mask (contact ... first within m)? Then it was begun over nothing: as
  * if it had touched, so the look after tells it lost at once.
  */
-static bool nothing_near(dgx_ge_actor_t *a, int i)
+DGX_GE_STEP static bool nothing_near(dgx_ge_actor_t *a, int i)
 {
     const uint8_t reach = a->contacts[i].reach;
     a->contacts[i].reach = a->contacts[i].first;
@@ -1197,7 +1197,7 @@ static bool nothing_near(dgx_ge_actor_t *a, int i)
  * no more) within reach points, the events as it touches and as it lets go (0xFF none); first: begun with nothing within
  * so many points, it is lost at once (0: no matter). One more mask than an actor watches is passed by, the log told once.
  */
-static void watch_mask(dgx_ge_actor_t *a, uint8_t mask, uint8_t from, uint8_t reach, uint8_t on, uint8_t off, uint8_t first)
+DGX_GE_STEP static void watch_mask(dgx_ge_actor_t *a, uint8_t mask, uint8_t from, uint8_t reach, uint8_t on, uint8_t off, uint8_t first)
 {
     int slot = -1, spare = -1;
     for (int i = 0; i < DGX_GE_ANIM_CONTACTS; ++i) {
@@ -1225,7 +1225,7 @@ static void watch_mask(dgx_ge_actor_t *a, uint8_t mask, uint8_t from, uint8_t re
 }
 
 /* Contacts with the terrain looked for from now, or not; the event (0xFF none) sent to the actor at one going in. */
-static void look_for_contacts(dgx_ge_actor_t *a, bool on, uint8_t event)
+DGX_GE_STEP static void look_for_contacts(dgx_ge_actor_t *a, bool on, uint8_t event)
 {
     a->contact       = on;
     a->contact_event = event;
@@ -1295,7 +1295,7 @@ typedef struct in_step {
 } in_step_t;
 static in_step_t *stepping;
 
-bool dgx_ge_actor_stepping(const dgx_ge_actor_t *a)
+DGX_GE_STEP bool dgx_ge_actor_stepping(const dgx_ge_actor_t *a)
 {
     for (const in_step_t *s = stepping; s; s = s->up)
         if (s->actor == a) return true;
@@ -1303,7 +1303,7 @@ bool dgx_ge_actor_stepping(const dgx_ge_actor_t *a)
 }
 
 #if DGX_GE_TCL
-bool dgx_ge_actor_tcl_tell_changes(dgx_ge_actor_t *a)
+DGX_GE_STEP bool dgx_ge_actor_tcl_tell_changes(dgx_ge_actor_t *a)
 {
     in_step_t *s = stepping;
     if (!s || s->actor != a || !s->changed) return false; /* only changes of a step the game hears are marked */
@@ -1323,28 +1323,28 @@ bool dgx_ge_actor_tcl_tell_changes(dgx_ge_actor_t *a)
     return now_waiting(a) > waited && take_now(a, false);
 }
 
-bool dgx_ge_actor_tcl_take_pending(dgx_ge_actor_t *a, bool at_end)
+DGX_GE_STEP bool dgx_ge_actor_tcl_take_pending(dgx_ge_actor_t *a, bool at_end)
 {
     return take_pending(a, at_end);
 }
 
-void dgx_ge_actor_tcl_enter(dgx_ge_actor_t *a, int script)
+DGX_GE_STEP void dgx_ge_actor_tcl_enter(dgx_ge_actor_t *a, int script)
 {
     enter(a, script);
 }
 
-bool dgx_ge_actor_tcl_hold(dgx_ge_actor_t *a)
+DGX_GE_STEP bool dgx_ge_actor_tcl_hold(dgx_ge_actor_t *a)
 {
     return take_pending(a, true) || (a->now[0] && take_now(a, true));
 }
 
-void dgx_ge_actor_tcl_frame(const dgx_ge_actor_t *a, int16_t image, int8_t dx, int8_t dy)
+DGX_GE_STEP void dgx_ge_actor_tcl_frame(const dgx_ge_actor_t *a, int16_t image, int8_t dx, int8_t dy)
 {
     if (!stepping || stepping->actor != a) return; /* a method the game itself calls: its pause is refused */
     stepping->image = image, stepping->image_dx = dx, stepping->image_dy = dy;
 }
 
-void dgx_ge_actor_tcl_param_set(dgx_ge_actor_t *a, int param, int32_t value)
+DGX_GE_STEP void dgx_ge_actor_tcl_param_set(dgx_ge_actor_t *a, int param, int32_t value)
 {
     /*
      * told to the game as a step of the code tells it, but not by a rehearsal (which has no one to hear) nor outside a
@@ -1359,7 +1359,7 @@ void dgx_ge_actor_tcl_param_set(dgx_ge_actor_t *a, int param, int32_t value)
     stepping->changed = true;
 }
 
-bool dgx_ge_actor_tcl_var_set(const void *owner, int var, bool changes)
+DGX_GE_STEP bool dgx_ge_actor_tcl_var_set(const void *owner, int var, bool changes)
 {
     /* the owner may be an object of the game's own: it is an actor when it is one of those that step */
     in_step_t *s = stepping;
@@ -1380,7 +1380,7 @@ void dgx_ge_actor_tcl_rotate(dgx_ge_actor_t *a, float degrees, bool to)
     a->turn = (uint8_t)(((to ? 0u : a->turn) + quarters_of(degrees)) & 3u);
 }
 
-void dgx_ge_actor_tcl_move_by(dgx_ge_actor_t *a, float x, float y, bool accel)
+DGX_GE_STEP void dgx_ge_actor_tcl_move_by(dgx_ge_actor_t *a, float x, float y, bool accel)
 {
     int32_t fx = fixed_of(x), fy = fixed_of(y);
     dgx_ge_orient_apply(dgx_ge_actor_orient(a), &fx, &fy);
@@ -1406,7 +1406,7 @@ int dgx_ge_actor_tcl_steer(dgx_ge_actor_t *a, unsigned way, const float v[STEER_
     return deg;
 }
 
-const char *dgx_ge_actor_tcl_sense(dgx_ge_actor_t *a, int32_t what, float radius, const dgx_tcl_proc_t *cond, dgx_tcl_proc_t into, bool seen)
+DGX_GE_STEP const char *dgx_ge_actor_tcl_sense(dgx_ge_actor_t *a, int32_t what, float radius, const dgx_tcl_proc_t *cond, dgx_tcl_proc_t into, bool seen)
 {
     const bool           cells = what == SENSE_CELL, any = what == SENSE_ANY;
     bool                 broke = false;
@@ -1422,22 +1422,22 @@ const char *dgx_ge_actor_tcl_sense(dgx_ge_actor_t *a, int32_t what, float radius
     return tcl_called_with(a, found ? &w : NULL, into, words, 3, ASK_TAKING) ? NULL : "method that takes what is found";
 }
 
-void dgx_ge_actor_tcl_masks(dgx_ge_actor_t *a, uint16_t masks)
+DGX_GE_STEP void dgx_ge_actor_tcl_masks(dgx_ge_actor_t *a, uint16_t masks)
 {
     set_masks(a, masks);
 }
 
-void dgx_ge_actor_tcl_contact(dgx_ge_actor_t *a, bool on, uint8_t event)
+DGX_GE_STEP void dgx_ge_actor_tcl_contact(dgx_ge_actor_t *a, bool on, uint8_t event)
 {
     look_for_contacts(a, on, event);
 }
 
-void dgx_ge_actor_tcl_watch(dgx_ge_actor_t *a, uint8_t mask, uint8_t from, uint8_t reach, uint8_t on, uint8_t off, uint8_t first)
+DGX_GE_STEP void dgx_ge_actor_tcl_watch(dgx_ge_actor_t *a, uint8_t mask, uint8_t from, uint8_t reach, uint8_t on, uint8_t off, uint8_t first)
 {
     watch_mask(a, mask, from, reach, on, off, first);
 }
 
-bool dgx_ge_actor_tcl_hit(dgx_ge_actor_t *a, const dgx_ge_hit_t *hit)
+DGX_GE_STEP bool dgx_ge_actor_tcl_hit(dgx_ge_actor_t *a, const dgx_ge_hit_t *hit)
 {
     if (a->hit_step != a->made) a->hit_count = 0;
     a->hit_step = a->made;
@@ -1446,7 +1446,7 @@ bool dgx_ge_actor_tcl_hit(dgx_ge_actor_t *a, const dgx_ge_hit_t *hit)
     return true;
 }
 
-bool dgx_ge_actor_tcl_say(dgx_ge_actor_t *a, dgx_ge_anim_say_t what, uint8_t value)
+DGX_GE_STEP bool dgx_ge_actor_tcl_say(dgx_ge_actor_t *a, dgx_ge_anim_say_t what, uint8_t value)
 {
     const int waited = now_waiting(a);
     if (stepping && stepping->actor == a && stepping->say) stepping->say(a, what, value, a->due_ms, stepping->ctx);
@@ -1495,7 +1495,7 @@ bool dgx_ge_actor_tcl_shoot(dgx_ge_actor_t *a, uint8_t point, uint16_t kind, int
  * interpreter may refuse the pause a command asks for (one in a method the script calls, say), and a script that
  * catches that error goes on as if it had not tried.
  */
-static void tcl_paused(dgx_ge_actor_t *a, int32_t ms)
+DGX_GE_STEP static void tcl_paused(dgx_ge_actor_t *a, int32_t ms)
 {
     if (ms == TCL_PAUSE_HOLD) {
         a->holding = true;
@@ -1516,7 +1516,7 @@ static void tcl_paused(dgx_ge_actor_t *a, int32_t ms)
  * inside the light context that runs; one that comes from outside, an event sent, enters the light context anew here.
  * What the method changed after its last step, params and variables of the game, is told as the light context stops.
  */
-static bool tcl_steps(dgx_ge_actor_t *a)
+DGX_GE_STEP static bool tcl_steps(dgx_ge_actor_t *a)
 {
     const dgx_ge_anim_t *anim = a->anim;
     for (int n = 0; n < MAX_STEPS_WITHOUT_FRAME; ++n) {
@@ -1559,12 +1559,10 @@ hold:
 }
 #endif
 
-static bool make_steps(dgx_ge_actor_t *a, dgx_ge_anim_say_fn say, void *ctx)
-{
-#if DGX_GE_TCL
-    if (IS_TCL(a->anim)) return tcl_steps(a);
-#endif
 #if DGX_GE_ANIM
+/* The steps of a kind of code. Not inlined: with the code of the steps in Tcl in IRAM (DGX_GE_STEP) it stays in flash. */
+static __attribute__((noinline)) bool code_steps(dgx_ge_actor_t *a, dgx_ge_anim_say_fn say, void *ctx)
+{
     const dgx_ge_anim_t *anim   = a->anim;
     int                  waited = 0; /* the events at once that waited at the command before: more now, its say gave one */
     for (int n = 0; n < MAX_STEPS_WITHOUT_FRAME; ++n) {
@@ -1928,11 +1926,21 @@ broken:
     a->holding = true;
     memset(a->now, 0, sizeof(a->now));
     return false;
+}
+#endif
+
+DGX_GE_STEP static bool make_steps(dgx_ge_actor_t *a, dgx_ge_anim_say_fn say, void *ctx)
+{
+#if DGX_GE_TCL
+    if (IS_TCL(a->anim)) return tcl_steps(a);
+#endif
+#if DGX_GE_ANIM
+    return code_steps(a, say, ctx);
 #endif
 }
 
 /* Steps up to the next frame, made at the moment due_ms. False when the actor holds. */
-static bool step(dgx_ge_actor_t *a, dgx_ge_anim_say_fn say, void *ctx, bool rehearsal)
+DGX_GE_STEP static bool step(dgx_ge_actor_t *a, dgx_ge_anim_say_fn say, void *ctx, bool rehearsal)
 {
     in_step_t me = {.actor = a, .up = stepping, .rehearsal = rehearsal, .say = say, .ctx = ctx};
     stepping     = &me;
@@ -1948,7 +1956,7 @@ static bool step(dgx_ge_actor_t *a, dgx_ge_anim_say_fn say, void *ctx, bool rehe
     return shows;
 }
 
-int32_t dgx_ge_anim_initial(const dgx_ge_anim_t *kind, int param)
+DGX_GE_STEP int32_t dgx_ge_anim_initial(const dgx_ge_anim_t *kind, int param)
 {
 #if DGX_GE_TCL
     if (IS_TCL(kind)) return (int32_t)u32_at(kind->initial32 + 4 * param); /* a kind of Tcl keeps them whole */
@@ -1956,7 +1964,7 @@ int32_t dgx_ge_anim_initial(const dgx_ge_anim_t *kind, int param)
     return (int16_t)u16_at(kind->initial + 2 * param);
 }
 
-void dgx_ge_actor_start(dgx_ge_actor_t *actor, const dgx_ge_anim_t *anim, int script, int x, int y, uint32_t now_ms)
+DGX_GE_STEP void dgx_ge_actor_start(dgx_ge_actor_t *actor, const dgx_ge_anim_t *anim, int script, int x, int y, uint32_t now_ms)
 {
     memset(actor, 0, sizeof(*actor));
     actor->anim     = anim;
@@ -1999,7 +2007,7 @@ typedef struct {
     uint8_t  script;
 } seen_t;
 
-static seen_t seen_of(const dgx_ge_actor_t *a)
+DGX_GE_STEP static seen_t seen_of(const dgx_ge_actor_t *a)
 {
     return (seen_t){.any = true, .ms = a->moved_ms, .x = a->x, .y = a->y, .vx = a->vx, .vy = a->vy, .pc = a->pc,
 #if DGX_GE_TCL
@@ -2008,7 +2016,7 @@ static seen_t seen_of(const dgx_ge_actor_t *a)
                     .script = a->script};
 }
 
-static bool seen_again(const seen_t *s, const dgx_ge_actor_t *a)
+DGX_GE_STEP static bool seen_again(const seen_t *s, const dgx_ge_actor_t *a)
 {
 #if DGX_GE_TCL
     if (a->anim->is_tcl && s->made != a->made) return false;
@@ -2026,7 +2034,7 @@ static bool seen_again(const seen_t *s, const dgx_ge_actor_t *a)
  */
 static bool send_event(dgx_ge_actor_t *actor, int event, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx, bool rehearsal);
 
-static bool look_point(dgx_ge_actor_t *a, seen_t *last, dgx_ge_anim_say_fn say, void *ctx, bool rehearsal)
+DGX_GE_STEP static bool look_point(dgx_ge_actor_t *a, seen_t *last, dgx_ge_anim_say_fn say, void *ctx, bool rehearsal)
 {
     const dgx_ge_terrain_t *w = a->terrain;
     if (!a->contact || !w || !w->touches) {
@@ -2091,7 +2099,7 @@ static bool look_point(dgx_ge_actor_t *a, seen_t *last, dgx_ge_anim_say_fn say, 
  * and told the event at that moment: true, time has gone back. A change
  * with no event named is only noted.
  */
-static bool look_masks(dgx_ge_actor_t *a, dgx_ge_anim_say_fn say, void *ctx, bool rehearsal)
+DGX_GE_STEP static bool look_masks(dgx_ge_actor_t *a, dgx_ge_anim_say_fn say, void *ctx, bool rehearsal)
 {
     if (!a->terrain || !a->terrain->sides) return false;
     for (int i = 0; i < DGX_GE_ANIM_CONTACTS; ++i) {
@@ -2127,13 +2135,13 @@ static bool look_masks(dgx_ge_actor_t *a, dgx_ge_anim_say_fn say, void *ctx, boo
 }
 
 /* A look, where the motion has come to: the masks watched first (they need the last look as it was), then the point. */
-static bool look(dgx_ge_actor_t *a, seen_t *last, dgx_ge_anim_say_fn say, void *ctx, bool rehearsal)
+DGX_GE_STEP static bool look(dgx_ge_actor_t *a, seen_t *last, dgx_ge_anim_say_fn say, void *ctx, bool rehearsal)
 {
     if (look_masks(a, say, ctx, rehearsal)) return true;
     return look_point(a, last, say, ctx, rehearsal);
 }
 
-void dgx_ge_actor_state_at(const dgx_ge_actor_t *a, uint32_t ms, int32_t *x, int32_t *y, int32_t *vx, int32_t *vy)
+DGX_GE_STEP void dgx_ge_actor_state_at(const dgx_ge_actor_t *a, uint32_t ms, int32_t *x, int32_t *y, int32_t *vx, int32_t *vy)
 {
     if (a->path) {
         path_at(a, ms, x, y, vx, vy);
@@ -2223,7 +2231,7 @@ void dgx_ge_actor_restart(dgx_ge_actor_t *a, uint32_t at_ms, int32_t x, int32_t 
     a->moved_ms = at_ms;
 }
 
-static void advance(dgx_ge_actor_t *actor, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx, bool rehearsal)
+DGX_GE_STEP static void advance(dgx_ge_actor_t *actor, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx, bool rehearsal)
 {
     seen_t last = {0};
     /* a contact that sends an event goes back to its moment: from there on again */
@@ -2237,7 +2245,7 @@ static void advance(dgx_ge_actor_t *actor, uint32_t now_ms, dgx_ge_anim_say_fn s
     } while (look(actor, &last, say, ctx, rehearsal));
 }
 
-void dgx_ge_actor_advance(dgx_ge_actor_t *actor, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx)
+DGX_GE_STEP void dgx_ge_actor_advance(dgx_ge_actor_t *actor, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx)
 {
     advance(actor, now_ms, say, ctx, false);
 }
@@ -2247,7 +2255,7 @@ void dgx_ge_actor_rehearse(dgx_ge_actor_t *actor, uint32_t now_ms)
     advance(actor, now_ms, NULL, NULL, true);
 }
 
-bool dgx_ge_actor_event(dgx_ge_actor_t *actor, int event, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx)
+DGX_GE_STEP bool dgx_ge_actor_event(dgx_ge_actor_t *actor, int event, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx)
 {
     return send_event(actor, event, now_ms, say, ctx, false);
 }
@@ -2274,7 +2282,7 @@ bool dgx_ge_take_rule(const dgx_ge_anim_t *kind, int event, dgx_ge_take_t *take)
  * These buttons used (bits 30 and 31 the arrow forward and back), as dgx_ge_input_use: of those held. Forward and back by the
  * way it faces now: after an event, the way the script it went into turned it.
  */
-static void use_keys(const dgx_ge_actor_t *actor, dgx_ge_input_t *input, uint32_t keys)
+DGX_GE_STEP static void use_keys(const dgx_ge_actor_t *actor, dgx_ge_input_t *input, uint32_t keys)
 {
     const uint32_t named = (keys & ~(USE_FWD | USE_BACK)) | ((keys & USE_FWD) ? dgx_ge_expr_arrow(actor, false) : 0) |
                            ((keys & USE_BACK) ? dgx_ge_expr_arrow(actor, true) : 0);
@@ -2296,30 +2304,30 @@ typedef struct {
 } control_t;
 static control_t *controlling;
 
-uint32_t dgx_ge_actor_tcl_moment(const dgx_ge_actor_t *a)
+DGX_GE_STEP uint32_t dgx_ge_actor_tcl_moment(const dgx_ge_actor_t *a)
 {
     return dgx_ge_actor_tcl_asked(a) == ASK_KEYS ? controlling->now_ms : a->due_ms;
 }
 
-void dgx_ge_actor_tcl_send(dgx_ge_actor_t *a, int event)
+DGX_GE_STEP void dgx_ge_actor_tcl_send(dgx_ge_actor_t *a, int event)
 {
     control_t *c = controlling;
     c->sent |= dgx_ge_actor_event(a, event, c->now_ms, c->say, c->ctx);
 }
 
-void dgx_ge_actor_tcl_use(dgx_ge_actor_t *a, uint32_t keys)
+DGX_GE_STEP void dgx_ge_actor_tcl_use(dgx_ge_actor_t *a, uint32_t keys)
 {
     use_keys(a, controlling->input, keys);
 }
 
-void dgx_ge_actor_tcl_signal(dgx_ge_actor_t *a, uint8_t number)
+DGX_GE_STEP void dgx_ge_actor_tcl_signal(dgx_ge_actor_t *a, uint8_t number)
 {
     const control_t *c = controlling;
     if (c->say) c->say(a, DGX_GE_ANIM_SIGNAL, number, c->now_ms, c->ctx);
 }
 
 /* The method of the rules of the script it is in, run to its end; an error in it (told by the interpreter) ends them, what they have done stays. */
-static bool tcl_control(dgx_ge_actor_t *a, dgx_ge_input_t *input, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx)
+DGX_GE_STEP static bool tcl_control(dgx_ge_actor_t *a, dgx_ge_input_t *input, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx)
 {
     const dgx_ge_anim_t *anim = a->anim;
     const unsigned       rules = anim->key_methods ? u16_at(anim->key_methods + 2 * a->script) : 0;
@@ -2339,7 +2347,7 @@ static bool tcl_control(dgx_ge_actor_t *a, dgx_ge_input_t *input, uint32_t now_m
 }
 #endif
 
-bool dgx_ge_actor_control(dgx_ge_actor_t *actor, dgx_ge_input_t *input, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx)
+DGX_GE_STEP bool dgx_ge_actor_control(dgx_ge_actor_t *actor, dgx_ge_input_t *input, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx)
 {
     const dgx_ge_anim_t *anim = actor->anim;
 #if DGX_GE_TCL
@@ -2396,7 +2404,7 @@ bool dgx_ge_actor_rehearse_event(dgx_ge_actor_t *actor, int event, uint32_t now_
     return send_event(actor, event, now_ms, NULL, NULL, true);
 }
 
-static bool send_event(dgx_ge_actor_t *actor, int event, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx, bool rehearsal)
+DGX_GE_STEP static bool send_event(dgx_ge_actor_t *actor, int event, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx, bool rehearsal)
 {
     const dgx_ge_anim_t *anim = actor->anim;
     if (!anim || event < 0 || event >= anim->events) return false;

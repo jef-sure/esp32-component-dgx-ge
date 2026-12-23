@@ -20,6 +20,15 @@ if(CONFIG_DGX_GE_TCL AND NOT COMPONENT_NAME STREQUAL "jef-sure__dgx-ge")
 	endif()
 endif()
 
+# The code that the steps of actors in Tcl run, marked DGX_GE_STEP (src/dgx_ge_step.h), in IRAM by request; and the
+# functions the tool of DGX writes, which hand the words of a command to it. The fragment names the archive, which is named
+# after the folder of the component or by the component manager, so it is written here.
+set(ge_ldfragments "")
+if(CONFIG_DGX_GE_TCL_IN_IRAM AND NOT CMAKE_BUILD_EARLY_EXPANSION)
+	set(ge_ldfragments "${CMAKE_CURRENT_BINARY_DIR}/dgx_ge.lf")
+	file(WRITE "${ge_ldfragments}" "[sections:dgx_ge_step]\nentries:\n    .dgx_ge_step+\n\n[scheme:dgx_ge_step_iram]\nentries:\n    dgx_ge_step -> iram0_text\n\n[mapping:dgx_ge]\narchive: lib${COMPONENT_NAME}.a\nentries:\n    * (dgx_ge_step_iram)\n    dgx_ge_actor_tcl (noflash_text)\n")
+endif()
+
 idf_component_register(
 	SRCS "src/dgx_ge_image.c" "src/dgx_ge_frame.c" "src/dgx_ge_scene.c" "src/dgx_ge_pack.c" "src/dgx_ge_anim.c" "src/dgx_ge_input.c" "src/dgx_ge_mask.c" "src/dgx_ge_tiles.c" "src/dgx_ge_expr.c" "src/dgx_ge_world.c" "src/dgx_ge_shots.c" "src/dgx_ge_pockets.c" "src/dgx_ge_dialog.c" "src/dgx_ge_text.c" "src/dgx_ge_talk_view.c" "src/dgx_ge_cells.c" "src/dgx_ge_links.c" "src/dgx_ge_graph.c" "src/dgx_ge_game.c" "src/dgx_ge_timers.c" "src/dgx_ge_show.c" "src/dgx_ge_chase.c" "src/dgx_ge_walk.c" "src/dgx_ge_label.c" "src/dgx_ge_save.c" "src/dgx_ge_crowd.c" "src/dgx_ge_layout.c" "src/dgx_ge_glue.c" "src/dgx_ge_freertos.c" "src/dgx_ge_scripts.c" "src/dgx_ge_tcl.c"
 	INCLUDE_DIRS "include"
@@ -27,7 +36,11 @@ idf_component_register(
 	# clock (dgx_ge_pace). Not src/dgx_ge_di.c, the touch of the display as the game's: DGX-DI's, a game that has it
 	# compiles it (dgx_ge_di.cmake)
 	REQUIRES jef-sure__dgx jef-sure__dgx-ui jef-sure__fm-synthesizer esp_timer
+	LDFRAGMENTS ${ge_ldfragments}
 )
+if(ge_ldfragments)
+	target_compile_definitions(${COMPONENT_LIB} PRIVATE DGX_GE_STEP_SECTION)
+endif()
 # The expression machine picks a step by one switch on dense codes: a table of jumps, not a tree of comparisons.
 # ESP-IDF turns tables of jumps off for everything (a table in flash breaks code that must run from IRAM while the
 # cache is off); this code lives in flash anyway and never runs then, so its table may live there too. The second flag

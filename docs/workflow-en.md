@@ -1098,6 +1098,32 @@ the older language. A setting that does not fit the pack stops the build:
 #error "the scripts of this pack are in Tcl, the build runs none: CONFIG_DGX_GE_TCL=y"
 ```
 
+**Faster steps.** The actors step once a tick. The drawing between two ticks
+pushes their code out of the instruction cache, so every tick reads it from flash
+again, and that takes most of the time of a step. Two settings keep this code in
+IRAM, where it needs no cache:
+
+```text
+CONFIG_DGX_GE_TCL_IN_IRAM=y
+CONFIG_DGX_TCL_IN_IRAM=y
+```
+
+The first is the engine's part, the second the interpreter's, in the DGX that has
+it. The interpreter is the larger one, so turn on both. The engine's part takes 8 KB of
+IRAM in `hello` and up to 18 KB in a game whose scripts call every command. An ESP32 has
+128 KB of IRAM apart from the heap, and the build stops with `IRAM0 segment data
+does not fit` when it is not enough. On an ESP32-S3, S31 or P4 it is taken from the
+heap. Scripts in `.anim` gain nothing.
+
+Look at the flash first. For an ESP32 ESP-IDF sets it to 40 MHz and two lines, about
+as slow as it gets. Most boards work at 80 MHz and four lines, and everything that
+runs from flash gets faster with it, the drawing too:
+
+```text
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+```
+
 **The stack.** The scripts run in the task that moves the actors, on its stack:
 in `app_main`, when the loop is there. The interpreter takes some of it, the
 engine under it some more, and then a script calls the game's `say`, which may

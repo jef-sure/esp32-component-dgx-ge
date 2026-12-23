@@ -1,5 +1,13 @@
 # Changes
 
+## Unreleased
+
+- **Added: `CONFIG_DGX_GE_TCL_IN_IRAM`**, off unless said, keeps the engine's code
+  of the steps of actors in Tcl in IRAM, past the instruction cache, which the
+  drawing between two ticks fills with its own. 8 KB of IRAM in `examples/hello`,
+  up to 18 KB with every command. The interpreter's part is `CONFIG_DGX_TCL_IN_IRAM` of
+  DGX; the two are meant to be on together (`docs/workflow-en.md`, section 6).
+
 ## 0.8.0 - 2026-12-23
 
 The scripts of actors are written in Tcl. Games with scripts in `.anim` go on
