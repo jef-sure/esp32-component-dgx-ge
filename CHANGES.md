@@ -11,10 +11,12 @@ need 8 KB of stack for `app_main` too, `CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192`
 
 The sound and the music are a component of their own now,
 [fm-synthesizer](https://github.com/jef-sure/esp32-component-fm-synthesizer),
-which comes with the engine. A game made for 0.7 builds for its boards and for
-the computer by `idf.py` with nothing changed and sounds as it did: the old names
-stay in 0.8.x and leave in 0.9.0, together with `.anim`. Only a program with a
-Makefile of its own over the engine's sources has something to do now (below).
+which comes with the engine. A game made for 0.7 needs only the engine's version
+raised in its `main/idf_component.yml`, to `^0.8.0`: `^0.7.7` stays at 0.7. Its C,
+CMake and data stay as they are, it builds for its boards and for the computer by
+`idf.py` and sounds as it did. The old names stay in 0.8.x and leave in 0.9.0,
+together with `.anim`. Only a program with a Makefile of its own over the engine's
+sources has more to do now (below).
 The other components as in 0.7.7.
 
 - **Changed: the mixer, the synthesizers and their tools moved to

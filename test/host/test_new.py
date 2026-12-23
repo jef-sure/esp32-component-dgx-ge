@@ -2,7 +2,8 @@
 A new game made by tools/dgx_ge_new.py: from hello, which takes the board's buttons by today's dgx_ge_board.h, with the scripts
 of its robot, which the build of the new game looks at; the engine of the registry, or a checkout as a component by
 links to its parts, and fm-synthesizer, which comes with it, the same way when its checkout is beside the engine's; the
-commands that put a checkout in by hand, also where a game of 0.7 has one link to the whole of it; a copy of hello on the engine's boards of before 0.5.0 (one of their calls) refused, saying which.
+commands that put a checkout in by hand, also where a game of 0.7 has one link to the whole of it; a copy of hello on the
+engine's boards of before 0.5.0 (one of their calls) refused, saying which.
 """
 import os
 import re
