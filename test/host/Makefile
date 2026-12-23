@@ -56,7 +56,7 @@ UI_LIB  := $(BUILD)/libdgx_ui.a
 ENGINE_SRCS := $(addprefix $(ROOT)/src/, dgx_ge_image.c dgx_ge_frame.c dgx_ge_scene.c) $(UI_LIB)
 HEADERS := $(wildcard $(ROOT)/include/*.h) $(wildcard $(ROOT)/src/*.h) $(wildcard $(FM_SYNTH_ROOT)/include/*.h) check.h
 
-all: $(addprefix run-, $(TESTS)) run-rules run-sprites run-scenes run-explain run-dialog-rules run-text-layout run-pack-rules run-palettes run-music-rules run-now-rules run-game-vars run-orient-rules run-keys-rules run-going-rules run-take-rules run-kinds run-translate run-new run-build-of-game run-old-names run-log-statement
+all: $(addprefix run-, $(TESTS)) run-rules run-sprites run-scenes run-explain run-dialog-rules run-text-layout run-pack-rules run-palettes run-music-rules run-now-rules run-game-vars run-orient-rules run-keys-rules run-going-rules run-take-rules run-kinds run-translate run-new run-build-of-game run-old-names run-new-names run-log-statement
 
 $(BUILD)/dgx_ui/%.o: $(DGX_UI_ROOT)/src/%.c | $(BUILD)
 	@mkdir -p $(dir $@)
@@ -213,13 +213,37 @@ $(BUILD)/test_old_names_last: test_old_names.c $(FREERTOS_DEPS) | $(BUILD)
 
 OLD_NAMES_C    = $(CC) -Wall -Wextra -Werror -Wno-unused-parameter -Wno-sign-compare -Istubs $(CPPFLAGS) -fsyntax-only
 OLD_NAMES_CXX  = $(CXX) -Wall -Wextra -Werror -Wno-unused-parameter -Wno-sign-compare -Wno-missing-field-initializers -Istubs $(CPPFLAGS) -x c++ -fsyntax-only
-run-old-names:
+OLD_SYNTHS     = $(CC) -Wall -Wextra -Werror $(OLD_NAMES_CPPFLAGS) -std=gnu11 -fsyntax-only
+run-old-names: | $(BUILD)
 	@set -e; for as in "-DNEW_NAMES=0 test_old_names.c" "-DNEW_NAMES=1 test_old_names.c" "-DNEW_NAMES=2 test_old_names.c" \
 	    "-DNEW_NAMES=1 -DBACKWARDS test_old_names.c" "-DBACKWARDS test_old_names.c" test_old_names_anim.c "-DFROM_LAYOUT test_old_names_anim.c"; do \
 	    for std in gnu11 gnu23; do $(OLD_NAMES_C) -std=$$std $$as; done; \
 	    for std in gnu++20 gnu++26; do $(OLD_NAMES_CXX) -std=$$std $$as; done; \
 	done
-	@echo "test_old_names.c, test_old_names_anim.c: ok in C and in C++"
+	@set -e; for from in "" -DBY_MIXER; do for name in CHIP NES; do \
+	    $(OLD_SYNTHS) $$from -DDGX_GE_SYNTH_$$name=1 -DFM_SYNTH_$$name=1 test_old_synths.c; \
+	    for others in "" -DFM_SYNTH_FM=1; do \
+	        ! $(OLD_SYNTHS) $$from -DDGX_GE_SYNTH_$$name=1 $$others test_old_synths.c 2> $(BUILD)/old_synths.txt || { echo "DGX_GE_SYNTH_$$name=1 alone is let by"; exit 1; }; \
+	        grep -q "#error.*write FM_SYNTH_$$name=1" $(BUILD)/old_synths.txt || { cat $(BUILD)/old_synths.txt; exit 1; }; \
+	    done; \
+	done; $(OLD_SYNTHS) $$from test_old_synths.c; $(OLD_SYNTHS) $$from -DDGX_GE_SYNTH_FM=1 test_old_synths.c; done
+	@echo "test_old_names.c, test_old_names_anim.c: ok in C and in C++; test_old_synths.c: ok"
+
+# a game on the names of fm-synthesizer: in C and in C++ its two files linked; then every header of the engine but those
+# of the old names, each before the headers of fm-synthesizer (dgx_ge_input_di.h in C alone: its _Static_assert is C's)
+NEW_NAMES_HEADERS := $(filter-out dgx_ge_freertos.h dgx_ge_mixer.h dgx_ge_synth.h $(if $(DI),,dgx_ge_input_di.h),$(notdir $(wildcard $(ROOT)/include/*.h)))
+$(BUILD)/dgx_ge_freertos.o: $(ROOT)/src/dgx_ge_freertos.c $(FREERTOS_DEPS) | $(BUILD)
+	$(CC) -Istubs $(CPPFLAGS) $(CFLAGS) -c $< -o $@
+run-new-names: $(BUILD)/dgx_ge_freertos.o
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Werror test_new_names.c test_new_names_board.c $< -o $(BUILD)/test_new_names
+	./$(BUILD)/test_new_names
+	$(CXX) $(CPPFLAGS) $(filter-out -std=%,$(CFLAGS)) -std=gnu++20 -Werror -x c++ test_new_names.c test_new_names_board.c -x none $< -o $(BUILD)/test_new_names_cxx
+	./$(BUILD)/test_new_names_cxx
+	@set -e; for h in $(NEW_NAMES_HEADERS); do \
+	    $(OLD_NAMES_C) $(DI_FLAGS) -std=gnu23 "-DENGINE_HEADER=\"$$h\"" test_new_names.c; \
+	    [ $$h = dgx_ge_input_di.h ] || $(OLD_NAMES_CXX) $(DI_FLAGS) -std=gnu++26 "-DENGINE_HEADER=\"$$h\"" test_new_names.c; \
+	done
+	@echo "test_new_names.c: ok in C and in C++, after each header of the engine"
 
 $(BUILD)/test_scene: test_scene.c $(ENGINE_SRCS) $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) test_scene.c $(ENGINE_SRCS) $(DGX_SRCS) -lm -o $@
@@ -262,7 +286,7 @@ $(BUILD):
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all clean run-log-statement run-old-names run-rules run-explain run-dialog-rules run-text-layout run-pack-rules run-music-rules run-now-rules run-game-vars run-palettes run-orient-rules run-build-of-game
+.PHONY: all clean run-log-statement run-old-names run-new-names run-rules run-explain run-dialog-rules run-text-layout run-pack-rules run-music-rules run-now-rules run-game-vars run-palettes run-orient-rules run-build-of-game
 
 # dgx_ge_now_events of project_include.cmake, by cmake -P
 run-now-rules:

@@ -15,8 +15,18 @@
  *     dgx_ge_synth_built                    fm_synth_built
  *     dgx_ge_song_player_t, dgx_ge_song_*   fm_synth_song_player_t, fm_synth_song_*
  *     dgx_ge_music_render                   fm_synth_music_render
+ *     struct dgx_ge_music                   struct fm_synth_music
  * and dgx_ge_synths(chip fm) of a CMakeLists.txt is fm_synth_use(chip fm).
  */
+#if DGX_GE_SYNTH_CHIP && !FM_SYNTH_CHIP
+#error "DGX_GE_SYNTH_CHIP=1 does not choose a synthesizer any more: write FM_SYNTH_CHIP=1 among the definitions of the build"
+#endif
+#if DGX_GE_SYNTH_NES && !FM_SYNTH_NES
+#error "DGX_GE_SYNTH_NES=1 does not choose a synthesizer any more: write FM_SYNTH_NES=1 among the definitions of the build"
+#endif
+#if DGX_GE_SYNTH_FM && !FM_SYNTH_FM
+#error "DGX_GE_SYNTH_FM=1 does not choose a synthesizer any more: write FM_SYNTH_FM=1 among the definitions of the build"
+#endif
 #undef DGX_GE_SYNTH_CHIP /* dgx_ge_synths says them to the build as well */
 #undef DGX_GE_SYNTH_NES
 #undef DGX_GE_SYNTH_FM

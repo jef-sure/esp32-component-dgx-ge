@@ -1,4 +1,4 @@
-#include "dgx_ge_freertos.h"
+#include "dgx_ge_pace.h"
 
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "dgx_ge_sound.h"
+#include "dgx_ge_synth.h" /* the synthesizers of the mixer, and the check that the build says them by their names of now */
 
 /*
  * A game of 0.7 may have declared struct dgx_ge_mixer or struct dgx_ge_music before this header, for a pointer: the
@@ -21,6 +22,10 @@
  *     dgx_ge_sounds_t, dgx_ge_sounds_*    fm_synth_sounds_t, fm_synth_sounds_*
  *     dgx_ge_voice_t                      fm_synth_voice_t
  *     dgx_ge_mixer_t, dgx_ge_mixer_*      fm_synth_mixer_t, fm_synth_mixer_*
+ *     struct dgx_ge_mixer                 struct fm_synth_mixer
+ *     struct dgx_ge_music                 struct fm_synth_music
+ * A structure has one tag: in a file that includes this header before fm_synth_mixer.h, the one on the left. So a file
+ * that says struct fm_synth_mixer includes fm_synth_mixer.h and not this header.
  */
 typedef fm_synth_sounds_t dgx_ge_sounds_t;
 typedef fm_synth_voice_t  dgx_ge_voice_t;
