@@ -84,11 +84,11 @@ bool dgx_ge_layout_scene(const dgx_ge_layout_t *layout, dgx_ge_scene_t *scene, c
 int dgx_ge_layout_music_of(const dgx_ge_layout_t *layout, uint32_t *fade_ms);
 
 /*
- * Entering the scene: the music it names asked of the game's output, by its fade (dgx_ge_sound_music: the same one
+ * Entering the scene: the music it names asked of the game's output, by its fade (fm_synth_output_music: the same one
  * playing goes on), silence if it says so; one that names none leaves what plays. Called as the game enters the scene,
  * not as it lays it again (a music that has ended would start again).
  */
-void dgx_ge_layout_music(const dgx_ge_layout_t *layout, const dgx_ge_sound_t *out);
+void dgx_ge_layout_music(const dgx_ge_layout_t *layout, const fm_synth_output_t *out);
 
 /* Zone n: its place in the scene and its kind (a word of the game: <PREFIX>_ZONE_<WORD>); false: no such zone. */
 bool dgx_ge_layout_zone(const dgx_ge_layout_t *layout, int n, dgx_ge_rect_t *place, int *kind);

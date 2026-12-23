@@ -543,8 +543,8 @@ typedef enum {
     DGX_GE_ANIM_VANISH = 14, /* the actor is gone from the game (vanish): the game takes it away */
     /*
      * a music of the pack (the value: its number, <PREFIX>_MUSIC_<name>; 255: stop) for the game's output
-     * (dgx_ge_sound_music), dgx_ge_anim_said(0) the ms of its fade (0: at once); the music's level by design (the
-     * value: percent), dgx_ge_anim_said(0) the ms to reach it (dgx_ge_sound_music_level)
+     * (fm_synth_output_music), dgx_ge_anim_said(0) the ms of its fade (0: at once); the music's level by design (the
+     * value: percent), dgx_ge_anim_said(0) the ms to reach it (fm_synth_output_music_level)
      */
     DGX_GE_ANIM_MUSIC       = 15,
     DGX_GE_ANIM_MUSIC_LEVEL = 16,
@@ -568,7 +568,7 @@ int32_t dgx_ge_anim_said(int i);
  * music played or stopped with its fade (DGX_GE_ANIM_MUSIC), the music's level (DGX_GE_ANIM_MUSIC_LEVEL); false for
  * anything else, which is the game's. A game that leaves out stale sounds plays them itself before it.
  */
-bool dgx_ge_anim_said_sound(const dgx_ge_sound_t *out, dgx_ge_anim_say_t what, uint8_t value);
+bool dgx_ge_anim_said_sound(const fm_synth_output_t *out, dgx_ge_anim_say_t what, uint8_t value);
 
 /*
  * appear ... with <param> = <expression>, ...: in the say of that appear
@@ -624,10 +624,10 @@ extern void         *dgx_ge_expr_ask_ctx;
 extern const dgx_ge_input_t *dgx_ge_expr_input;
 
 /*
- * music of an expression: the music the game's output of sounds plays now (dgx_ge_sound_music_now: its number, -1
+ * music of an expression: the music the game's output of sounds plays now (fm_synth_output_music_now: its number, -1
  * none), so a script waits for one to end (goto waiting if music >= 0); the game gives its output once (NULL: -1).
  */
-extern const dgx_ge_sound_t *dgx_ge_expr_sound;
+extern const fm_synth_output_t *dgx_ge_expr_sound;
 
 /* Put an actor at x, y (pixels) into a script, from now on, its params as they start. */
 void dgx_ge_actor_start(dgx_ge_actor_t *actor, const dgx_ge_anim_t *anim, int script, int x, int y, uint32_t now_ms);

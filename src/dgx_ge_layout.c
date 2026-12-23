@@ -117,11 +117,11 @@ int dgx_ge_layout_music_of(const dgx_ge_layout_t *l, uint32_t *fade_ms)
     return !m || !(m[1] & 3) ? -1 : m[1] & 2 ? 255 : m[0];
 }
 
-void dgx_ge_layout_music(const dgx_ge_layout_t *l, const dgx_ge_sound_t *out)
+void dgx_ge_layout_music(const dgx_ge_layout_t *l, const fm_synth_output_t *out)
 {
     uint32_t  fade;
     const int music = dgx_ge_layout_music_of(l, &fade);
-    if (music >= 0) dgx_ge_sound_music(out, music, fade);
+    if (music >= 0) fm_synth_output_music(out, music, fade);
 }
 
 bool dgx_ge_layout_zone(const dgx_ge_layout_t *l, int n, dgx_ge_rect_t *place, int *kind)

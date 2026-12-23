@@ -11,7 +11,7 @@ const dgx_ge_its_t *dgx_ge_expr_its;
 dgx_ge_ask_fn       dgx_ge_expr_ask;
 void               *dgx_ge_expr_ask_ctx;
 const dgx_ge_input_t *dgx_ge_expr_input;
-const dgx_ge_sound_t *dgx_ge_expr_sound;
+const fm_synth_output_t *dgx_ge_expr_sound;
 dgx_ge_vars_t        *dgx_ge_game_vars; /* dgx_ge_game.h: here, where expressions read it, so that scripts need no more */
 
 /* Of the one found: a param, or what else ITS names; 0 when none. */
@@ -73,7 +73,7 @@ int32_t dgx_ge_expr_timer(unsigned name, uint32_t at_ms)
 
 int32_t dgx_ge_expr_music(void)
 {
-    return dgx_ge_sound_music_now(dgx_ge_expr_sound);
+    return fm_synth_output_music_now(dgx_ge_expr_sound);
 }
 
 /*

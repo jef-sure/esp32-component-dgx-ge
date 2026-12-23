@@ -267,10 +267,13 @@ p.write(os.path.join(out, "pr.pack"), os.path.join(out, "pr_pack.h"))
 with open(os.path.join(out, "pr.c"), "w") as f:
     f.write('#include "pr_pack.h"\nint hero_params = PR_ANIM_PARAMS;\n')
 cc = os.environ.get("CC", "gcc")
+# the engine's headers take in those of fm-synthesizer
+synth = os.environ.get("FM_SYNTH") or os.path.join(here, "..", "..", "..", "esp32-component-fm-synthesizer")
+includes = ["-I", os.path.join(here, "..", "..", "include"), "-I", os.path.join(synth, "include")]
 
 
 def compiles(*flags):
-    return subprocess.run([cc, "-fsyntax-only", "-I", os.path.join(here, "..", "..", "include"), "-I", out, *flags, os.path.join(out, "pr.c")],
+    return subprocess.run([cc, "-fsyntax-only", *includes, "-I", out, *flags, os.path.join(out, "pr.c")],
                           capture_output=True, text=True)
 
 
@@ -285,7 +288,7 @@ p.add_anim("HERO", "param a 0\n" + SCRIPT)  # 2, the engine's 4 enough
 p.write(os.path.join(out, "ps.pack"), os.path.join(out, "ps_pack.h"))
 with open(os.path.join(out, "ps.c"), "w") as f:
     f.write('#include "ps_pack.h"\nint hero_params = PS_ANIM_PARAMS;\n')
-r = subprocess.run([cc, "-fsyntax-only", "-I", os.path.join(here, "..", "..", "include"), "-I", out, os.path.join(out, "ps.c")], capture_output=True, text=True)
+r = subprocess.run([cc, "-fsyntax-only", *includes, "-I", out, os.path.join(out, "ps.c")], capture_output=True, text=True)
 check(r.returncode == 0, f"a pack of few params, built without them: {r.stderr[-300:]}")
 
 # the game's constants in the header, <PREFIX>_<NAME>, for its C: the numbers the scripts are given, a negative one
@@ -302,7 +305,7 @@ check(["#define K_TICK_MS 84", "#define K_ODD (-5)", "#define K_LEAST (-21474836
 with open(os.path.join(out, "k.c"), "w") as f:
     f.write('#include "k_pack.h"\n_Static_assert(K_TICK_MS == 84 && K_ODD * 2 == -10 && 0 - K_ODD == 5, "numbers");\n'
             '_Static_assert(K_LEAST == -2147483647 - 1 && K_LEAST < 0 && sizeof(K_LEAST) == sizeof(int) && K_MOST == 2147483647, "the ends");\n')
-r = subprocess.run([cc, "-fsyntax-only", "-Wall", "-Werror", "-DDGX_GE_ANIM_PARAMS=4", "-I", os.path.join(here, "..", "..", "include"), "-I", out,
+r = subprocess.run([cc, "-fsyntax-only", "-Wall", "-Werror", "-DDGX_GE_ANIM_PARAMS=4", *includes, "-I", out,
                     os.path.join(out, "k.c")], capture_output=True, text=True)
 check(r.returncode == 0, f"the constants as C reads them: {r.stderr[-300:]}")
 for bad in (2.5, "83", True, None, 2 ** 31, -2 ** 31 - 1):

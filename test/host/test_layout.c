@@ -76,7 +76,7 @@ int main(int argc, char **argv)
     /* the scene's music: the one it names and its fade, asked of the output as the game enters it; room2 names none */
     uint32_t fade = 0;
     CHECK(dgx_ge_layout_music_of(&l, &fade) == LAY_MUSIC_THEME && fade == 300 && dgx_ge_layout_music_of(&l, NULL) == LAY_MUSIC_THEME);
-    const dgx_ge_sound_t out = {.ctx = NULL, .music = asked};
+    const fm_synth_output_t out = {.ctx = NULL, .music = asked};
     dgx_ge_layout_music(&l, &out);
     CHECK(asked_music == LAY_MUSIC_THEME && asked_fade == 300);
     dgx_ge_layout_music(&l, NULL); /* no output: nothing */

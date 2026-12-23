@@ -12,7 +12,7 @@ CFLAGS  += -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare
 PYTHON  ?= python3
 BUILD   := build
 
-TESTS := test_pack test_scene test_frame test_anim test_mask test_tiles test_world test_save test_shots test_pockets test_cells test_graph test_timers test_show test_chase test_walk test_walk_bind test_dialog test_text test_label test_sound test_mixer test_music test_music_chip test_synth test_synth_chip test_synth_default test_talk_view test_crowd test_input test_layout test_hits test_now test_now_2 test_glue test_freertos test_freertos_mute test_game_vars test_orient test_keys test_going test_board test_take test_tcl_actor test_tcl_actor_alone test_tcl_parity test_scripts
+TESTS := test_pack test_scene test_frame test_anim test_mask test_tiles test_world test_save test_shots test_pockets test_cells test_graph test_timers test_show test_chase test_walk test_walk_bind test_dialog test_text test_label test_sounds test_music test_old_names test_old_names_first test_old_names_last test_talk_view test_crowd test_input test_layout test_hits test_now test_now_2 test_glue test_freertos test_game_vars test_orient test_keys test_going test_board test_take test_tcl_actor test_tcl_actor_alone test_tcl_parity test_scripts
 
 # what of DGX the engine stands on, as DGX gives it for a computer (DGX 0.8: host/dgx_host.mk, its sources by group, the
 # stubs of ESP-IDF); its fonts each test names
@@ -31,12 +31,14 @@ CPPFLAGS += -DDGX_GE_TCL_OWNER_PARAMS=$(ANIM_PARAMS)
 CPPFLAGS += -DDGX_GE_ANIM_NOW_EVENTS=4
 # the Tcl of the engine (src/dgx_ge_tcl.c) is built when a build says DGX_GE_TCL, as the host tests say it
 CPPFLAGS += -DDGX_GE_TCL=1
-# the synthesizers of music, as a game's build says them (dgx_ge_synths): all three; test_music_chip and
-# test_synth_chip are built with the chip alone (dgx_ge_synths(chip)), test_synth_default with none said (FM alone)
-SYNTHS   := -DDGX_GE_SYNTH_CHIP=1 -DDGX_GE_SYNTH_NES=1 -DDGX_GE_SYNTH_FM=1
+# fm-synthesizer, the mixer of the sounds and the music, as DGX is found: the managed component of the project the engine
+# sits in, else a checkout next to the engine's (../esp32-component-fm-synthesizer); FM_SYNTH=<path> takes another copy
+FM_SYNTH ?= $(firstword $(wildcard $(ROOT)/../../managed_components/jef-sure__fm-synthesizer) $(ROOT)/../esp32-component-fm-synthesizer)
+include $(FM_SYNTH)/host/fm_synth_host.mk
+CPPFLAGS += $(FM_SYNTH_HOST_CPPFLAGS)
+# the synthesizers of music, as a game's build says them (dgx_ge_synths): all three
+SYNTHS   := -DFM_SYNTH_CHIP=1 -DFM_SYNTH_NES=1 -DFM_SYNTH_FM=1
 CPPFLAGS += $(SYNTHS)
-NONE_CPPFLAGS = $(filter-out $(SYNTHS),$(CPPFLAGS))
-CHIP_CPPFLAGS = $(NONE_CPPFLAGS) -DDGX_GE_SYNTH_CHIP=1
 # the display input DGX-DI, as DGX is found: the managed component of the project the engine sits in, a component
 # beside the engine (named as ESP-IDF names it, or not), or a checkout next to the engine's; the join of its touch
 # with the input (dgx_ge_input_di.h) is tested then, without it that test is skipped
@@ -52,9 +54,9 @@ CPPFLAGS += $(DGX_UI_HOST_CPPFLAGS)
 UI_OBJS := $(patsubst $(DGX_UI_ROOT)/src/%.c,$(BUILD)/dgx_ui/%.o,$(DGX_UI_HOST_SRCS))
 UI_LIB  := $(BUILD)/libdgx_ui.a
 ENGINE_SRCS := $(addprefix $(ROOT)/src/, dgx_ge_image.c dgx_ge_frame.c dgx_ge_scene.c) $(UI_LIB)
-HEADERS := $(wildcard $(ROOT)/include/*.h) $(wildcard $(ROOT)/src/*.h) check.h
+HEADERS := $(wildcard $(ROOT)/include/*.h) $(wildcard $(ROOT)/src/*.h) $(wildcard $(FM_SYNTH_ROOT)/include/*.h) check.h
 
-all: $(addprefix run-, $(TESTS)) run-rules run-sprites run-scenes run-explain run-dialog-rules run-text-layout run-pack-rules run-palettes run-music-rules run-now-rules run-game-vars run-orient-rules run-keys-rules run-going-rules run-take-rules run-kinds run-translate run-new run-build-of-game run-log-statement
+all: $(addprefix run-, $(TESTS)) run-rules run-sprites run-scenes run-explain run-dialog-rules run-text-layout run-pack-rules run-palettes run-music-rules run-now-rules run-game-vars run-orient-rules run-keys-rules run-going-rules run-take-rules run-kinds run-translate run-new run-build-of-game run-old-names run-log-statement
 
 $(BUILD)/dgx_ui/%.o: $(DGX_UI_ROOT)/src/%.c | $(BUILD)
 	@mkdir -p $(dir $@)
@@ -147,23 +149,11 @@ run-test_label: $(BUILD)/test_label
 run-test_input: $(BUILD)/test_input
 	./$(BUILD)/test_input
 
-run-test_sound: $(BUILD)/test_sound
-	./$(BUILD)/test_sound
-
-run-test_mixer: $(BUILD)/test_mixer
-	./$< $(BUILD)/test.pack
+run-test_sounds: $(BUILD)/test_sounds $(BUILD)/test.pack $(BUILD)/synth/synth.sounds
+	./$(BUILD)/test_sounds $(BUILD)/test.pack $(BUILD)/synth/synth.sounds
 
 run-test_music: $(BUILD)/test_music
 	./$< $(BUILD)/music
-
-run-test_music_chip: $(BUILD)/test_music_chip
-	./$< $(BUILD)/music
-
-run-test_synth: $(BUILD)/test_synth
-	./$< $(BUILD)/synth
-
-run-test_synth_chip: $(BUILD)/test_synth_chip
-	./$< $(BUILD)/synth
 
 run-test_talk_view: $(BUILD)/test_talk_view $(BUILD)/test.pack
 	./$(BUILD)/test_talk_view $(BUILD)/test.pack
@@ -186,9 +176,6 @@ run-test_glue: $(BUILD)/test_glue $(BUILD)/test.pack $(BUILD)/few.pack
 run-test_freertos: $(BUILD)/test_freertos $(BUILD)/test.pack
 	./$(BUILD)/test_freertos $(BUILD)/test.pack
 
-run-test_freertos_mute: $(BUILD)/test_freertos_mute $(BUILD)/test.pack
-	./$(BUILD)/test_freertos_mute $(BUILD)/test.pack
-
 run-%: $(BUILD)/%
 	./$<
 
@@ -207,13 +194,32 @@ $(BUILD)/test_glue: test_glue.c $(ROOT)/src/dgx_ge_glue.c $(ROOT)/src/dgx_ge_pac
 	$(CC) $(CPPFLAGS) $(CFLAGS) test_glue.c $(ROOT)/src/dgx_ge_glue.c $(ROOT)/src/dgx_ge_pack.c $(ENGINE_SRCS) $(DGX_SRCS) -lm -o $@
 
 # the engine on FreeRTOS (dgx_ge_freertos.h), over a board of the test's own (its sound, its clock, its pause): the
-# test's stubs before DGX's (the mutex, the pause, the clock); once with sound, once without
-FREERTOS_TEST_SRCS := test_freertos.c $(ROOT)/src/dgx_ge_freertos.c $(ROOT)/src/dgx_ge_mixer.c $(ROOT)/src/dgx_ge_music.c $(ROOT)/src/dgx_ge_pack.c
-FREERTOS_TEST_DEPS := $(FREERTOS_TEST_SRCS) $(wildcard stubs/*.h stubs/*/*.h) $(BUILD)/test_pack.h $(HEADERS)
-$(BUILD)/test_freertos: $(FREERTOS_TEST_DEPS) | $(BUILD)
-	$(CC) -Istubs $(CPPFLAGS) $(CFLAGS) $(FREERTOS_TEST_SRCS) -o $@
-$(BUILD)/test_freertos_mute: $(FREERTOS_TEST_DEPS) | $(BUILD)
-	$(CC) -DBOARD_MUTE -Istubs $(CPPFLAGS) $(CFLAGS) $(FREERTOS_TEST_SRCS) -o $@
+# test's stubs before DGX's (the mutex, the pause, the clock)
+FREERTOS_SRCS := $(ROOT)/src/dgx_ge_freertos.c $(FM_SYNTH_ROOT)/src/fm_synth_freertos.c $(FM_SYNTH_HOST_SRCS)
+FREERTOS_DEPS := $(FREERTOS_SRCS) $(wildcard stubs/*.h stubs/*/*.h) $(HEADERS)
+$(BUILD)/test_freertos: test_freertos.c $(FREERTOS_DEPS) $(ROOT)/src/dgx_ge_pack.c $(BUILD)/test_pack.h | $(BUILD)
+	$(CC) -Istubs $(CPPFLAGS) $(CFLAGS) test_freertos.c $(FREERTOS_SRCS) $(ROOT)/src/dgx_ge_pack.c -o $@ -pthread
+
+# the names the sound of the engine had up to 0.7: a program of them alone, with the headers of fm-synthesizer before
+# them and after; as C linked, as C and as C++ checked in the languages ESP-IDF builds in, no warning let by. The
+# synthesizers: none said, the chip alone (as dgx_ge_synths(chip) says it), all three
+OLD_NAMES_CPPFLAGS = -Istubs $(filter-out $(SYNTHS),$(CPPFLAGS))
+$(BUILD)/test_old_names: test_old_names.c $(FREERTOS_DEPS) | $(BUILD)
+	$(CC) $(OLD_NAMES_CPPFLAGS) $(CFLAGS) -Werror test_old_names.c $(FREERTOS_SRCS) -o $@ -pthread
+$(BUILD)/test_old_names_first: test_old_names.c $(FREERTOS_DEPS) | $(BUILD)
+	$(CC) -DNEW_NAMES=1 $(OLD_NAMES_CPPFLAGS) -DFM_SYNTH_CHIP=1 -DDGX_GE_SYNTH_CHIP=1 $(CFLAGS) -Werror test_old_names.c $(FREERTOS_SRCS) -o $@ -pthread
+$(BUILD)/test_old_names_last: test_old_names.c $(FREERTOS_DEPS) | $(BUILD)
+	$(CC) -DNEW_NAMES=2 $(OLD_NAMES_CPPFLAGS) $(SYNTHS) $(CFLAGS) -Werror test_old_names.c $(FREERTOS_SRCS) -o $@ -pthread
+
+OLD_NAMES_C    = $(CC) -Wall -Wextra -Werror -Wno-unused-parameter -Wno-sign-compare -Istubs $(CPPFLAGS) -fsyntax-only
+OLD_NAMES_CXX  = $(CXX) -Wall -Wextra -Werror -Wno-unused-parameter -Wno-sign-compare -Wno-missing-field-initializers -Istubs $(CPPFLAGS) -x c++ -fsyntax-only
+run-old-names:
+	@set -e; for as in "-DNEW_NAMES=0 test_old_names.c" "-DNEW_NAMES=1 test_old_names.c" "-DNEW_NAMES=2 test_old_names.c" \
+	    "-DNEW_NAMES=1 -DBACKWARDS test_old_names.c" "-DBACKWARDS test_old_names.c" test_old_names_anim.c "-DFROM_LAYOUT test_old_names_anim.c"; do \
+	    for std in gnu11 gnu23; do $(OLD_NAMES_C) -std=$$std $$as; done; \
+	    for std in gnu++20 gnu++26; do $(OLD_NAMES_CXX) -std=$$std $$as; done; \
+	done
+	@echo "test_old_names.c, test_old_names_anim.c: ok in C and in C++"
 
 $(BUILD)/test_scene: test_scene.c $(ENGINE_SRCS) $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) test_scene.c $(ENGINE_SRCS) $(DGX_SRCS) -lm -o $@
@@ -256,14 +262,14 @@ $(BUILD):
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all clean run-log-statement run-rules run-explain run-dialog-rules run-text-layout run-pack-rules run-music-rules run-now-rules run-game-vars run-palettes run-orient-rules run-build-of-game
+.PHONY: all clean run-log-statement run-old-names run-rules run-explain run-dialog-rules run-text-layout run-pack-rules run-music-rules run-now-rules run-game-vars run-palettes run-orient-rules run-build-of-game
 
 # dgx_ge_now_events of project_include.cmake, by cmake -P
 run-now-rules:
 	$(PYTHON) -I test_now_events.py
 
 run-pack-rules: | $(BUILD)
-	CC=$(CC) $(PYTHON) -I test_pack_rules.py
+	CC=$(CC) FM_SYNTH=$(FM_SYNTH_ROOT) $(PYTHON) -I test_pack_rules.py
 
 # a set of a ready palette (tools/palettes/, a document's palettes): the packer brings the pictures' colors to it
 run-palettes: | $(BUILD)
@@ -395,36 +401,23 @@ $(BUILD)/test_dialog: test_dialog.c $(ROOT)/src/dgx_ge_dialog.c $(ANIM_SRCS) $(R
 $(BUILD)/test_game_vars: test_game_vars.c $(ROOT)/src/dgx_ge_dialog.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) test_game_vars.c $(ROOT)/src/dgx_ge_dialog.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c -lm -o $@
 
-$(BUILD)/test_sound: test_sound.c $(HEADERS) | $(BUILD)
-	$(CC) $(CPPFLAGS) $(CFLAGS) test_sound.c -o $@
-
-$(BUILD)/test_mixer: test_mixer.c $(ROOT)/src/dgx_ge_mixer.c $(ROOT)/src/dgx_ge_music.c $(ROOT)/src/dgx_ge_pack.c $(BUILD)/test_pack.h $(BUILD)/test_sounds.h $(HEADERS) | $(BUILD)
-	$(CC) $(CPPFLAGS) $(CFLAGS) test_mixer.c $(ROOT)/src/dgx_ge_mixer.c $(ROOT)/src/dgx_ge_music.c $(ROOT)/src/dgx_ge_pack.c -o $@ -pthread
-
-# music by notes: its pack (the songs with the sounds, apart), the mixer playing them, a script waiting on one
-$(BUILD)/music/music.pack $(BUILD)/music/music_pack.h $(BUILD)/music/music.sounds &: make_music_pack.py $(ROOT)/tools/dgx_ge_pack.py $(ROOT)/tools/dgx_ge_music.py $(ROOT)/tools/dgx_ge_anim.py | $(BUILD)
-	$(PYTHON) -I make_music_pack.py $(BUILD)/music
-
-$(BUILD)/test_music: test_music.c $(ROOT)/src/dgx_ge_mixer.c $(ROOT)/src/dgx_ge_music.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(BUILD)/music/music_pack.h $(HEADERS) | $(BUILD)
-	$(CC) $(CPPFLAGS) -I$(BUILD)/music $(CFLAGS) test_music.c $(ROOT)/src/dgx_ge_mixer.c $(ROOT)/src/dgx_ge_music.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c -lm -o $@
-
-$(BUILD)/test_music_chip: test_music.c $(ROOT)/src/dgx_ge_mixer.c $(ROOT)/src/dgx_ge_music.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(BUILD)/music/music_pack.h $(HEADERS) | $(BUILD)
-	$(CC) $(CHIP_CPPFLAGS) -I$(BUILD)/music $(CFLAGS) test_music.c $(ROOT)/src/dgx_ge_mixer.c $(ROOT)/src/dgx_ge_music.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c -lm -o $@
-
-# the synthesizers: songs of each, the selection, a song alone; with the chip alone, a song of FM silent
+# the sounds and the songs of packs, as the packer made them, in the mixer of fm-synthesizer
 $(BUILD)/synth/synth.pack $(BUILD)/synth/synth_pack.h $(BUILD)/synth/synth.sounds &: make_synth_pack.py $(ROOT)/tools/dgx_ge_pack.py $(ROOT)/tools/dgx_ge_music.py $(wildcard $(ROOT)/tools/music_sets/*.mml) | $(BUILD)
 	$(PYTHON) -I make_synth_pack.py $(BUILD)/synth
 
-SYNTH_DEPS := test_synth.c $(ROOT)/src/dgx_ge_mixer.c $(ROOT)/src/dgx_ge_music.c $(ROOT)/src/dgx_ge_pack.c $(BUILD)/synth/synth_pack.h $(HEADERS)
-$(BUILD)/test_synth: $(SYNTH_DEPS) | $(BUILD)
-	$(CC) $(CPPFLAGS) -I$(BUILD)/synth $(CFLAGS) test_synth.c $(ROOT)/src/dgx_ge_mixer.c $(ROOT)/src/dgx_ge_music.c $(ROOT)/src/dgx_ge_pack.c -lm -o $@
+$(BUILD)/test_sounds: test_sounds.c $(FM_SYNTH_HOST_SRCS) $(ROOT)/src/dgx_ge_pack.c $(BUILD)/test_pack.h $(BUILD)/test_sounds.h $(BUILD)/synth/synth_pack.h $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) -I$(BUILD)/synth $(CFLAGS) test_sounds.c $(FM_SYNTH_HOST_SRCS) $(ROOT)/src/dgx_ge_pack.c -o $@
 
-$(BUILD)/test_synth_chip: $(SYNTH_DEPS) | $(BUILD)
-	$(CC) $(CHIP_CPPFLAGS) -I$(BUILD)/synth $(CFLAGS) test_synth.c $(ROOT)/src/dgx_ge_mixer.c $(ROOT)/src/dgx_ge_music.c $(ROOT)/src/dgx_ge_pack.c -lm -o $@
+# music and scripts: a pack (the songs with the sounds, apart), a script playing its musics and waiting on one
+$(BUILD)/music/music.pack $(BUILD)/music/music_pack.h $(BUILD)/music/music.sounds &: make_music_pack.py $(ROOT)/tools/dgx_ge_pack.py $(ROOT)/tools/dgx_ge_music.py $(ROOT)/tools/dgx_ge_anim.py | $(BUILD)
+	$(PYTHON) -I make_music_pack.py $(BUILD)/music
+
+$(BUILD)/test_music: test_music.c $(FM_SYNTH_HOST_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(BUILD)/music/music_pack.h $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) -I$(BUILD)/music $(CFLAGS) test_music.c $(FM_SYNTH_HOST_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c -lm -o $@
 
 run-music-rules:
 	$(PYTHON) -I test_music.py
-	$(PYTHON) -I test_synths.py
+	FM_SYNTH=$(FM_SYNTH_ROOT) $(PYTHON) -I test_synths.py
 
 $(BUILD)/test_input: test_input.c $(ROOT)/src/dgx_ge_input.c $(DI_SRCS) $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(DI_FLAGS) $(CFLAGS) test_input.c $(ROOT)/src/dgx_ge_input.c $(DI_SRCS) -lm -o $@
@@ -442,10 +435,6 @@ $(BUILD)/text_lay: text_lay.c $(ROOT)/src/dgx_ge_text.c $(HEADERS) | $(BUILD)
 TALK_DI := $(if $(DI),-DTEST_DI=1 $(DI_FLAGS) $(ROOT)/src/dgx_ge_di.c $(addprefix $(DI)/src/,dgx_di_keyboard.c dgx_di_keyboard_layouts.c dgx_di_pad.c dgx_di_pad_layouts.c dgx_di_pointer.c dgx_di_rects.c dgx_di_touch.c))
 $(BUILD)/test_talk_view: test_talk_view.c $(ROOT)/src/dgx_ge_input.c $(ROOT)/src/dgx_ge_talk_view.c $(ROOT)/src/dgx_ge_text.c $(ROOT)/src/dgx_ge_dialog.c $(ROOT)/src/dgx_ge_di.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) test_talk_view.c $(ROOT)/src/dgx_ge_input.c $(ROOT)/src/dgx_ge_talk_view.c $(ROOT)/src/dgx_ge_text.c $(ROOT)/src/dgx_ge_dialog.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(ENGINE_SRCS) $(DGX_SRCS) $(DGX)/src/fonts/TerminusTTFMedium12.c $(DGX)/src/fonts/font0ss.c $(TALK_DI) -lm -o $@
-
-# none said: FM alone, as a build of a game that does not call dgx_ge_synths
-$(BUILD)/test_synth_default: test_synth_default.c $(ROOT)/include/dgx_ge_synth.h | $(BUILD)
-	$(CC) $(NONE_CPPFLAGS) $(CFLAGS) test_synth_default.c -o $@
 
 # the packer, for the packs with scripts in Tcl
 PACK_TOOLS := $(addprefix $(ROOT)/tools/, dgx_ge_pack.py dgx_ge_anim.py dgx_ge_dialog.py dgx_ge_graph.py dgx_ge_tcl.py)

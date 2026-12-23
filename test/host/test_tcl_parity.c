@@ -971,7 +971,7 @@ static void stale_numbers(void)
 static void nothing_to_ask(void)
 {
     const dgx_ge_timers_t *const seen  = dgx_ge_timers_seen;
-    const dgx_ge_sound_t *const  sound = dgx_ge_expr_sound;
+    const fm_synth_output_t *const sound = dgx_ge_expr_sound;
     static const char *const     asking[] = {"dice", "edges", "asks", "keys", "waits", "bag", "wanders", "senses"};
 
     dgx_ge_timers_seen = NULL, dgx_ge_expr_sound = NULL, dgx_ge_expr_input = NULL, dgx_ge_expr_ask = NULL;
@@ -1318,7 +1318,7 @@ int main(int argc, char **argv)
     CHECK(dgx_ge_game_vars_link(&tcl, &store_tcl.vars, &game_desc));
     CHECK(dgx_tcl_load(&tcl, module, size, &unit) == DGX_TCL_OK);
 
-    const dgx_ge_sound_t sound = {.ctx = &music_playing, .music_now = music_now};
+    const fm_synth_output_t sound = {.ctx = &music_playing, .music_now = music_now};
     CHECK(dgx_ge_timers_init(&timers, 1, NULL, NULL));
     dgx_ge_timers_seen  = &timers;
     dgx_ge_expr_sound   = &sound;

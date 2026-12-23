@@ -1,14 +1,11 @@
 /*
- * What the engine gives every game alike on FreeRTOS (dgx_ge_freertos.h), over a board of its own here: the sound
- * started from a blob SOUNDS (dgx_ge_sound_open: the mixer at the board's rate and volume, under a lock, the source of
- * the board's task; none when the board has no sound, the blob is none or not SOUNDS, the voices do not fit, its task
- * does not start) and the end of a pass of the loop (dgx_ge_pace) against the line every game wrote, with the clock
- * and vTaskDelay the board's. Built twice: a board with sound, and one without (BOARD_MUTE). The mutex of FreeRTOS is
- * the stub's, stubs/freertos/semphr.h.
+ * What the engine gives every game alike on FreeRTOS (dgx_ge_freertos.h), over a board of the test's own: the end of a
+ * pass of the loop (dgx_ge_pace) against the line every game wrote, with the clock and vTaskDelay the board's; and a sound
+ * of a pack started and played as a game of 0.7 does it, by the names of then. (The start of a sound is fm-synthesizer's,
+ * and so are the tests of all it does.) The mutex of FreeRTOS is the stub's, stubs/freertos/semphr.h.
  */
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 
 #include "check.h"
 #include "dgx_ge_freertos.h"
@@ -16,24 +13,15 @@
 #include "freertos/task.h"
 #include "test_pack.h"
 
-#ifdef BOARD_MUTE
-const uint32_t board_sound_rate = 0;
-#else
-const uint32_t board_sound_rate = 22050;
-#endif
-const uint8_t board_sound_volume = 77;
-
-/* the board's task: started or not, where it takes its samples */
-static bool                  starts = true;
-static int                   started;
+/* the board's task: where it takes its samples */
 static dgx_ge_sound_source_t source;
 static void                 *given;
 
 static bool board_sound_start(dgx_ge_sound_source_t from, void *ctx, uint32_t *rate_out)
 {
-    ++started, source = from, given = ctx;
-    CHECK(!rate_out); /* the engine was told the rate */
-    return starts;
+    (void)rate_out;
+    source = from, given = ctx;
+    return true;
 }
 
 /* the board's clock and its pause: so many microseconds now, the ticks the loop gave */
@@ -66,50 +54,24 @@ static uint8_t *read_file(const char *path, size_t *size)
 
 static void test_sound(const dgx_ge_pack_t *pack)
 {
-    size_t          size;
-    const uint8_t  *blob = dgx_ge_pack_blob(pack, TEST_BLOB_SOUNDS, &size);
-    dgx_ge_mixer_t  mixer;
-    dgx_ge_sounds_t sounds;
-    CHECK(blob);
-    memset(&mixer, 0, sizeof mixer);
-    dgx_ge_sound_t sound = dgx_ge_sound_open(&mixer, &sounds, blob, size, 3, board_sound_rate, board_sound_volume, board_sound_start);
-#ifdef BOARD_MUTE
-    /* no sound on the board: nothing opened, nothing started, nothing kept */
-    CHECK(!sound.play && !sound.stop && !started && !mixer.voices);
-#else
-    CHECK(sound.play && sound.ctx == &mixer && started == 1 && given == &mixer);
-    CHECK(sounds.count == TEST_SOUND_COUNT && mixer.sounds == &sounds && mixer.voice_count == 3 && mixer.rate == 22050 && mixer.channels == 1);
-    CHECK(mixer.volume == board_sound_volume && mixer.lock);
-    /* it plays through the mixer: a voice taken */
-    dgx_ge_sound_play(&sound, TEST_SOUND_TONE);
-    int busy = 0;
-    for (int i = 0; i < mixer.voice_count; ++i) busy += mixer.voices[i].data != NULL;
-    CHECK(busy == 1);
-    /* the board's task takes the mixer's samples through the source: the tone sounds */
-    int16_t samples[64];
-    memset(samples, 0, sizeof samples);
-    CHECK(source);
-    source(given, samples, 64);
-    int loud = 0;
-    for (int i = 0; i < 64; ++i) loud += samples[i] != 0;
-    CHECK(loud > 0);
+    static dgx_ge_mixer_t  mixer;
+    static dgx_ge_sounds_t sounds;
+    size_t                 size;
+    const uint8_t         *blob  = dgx_ge_pack_blob(pack, TEST_BLOB_SOUNDS, &size);
+    dgx_ge_sound_t         sound = dgx_ge_sound_open(&mixer, &sounds, blob, size, 3, 8000, 255, board_sound_start);
+    CHECK(sound.play && given == &mixer && sounds.count == TEST_SOUND_COUNT);
+    dgx_ge_sound_play(&sound, TEST_SOUND_HUM);
+    int16_t samples[4] = {0};
+    if (source) source(given, samples, 4);
+    CHECK(samples[0] == 256 && samples[1] == 512 && samples[2] == 768 && samples[3] == 1024); /* its samples (make_test_pack.py) */
+    dgx_ge_sound_stop(&sound, -1);
+    CHECK(!dgx_ge_mixer_busy(&mixer));
+    /* a blob of the pack that is not SOUNDS: no output, and its calls do nothing */
     dgx_ge_mixer_free(&mixer);
-
-    /* its task does not start: the mixer given back, no output */
-    starts = false, started = 0;
-    memset(&mixer, 0, sizeof mixer);
-    sound = dgx_ge_sound_open(&mixer, &sounds, blob, size, 3, board_sound_rate, board_sound_volume, board_sound_start);
-    CHECK(!sound.play && started == 1 && !mixer.voices && !mixer.lock);
-    starts = true, started = 0;
-#endif
-    /* no blob, one that is not SOUNDS, no voices: none, the board's task never started */
-    memset(&mixer, 0, sizeof mixer);
-    CHECK(!dgx_ge_sound_open(&mixer, &sounds, NULL, 0, 3, board_sound_rate, board_sound_volume, board_sound_start).play && !started);
-    const uint8_t *other = dgx_ge_pack_blob(pack, TEST_BLOB_SHOW, &size);
-    CHECK(other && !dgx_ge_sound_open(&mixer, &sounds, other, size, 3, board_sound_rate, board_sound_volume, board_sound_start).play && !started);
-    CHECK(!dgx_ge_sound_open(&mixer, &sounds, blob, 1, 3, board_sound_rate, board_sound_volume, board_sound_start).play && !started);
-    blob = dgx_ge_pack_blob(pack, TEST_BLOB_SOUNDS, &size);
-    CHECK(!dgx_ge_sound_open(&mixer, &sounds, blob, size, 0, board_sound_rate, board_sound_volume, board_sound_start).play && !started && !mixer.voices);
+    blob  = dgx_ge_pack_blob(pack, TEST_BLOB_SHOW, &size);
+    sound = dgx_ge_sound_open(&mixer, &sounds, blob, size, 3, 8000, 255, board_sound_start);
+    CHECK(blob && !sound.play);
+    dgx_ge_sound_play(&sound, TEST_SOUND_HUM);
 }
 
 static void test_pace(void)

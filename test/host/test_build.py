@@ -152,7 +152,7 @@ with tempfile.TemporaryDirectory() as tmp:
     linked, another = os.path.join(tmp, "linked"), os.path.join(tmp, "another")
     os.symlink(ROOT, linked)
     os.makedirs(another)
-    ENGINE = ("function(idf_component_register)\n    set(COMPONENT_LIB ${COMPONENT_NAME} PARENT_SCOPE)\n    list(JOIN ARGV \" \" words)\n"
+    ENGINE = ("function(idf_component_register)\n    file(APPEND ${CMAKE_BINARY_DIR}/requires \"${ARGV}\\n\")\n    set(COMPONENT_LIB ${COMPONENT_NAME} PARENT_SCOPE)\n    list(JOIN ARGV \" \" words)\n"
               "    file(WRITE ${CMAKE_BINARY_DIR}/${COMPONENT_NAME}.c \"\")\n    add_library(${COMPONENT_NAME} ${CMAKE_BINARY_DIR}/${COMPONENT_NAME}.c)\n"
               "    if(words MATCHES dgx_ge_tcl.c)\n        file(APPEND ${CMAKE_BINARY_DIR}/whole \"${COMPONENT_NAME} \")\n    endif()\nendfunction()\n"
               "function(dgx_tcl_commands file how)\n    get_filename_component(n ${file} NAME)\n    file(APPEND ${CMAKE_BINARY_DIR}/described \"${n} ${how} \")\nendfunction()\n")
@@ -167,6 +167,11 @@ with tempfile.TemporaryDirectory() as tmp:
         if ok:
             told = [open(os.path.join(p.build, f)).read() for f in ("whole", "described")]
             check(told == [whole, COMMANDS], f"the engine {name}: {told}")
+            # what a game gets of the engine it gets of its folder too: the headers of fm-synthesizer, which the engine's include
+            with open(os.path.join(p.build, "requires")) as f:
+                asked = [line.split("REQUIRES;", 1)[1].split(";") for line in f.read().splitlines()]
+            check(len(asked) == len(parts) and all({"jef-sure__dgx", "jef-sure__dgx-ui", "jef-sure__fm-synthesizer"} <= set(a) for a in asked),
+                  f"the engine {name} requires: {asked}")
     p = project("two_engines", ENGINE + f'set_property(GLOBAL PROPERTY DIR_OF_jef-sure__dgx-ge "{another}")\n'
                 "idf_build_set_property(BUILD_COMPONENTS \"engine;jef-sure__dgx-ge\")\n"
                 f'set(COMPONENT_NAME engine)\ninclude("{ROOT}/CMakeLists.txt")\n')

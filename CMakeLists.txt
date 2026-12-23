@@ -15,17 +15,18 @@ if(CONFIG_DGX_GE_TCL AND NOT COMPONENT_NAME STREQUAL "jef-sure__dgx-ge")
 		if(NOT linked STREQUAL here)
 			message(FATAL_ERROR "two engines DGX-GE in this build: ${here} (the component ${COMPONENT_NAME}) and ${linked} (jef-sure__dgx-ge). Leave one: a checkout of your own goes in as components/jef-sure__dgx-ge")
 		endif()
-		idf_component_register(INCLUDE_DIRS "include" REQUIRES jef-sure__dgx jef-sure__dgx-ui esp_timer)
+		idf_component_register(INCLUDE_DIRS "include" REQUIRES jef-sure__dgx jef-sure__dgx-ui jef-sure__fm-synthesizer esp_timer)
 		return()
 	endif()
 endif()
 
 idf_component_register(
-	SRCS "src/dgx_ge_image.c" "src/dgx_ge_frame.c" "src/dgx_ge_scene.c" "src/dgx_ge_pack.c" "src/dgx_ge_anim.c" "src/dgx_ge_input.c" "src/dgx_ge_mask.c" "src/dgx_ge_tiles.c" "src/dgx_ge_expr.c" "src/dgx_ge_world.c" "src/dgx_ge_shots.c" "src/dgx_ge_pockets.c" "src/dgx_ge_dialog.c" "src/dgx_ge_text.c" "src/dgx_ge_talk_view.c" "src/dgx_ge_cells.c" "src/dgx_ge_links.c" "src/dgx_ge_graph.c" "src/dgx_ge_game.c" "src/dgx_ge_timers.c" "src/dgx_ge_show.c" "src/dgx_ge_chase.c" "src/dgx_ge_walk.c" "src/dgx_ge_label.c" "src/dgx_ge_save.c" "src/dgx_ge_crowd.c" "src/dgx_ge_mixer.c" "src/dgx_ge_music.c" "src/dgx_ge_layout.c" "src/dgx_ge_glue.c" "src/dgx_ge_freertos.c" "src/dgx_ge_scripts.c" "src/dgx_ge_tcl.c"
+	SRCS "src/dgx_ge_image.c" "src/dgx_ge_frame.c" "src/dgx_ge_scene.c" "src/dgx_ge_pack.c" "src/dgx_ge_anim.c" "src/dgx_ge_input.c" "src/dgx_ge_mask.c" "src/dgx_ge_tiles.c" "src/dgx_ge_expr.c" "src/dgx_ge_world.c" "src/dgx_ge_shots.c" "src/dgx_ge_pockets.c" "src/dgx_ge_dialog.c" "src/dgx_ge_text.c" "src/dgx_ge_talk_view.c" "src/dgx_ge_cells.c" "src/dgx_ge_links.c" "src/dgx_ge_graph.c" "src/dgx_ge_game.c" "src/dgx_ge_timers.c" "src/dgx_ge_show.c" "src/dgx_ge_chase.c" "src/dgx_ge_walk.c" "src/dgx_ge_label.c" "src/dgx_ge_save.c" "src/dgx_ge_crowd.c" "src/dgx_ge_layout.c" "src/dgx_ge_glue.c" "src/dgx_ge_freertos.c" "src/dgx_ge_scripts.c" "src/dgx_ge_tcl.c"
 	INCLUDE_DIRS "include"
-	# esp_timer: the loop paced by its clock (dgx_ge_pace); FreeRTOS, the lock of the sound, ESP-IDF's always. Not
-	# src/dgx_ge_di.c, the touch of the display as the game's: DGX-DI's, a game that has it compiles it (dgx_ge_di.cmake)
-	REQUIRES jef-sure__dgx jef-sure__dgx-ui esp_timer
+	# jef-sure__fm-synthesizer: the sound of the game, its headers a part of the engine's. esp_timer: the loop paced by its
+	# clock (dgx_ge_pace). Not src/dgx_ge_di.c, the touch of the display as the game's: DGX-DI's, a game that has it
+	# compiles it (dgx_ge_di.cmake)
+	REQUIRES jef-sure__dgx jef-sure__dgx-ui jef-sure__fm-synthesizer esp_timer
 )
 # The expression machine picks a step by one switch on dense codes: a table of jumps, not a tree of comparisons.
 # ESP-IDF turns tables of jumps off for everything (a table in flash breaks code that must run from IRAM while the

@@ -227,7 +227,7 @@ static bool played(const char *kind, int blob, int script, int event)
     char                 run[128];
     const dgx_ge_anim_t *a = dgx_ge_kind(&was.kinds, blob), *b = dgx_ge_kind(&now.kinds, blob);
     int                  music = -1;
-    const dgx_ge_sound_t sound = {.ctx = &music, .music_now = music_now};
+    const fm_synth_output_t sound = {.ctx = &music, .music_now = music_now};
 
     snprintf(run, sizeof run, "%s script %d event %d", kind, script, event);
     if (!a || !b || a->is_tcl || !b->is_tcl) return fprintf(stderr, "%s: not a kind of each machine\n", kind), false;

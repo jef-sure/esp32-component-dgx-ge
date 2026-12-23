@@ -222,34 +222,46 @@ with tempfile.TemporaryDirectory() as tmp:
     r = subprocess.run([sys.executable, "-I", tool, src, "--synth", "chip"], capture_output=True, text=True)
     check(r.returncode == 1 and "of the fm" in r.stderr, f"the command line's error: {r.stderr}")
 
-# dgx_ge_synths of project_include.cmake: DGX_GE_SYNTH_<NAME>=1 for each, said once, chip|nes|fm each once
-INCLUDE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "project_include.cmake")
+# dgx_ge_synths of project_include.cmake: the list handed to fm_synth_use of fm-synthesizer, FM_SYNTH_<NAME>=1 for each,
+# and DGX_GE_SYNTH_<NAME>=1 for the code of a game of 0.7; said once, chip|nes|fm each once, an error by the name written.
+# Before project() (dgx_ge.cmake) fm-synthesizer is not in the build yet: the same comes of it
+HERE = os.path.dirname(os.path.abspath(__file__))
+INCLUDE = os.path.join(HERE, "..", "..", "project_include.cmake")
+FM_SYNTH = os.environ.get("FM_SYNTH") or os.path.join(HERE, "..", "..", "..", "esp32-component-fm-synthesizer")
+FM_INCLUDE = os.path.join(FM_SYNTH, "project_include.cmake")
 
 
-def configure(*calls):
+def configure(*calls, early=False):
     with tempfile.TemporaryDirectory() as tmp:
         script = os.path.join(tmp, "t.cmake")
         with open(script, "w") as fh:
             fh.write("function(idf_build_get_property var prop)\n    get_property(v GLOBAL PROPERTY IDF_BUILD_${prop})\n"
                      "    set(${var} \"${v}\" PARENT_SCOPE)\nendfunction()\n"
                      "function(idf_build_set_property prop value)\n    set_property(GLOBAL APPEND PROPERTY IDF_BUILD_${prop} \"${value}\")\n"
-                     f"endfunction()\ninclude(\"{INCLUDE}\")\n" + "".join(f"{c}\n" for c in calls) +
+                     f"endfunction()\ninclude(\"{INCLUDE}\")\n" + ("" if early else f"include(\"{FM_INCLUDE}\")\n") + "".join(f"{c}\n" for c in calls) +
                      "get_property(v GLOBAL PROPERTY IDF_BUILD_COMPILE_DEFINITIONS)\nmessage(\"DEFS=${v}\")\n")
         r = subprocess.run(["cmake", "-P", script], capture_output=True, text=True)
         defs = [line[5:] for line in r.stderr.splitlines() if line.startswith("DEFS=")]
-        return r.returncode, defs[0].split(";") if defs and defs[0] else [], r.stderr
+        return r.returncode, sorted(defs[0].split(";")) if defs and defs[0] else [], r.stderr
 
 
 if shutil.which("cmake"):
-    rc, defs, said = configure("dgx_ge_synths(chip fm)")
-    check(rc == 0 and defs == ["DGX_GE_SYNTH_CHIP=1", "DGX_GE_SYNTH_FM=1"], f"dgx_ge_synths(chip fm): {rc} {defs} {said[-300:]}")
-    rc, defs, said = configure("dgx_ge_synths(nes)")
-    check(rc == 0 and defs == ["DGX_GE_SYNTH_NES=1"], f"dgx_ge_synths(nes): {defs}")
-    for bad in ("", "opl", "chip chip", "FM"):
-        rc, defs, said = configure(f"dgx_ge_synths({bad})")
-        check(rc != 0 and not defs, f"dgx_ge_synths({bad}): {rc} {defs}")
-    rc, defs, said = configure("dgx_ge_synths(chip)", "dgx_ge_synths(fm)")
-    check(rc != 0 and "said already" in said, f"said twice: {said[-300:]}")
+    for early in (False, True):
+        rc, defs, said = configure("dgx_ge_synths(chip fm)", early=early)
+        check(rc == 0 and defs == ["DGX_GE_SYNTH_CHIP=1", "DGX_GE_SYNTH_FM=1", "FM_SYNTH_CHIP=1", "FM_SYNTH_FM=1"],
+              f"dgx_ge_synths(chip fm), early {early}: {rc} {defs} {said[-300:]}")
+        rc, defs, said = configure("dgx_ge_synths(nes)", early=early)
+        check(rc == 0 and defs == ["DGX_GE_SYNTH_NES=1", "FM_SYNTH_NES=1"], f"dgx_ge_synths(nes), early {early}: {defs}")
+        for bad, words in (("", "one synthesizer at least"), ("opl", "not opl"), ("chip chip", "not chip"), ("FM", "not FM"), ("nes opl", "not opl")):
+            rc, defs, said = configure(f"dgx_ge_synths({bad})", early=early)
+            given = bad.replace(" ", ";")
+            check(rc != 0 and not defs and f"dgx_ge_synths({given})" in said and words in " ".join(said.split()) and "fm_synth_use(" not in said,
+                  f"dgx_ge_synths({bad}), early {early}: {rc} {defs} {said[-300:]}")
+        rc, defs, said = configure("dgx_ge_synths(chip)", "dgx_ge_synths(fm)", early=early)
+        check(rc != 0 and "dgx_ge_synths(fm)" in said and "said already" in said, f"said twice, early {early}: {said[-300:]}")
+    for calls in (("fm_synth_use(chip)", "dgx_ge_synths(fm)"), ("dgx_ge_synths(fm)", "fm_synth_use(chip)")):
+        rc, defs, said = configure(*calls)
+        check(rc != 0 and calls[1].strip() in said and "said already" in said, f"said by both names: {said[-300:]}")
 else:
     print("test_synths.py: dgx_ge_synths skipped (no cmake)")
 

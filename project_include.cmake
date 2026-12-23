@@ -175,18 +175,16 @@ function(dgx_ge_now_events n)
     idf_build_set_property(COMPILE_DEFINITIONS "DGX_GE_ANIM_NOW_EVENTS=${n}" APPEND)
 endfunction()
 
-# dgx_ge_synths(<name>...): the synthesizers of music by notes the build carries: chip, nes, fm (one or more; those
-# left out are not in the firmware). A song of one left out plays nothing, and the mixer says so once in the log. Not
-# said: FM alone, the synthesizer a song has when it names none (dgx_ge_synth.h). The whole build gets DGX_GE_SYNTH_<NAME>=1 for each; a channel's state is as
-# large as the largest of them needs (with fm: 64 bytes, 36 without). From the game's main/CMakeLists.txt, after its
-# idf_component_register:
-#     dgx_ge_synths(chip fm)
+# dgx_ge_synths(<name>...): the synthesizers of music by notes the build carries: chip, nes, fm, one or more. It is
+# fm_synth_use of fm-synthesizer, whose project_include.cmake tells the rest, by the name the engine had for it up to 0.7:
+# kept for all of 0.8.x, it leaves in 0.9.0; write fm_synth_use(chip fm) instead. The whole build gets DGX_GE_SYNTH_<NAME>=1
+# too, for the code of a game that asks for it with no header.
 function(dgx_ge_synths)
     if(NOT ARGN)
         message(FATAL_ERROR "dgx_ge_synths(): one synthesizer at least: chip, nes, fm")
     endif()
     idf_build_get_property(defined COMPILE_DEFINITIONS)
-    if(defined MATCHES "DGX_GE_SYNTH_(CHIP|NES|FM)=")
+    if(defined MATCHES "FM_SYNTH_(CHIP|NES|FM)=")
         message(FATAL_ERROR "dgx_ge_synths(${ARGN}): said already; one set for the whole build")
     endif()
     set(seen "")
@@ -195,7 +193,16 @@ function(dgx_ge_synths)
             message(FATAL_ERROR "dgx_ge_synths(${ARGN}): chip, nes or fm, each once, not ${name}")
         endif()
         list(APPEND seen ${name})
+    endforeach()
+    if(COMMAND fm_synth_use)
+        fm_synth_use(${ARGN})
+    endif()
+    foreach(name IN LISTS ARGN)
         string(TOUPPER "${name}" upper)
         idf_build_set_property(COMPILE_DEFINITIONS "DGX_GE_SYNTH_${upper}=1" APPEND)
+        # before project() (dgx_ge.cmake) the components are not there yet: what fm_synth_use says is said here
+        if(NOT COMMAND fm_synth_use)
+            idf_build_set_property(COMPILE_DEFINITIONS "FM_SYNTH_${upper}=1" APPEND)
+        endif()
     endforeach()
 endfunction()

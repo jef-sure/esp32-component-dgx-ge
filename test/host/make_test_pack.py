@@ -1229,8 +1229,8 @@ label back
 pack.write(sys.argv[1], sys.argv[2])
 
 
-# What the samples of the ADPCM sounds decode to, by IMA ADPCM done here apart from the engine: test_mixer.c checks the
-# engine's decoder against it (and so the packer's encoder against both)
+# What the samples of the ADPCM sounds decode to, by IMA ADPCM done here apart from the mixer: test_sounds.c checks the
+# mixer's decoder against it (and so the packer's encoder against both)
 def ima_decode(state, nibbles, count):
     from dgx_ge_pack import IMA_STEPS, IMA_INDEX
     pred, index, out = state[0], state[1], []
@@ -1251,7 +1251,7 @@ side = [sum(dif[i:i + 2]) // len(dif[i:i + 2]) for i in range(0, len(dif), 2)]
 m, d = ima_decode(*ima_adpcm_stream(mid), len(mid)), ima_decode(*ima_adpcm_stream(side), len(side))
 wide = [(m[i] + d[i >> 1], m[i] - d[i >> 1]) for i in range(len(WIDE))]
 with open(os.path.join(os.path.dirname(sys.argv[2]), "test_sounds.h"), "w") as f:
-    f.write("/* made by make_test_pack.py: the sounds' samples as given and as IMA ADPCM decodes them apart from the engine */\n")
+    f.write("/* made by make_test_pack.py: the sounds' samples as given and as IMA ADPCM decodes them apart from the mixer */\n")
     f.write(f"static const int16_t tone_given[] = {{{', '.join(map(str, TONE))}}};\n")
     f.write(f"static const int16_t hum_given[] = {{{', '.join(map(str, HUM))}}};\n")
     f.write(f"static const int16_t beep_given[] = {{{', '.join(map(str, BEEP))}}};\n")

@@ -1,7 +1,7 @@
 #pragma once
 /*
  * Before DGX's stub of the same name (the Makefile puts this directory first): there a semaphore is for one thread,
- * here a mutex is a mutex of the computer, the engine's lock of the sound (dgx_ge_sound_open) as a board's task and
+ * here a mutex is a mutex of the computer, the lock of the sound (fm_synth_output_open) as a board's task and
  * the game take it. A binary semaphore as DGX's: taking one that was not given
  * would wait for ever, a mistake of the code, which ends the program.
  */

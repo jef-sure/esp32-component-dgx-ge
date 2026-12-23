@@ -270,11 +270,11 @@ int32_t dgx_ge_anim_said(int i)
     return i >= 0 && i < 4 ? said_args[i] : 0;
 }
 
-bool dgx_ge_anim_said_sound(const dgx_ge_sound_t *out, dgx_ge_anim_say_t what, uint8_t value)
+bool dgx_ge_anim_said_sound(const fm_synth_output_t *out, dgx_ge_anim_say_t what, uint8_t value)
 {
-    if (what == DGX_GE_ANIM_SOUND) dgx_ge_sound_play(out, value);
-    else if (what == DGX_GE_ANIM_MUSIC) dgx_ge_sound_music(out, value, (uint32_t)said_args[0]);
-    else if (what == DGX_GE_ANIM_MUSIC_LEVEL) dgx_ge_sound_music_level(out, value, (uint32_t)said_args[0]);
+    if (what == DGX_GE_ANIM_SOUND) fm_synth_output_play(out, value);
+    else if (what == DGX_GE_ANIM_MUSIC) fm_synth_output_music(out, value, (uint32_t)said_args[0]);
+    else if (what == DGX_GE_ANIM_MUSIC_LEVEL) fm_synth_output_music_level(out, value, (uint32_t)said_args[0]);
     else return false;
     return true;
 }
