@@ -1,6 +1,7 @@
 """
 A new game made by tools/dgx_ge_new.py: from hello, which takes the board's buttons by today's dgx_ge_board.h, with the scripts
-of its robot, which the build of the new game looks at; a copy
+of its robot, which the build of the new game looks at; the engine of the registry, or a checkout as a component by
+links to its parts, and fm-synthesizer, which comes with it, the same way when its checkout is beside the engine's; a copy
 of hello on the engine's boards of before 0.5.0 (one of their calls) refused, saying which.
 """
 import os
@@ -40,6 +41,43 @@ with tempfile.TemporaryDirectory() as out:
     check(os.path.isfile(linux) and "CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384" in open(linux).read().splitlines(), "the stack the window needs")
     with open(os.path.join(out, "game", "README.md")) as f:
         check("`sdkconfig.defaults.linux`" in f.read(), "the README of the new game tells of it")
+    # the engine and fm-synthesizer: of the registry, nothing in components/; of checkouts, a folder of the component's name
+    # there with a link to each part. (A link to the whole checkout would be two components, the link and what it leads to)
+    def game(name, engine):
+        made = subprocess.run([sys.executable, "-I", new, os.path.join(out, name), "--engine", engine], capture_output=True, text=True)
+        check(made.returncode == 0, f"{name}, --engine {engine}: {made.stderr[-400:]}")
+        with open(os.path.join(out, name, "README.md")) as f, open(os.path.join(out, name, ".gitignore")) as g:
+            told, ignored = " ".join(f.read().split()), g.read().splitlines()
+        check(all(f"components/jef-sure__{c}" in ignored and f"components/jef-sure__{c}" in told for c in ("dgx-ge", "fm-synthesizer")),
+              f"{name}: git ignores the checkouts and the README tells of them")
+        return os.path.join(out, name, "components"), told
+
+    def checkout(name, *parts):
+        for part in (".git", *parts):
+            os.makedirs(os.path.join(out, "side", name, part))
+        with open(os.path.join(out, "side", name, "idf_component.yml"), "w") as f:
+            f.write("version: 9.9.9\n")
+        return os.path.join(out, "side", name)
+
+    def linked(folder, of):
+        """The folder of a component by links to the parts of a checkout, but for what is hidden in it."""
+        parts = sorted(n for n in os.listdir(of) if not n.startswith("."))
+        return not os.path.islink(folder) and os.path.isdir(folder) and sorted(os.listdir(folder)) == parts and all(
+            os.path.islink(os.path.join(folder, n)) and os.path.samefile(os.path.join(folder, n), os.path.join(of, n)) for n in parts)
+
+    components, told = game("of_registry", "registry")
+    check(not os.path.exists(components), "the registry's: no checkouts")
+    engine = checkout("esp32-component-dgx-ge", "include", "src", "tools")
+    open(os.path.join(engine, "dgx_ge_di.cmake"), "w").close()
+    components, told = game("alone", engine)
+    check(linked(os.path.join(components, "jef-sure__dgx-ge"), engine), f"a checkout of the engine: {os.listdir(components)}")
+    check(os.listdir(components) == ["jef-sure__dgx-ge"], f"no checkout of fm-synthesizer beside it: {os.listdir(components)}")
+    synth = checkout("esp32-component-fm-synthesizer", "include", "src", "tools")
+    components, told = game("both", engine)
+    check(linked(os.path.join(components, "jef-sure__dgx-ge"), engine) and linked(os.path.join(components, "jef-sure__fm-synthesizer"), synth),
+          f"both checkouts: {os.listdir(components)}")
+    check("esp32-component-fm-synthesizer`" in told, f"the README names the checkout of fm-synthesizer: {told[-1500:]}")
+
     # a copy of hello calling a board of before 0.5.0
     old = os.path.join(out, "old")
     shutil.copytree(os.path.join(root, "examples", "hello"), old, ignore=shutil.ignore_patterns("build", "managed_components", "sdkconfig.*[!s]"))

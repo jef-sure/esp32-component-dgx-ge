@@ -278,9 +278,9 @@ gamepad's names as their bits and any other (BOOT) as A, and shows the pad
 on the display only where the board has no arrows: on the computer it has.
 
 **The sound.** A task of FreeRTOS asks the source the game gave
-`board_sound_start`, the engine's mixer, as a board's task does, and SDL
-plays what it gave. The engine's lock of the mixer is a mutex of FreeRTOS,
-as on a board. The level is the board's: `board_sound_t.mixer_volume`, in
+`board_sound_start`, the mixer of fm-synthesizer, as a board's task does, and
+SDL plays what it gave. The mixer's lock is a mutex of FreeRTOS, as on a
+board. The level is the board's: `board_sound_t.mixer_volume`, in
 percent of full scale, is the one the person chose last
 (`board_sound_volume_keep`, kept in NVS), else that of the board's speaker
 (the 10″'s 50), else 0, and then the game chooses: `hello` gives 32 of 255.
@@ -423,11 +423,13 @@ make -C esp32-component-dgx-ge/test/host
 ```
 
 They find DGX among the managed components of the project the engine lies
-in, or in a neighbouring `esp32-component-dgx`, and DGX-DI the same way.
-Another copy can be named with `DGX=<path>` and `DI=<path>`. Each test
-prints `ok`. `test_freertos` is built three times: with sound, without, and
-as the `linux` target builds the engine, its board's thread filling the
-mixer while the game plays.
+in, or in a neighbouring `esp32-component-dgx`, and DGX-DI and
+fm-synthesizer (`esp32-component-fm-synthesizer`) the same way. Another copy
+can be named with `DGX=<path>`, `DI=<path>` and `FM_SYNTH=<path>`. Each test
+prints `ok`. The mixer and the synthesizers have tests of their own in the
+repository of fm-synthesizer; here are those of what the engine makes of
+them: the sounds of a pack, the commands of the scripts, the music of a
+scene.
 
 ## 10. When something goes wrong
 
@@ -482,7 +484,10 @@ build was configured. Its own message is just above, usually a typo in a
 script or a missing picture, named with its file and line; or the
 system's python3 has no Pillow (`sudo apt install python3-pil`); or, with
 scripts in Tcl, there is no C compiler of the computer (`cc`), or DGX is older
-than those scripts need (`the scripts in Tcl need DGX 0.12.24 or newer …`).
+than those scripts need (`the scripts in Tcl need DGX 0.12.24 or newer …`);
+or, with sounds or music, the packer does not find fm-synthesizer (`no
+fm-synthesizer beside the engine …`: [workflow-en.md,
+2.1](workflow-en.md#21-a-script-of-your-own)).
 
 **`DGX_HOST_SCRIPT <file>:<line>: …`**, such as `no key of that name: the
 names are SDL's, as Left, Space, A, Left Shift`. The script has a step the

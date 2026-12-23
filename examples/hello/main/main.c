@@ -6,8 +6,8 @@
  *
  * The same file builds for every board of jef-sure/boards and for the computer, its board host (CMakeLists.txt): it
  * talks to the hardware through boards.h only, and asks for its parts by kind, never by the name of a board. What it
- * does over the board is the engine's: the touch, the pad on the display (dgx_ge_input_di.h), the sound and the pace of
- * the loop (dgx_ge_freertos.h).
+ * does over the board is the engine's: the touch, the pad on the display (dgx_ge_input_di.h), the pace of the loop
+ * (dgx_ge_pace.h); the sound is that of fm-synthesizer, which comes with the engine (fm_synth_freertos.h).
  */
 #include <stdio.h>
 
@@ -19,17 +19,18 @@
 #include "dgx_ge_anim.h"
 #include "dgx_ge_board.h"
 #include "dgx_ge_frame.h"
-#include "dgx_ge_freertos.h"
 #include "dgx_ge_glue.h"
 #include "dgx_ge_input.h"
 #include "dgx_ge_input_di.h"
 #include "dgx_ge_label.h"
-#include "dgx_ge_mixer.h"
+#include "dgx_ge_pace.h"
 #include "dgx_ge_pack.h"
 #include "dgx_ge_scene.h"
 #include "dgx_ge_scripts.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "fm_synth_freertos.h"
+#include "fm_synth_mixer.h"
 #include "fonts/TerminusTTFMedium12.h"
 #include "nvs_flash.h"
 #include "sdkconfig.h"
@@ -59,18 +60,18 @@ enum { DSI_BAND = 128 * 1024 };          /* the frame sent to a panel of MIPI-DS
 enum { TCL_MEMORY = 32 * 1024 };         /* the most of the heap the scripts may take, as they need it: the robot's take
                                             6 KB on the computer, the rest is room to write more */
 
-static dgx_ge_pack_t    pack;
-static uint8_t          maps[HELLO_SET_COLOR_COUNT]; /* the colors of the sets: indices of the frame, a byte a color */
-static const uint8_t   *map_of[HELLO_SET_COUNT];     /* where the map of each set begins in maps */
-static dgx_ge_scripts_t scripts;                     /* the scripts of the pack, and the interpreter that runs them */
-static dgx_ge_anim_t    anim;                        /* the robot's kind: its scripts, those of BOT.tcl */
-static dgx_ge_actor_t   bot;
-static dgx_ge_label_t   label;
-static dgx_ge_sounds_t  sounds;
-static dgx_ge_mixer_t   mixer;
-static dgx_ge_sound_t   sound; /* the mixer as the game's output; none: nothing plays */
-static uint32_t         hops;
-static bool             stored; /* NVS is there: the count is kept */
+static dgx_ge_pack_t     pack;
+static uint8_t           maps[HELLO_SET_COLOR_COUNT]; /* the colors of the sets: indices of the frame, a byte a color */
+static const uint8_t    *map_of[HELLO_SET_COUNT];     /* where the map of each set begins in maps */
+static dgx_ge_scripts_t  scripts;                     /* the scripts of the pack, and the interpreter that runs them */
+static dgx_ge_anim_t     anim;                        /* the robot's kind: its scripts, those of BOT.tcl */
+static dgx_ge_actor_t    bot;
+static dgx_ge_label_t    label;
+static fm_synth_sounds_t sounds;
+static fm_synth_mixer_t  mixer;
+static fm_synth_output_t sound; /* the mixer as the game's output; none: nothing plays */
+static uint32_t          hops;
+static bool              stored; /* NVS is there: the count is kept */
 
 /* The count kept over a restart, in NVS (on the computer: ESP-IDF's, its flash the file build/host/flash.bin). */
 static void hops_load(void)
@@ -107,7 +108,7 @@ static void hops_show(void)
 /* What the robot's script tells the game as it goes: a sound to play, a hop made. */
 static void say(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
 {
-    if (what == DGX_GE_ANIM_SOUND) dgx_ge_sound_play(&sound, value);
+    if (what == DGX_GE_ANIM_SOUND) fm_synth_output_play(&sound, value);
     if (what == DGX_GE_ANIM_SIGNAL && value == SIGNAL_HOPPED) {
         ++hops;
         hops_show();
@@ -170,8 +171,8 @@ void app_main(void)
     /* at the level the board tells (in percent of full scale: the one the person chose last, else its speaker's) */
     board_sound_t speaker;
     if (board_sound_init(&speaker))
-        sound = dgx_ge_sound_open(&mixer, &sounds, samples, size, 2, speaker.rate,
-                                  speaker.mixer_volume > 0 ? (uint8_t)(speaker.mixer_volume * 255 / 100) : VOLUME, board_sound_start);
+        sound = fm_synth_output_open(&mixer, &sounds, samples, size, 2, speaker.rate,
+                                     speaker.mixer_volume > 0 ? (uint8_t)(speaker.mixer_volume * 255 / 100) : VOLUME, board_sound_start);
 
     /* the pointer, where the board has one (a touch; the computer's mouse), and the pad on the display over it where the
        board has no arrows of its own (the computer's are its keys) */

@@ -173,6 +173,15 @@ pack.write_pot(os.path.join(out, "mygame.pot"))
 иначе каталог называют ему так: `DGX_DIR=<dgx> python3 tools/make_pack.py`.
 Сам компилятор собирается один раз, в `~/.cache/dgx-ge/`.
 
+Отсчёты звуков и мелодии готовят инструменты
+[fm-synthesizer](https://github.com/jef-sure/esp32-component-fm-synthesizer),
+компонента, который их и играет. Находит его упаковщик похоже: сборка ESP-IDF
+передаёт в `FM_SYNTHESIZER_DIR` ту копию, с которой собирается прошивка, а
+запущенный вручную он смотрит в `components/` проекта, рядом с движком, в
+`managed_components/` и клон `esp32-component-fm-synthesizer` рядом с клоном
+движка. Другой каталог называют сами: `FM_SYNTHESIZER_DIR=<fm-synthesizer>
+python3 tools/make_pack.py`. Пакету, где нет ни отсчётов, ни нот, он не нужен.
+
 Скрипты героя, `scripts/HERO.tcl`: он стоит, а когда игра говорит `go`,
 шагает, и каждый шаг — это звук и сигнал игре:
 
@@ -297,7 +306,7 @@ pack.write("main/assets/mygame.pack", "main/assets/mygame_pack.h")
 | `scenes` | сцены: бумага (`background`, `"#rrggbb"`; без него бумаги у сцены нет), музыка (`music` — имя мелодии или `"stop"` — тишина; без него играющая продолжается; `musicFade` — мс затухания, без него 500), слои с объектами `picture`, `actor` (у каждого `flip` и `rotation`), `zone`, `entry`; сетки плиток; выходы; связи | блоб `SCENE_<ИМЯ>` (формат — в `include/dgx_ge_layout.h`) и имена его объектов в заголовке |
 | `graph`, `maps` | граф сцен и его карты | `Graph` и `add_graph`; связи карты — `add_links` |
 | `game`, `timers`, `sounds`, `crops`, `shows`, `chases` | игра целиком | `add_game`, `add_timer`, `add_sound` (имя; отсчёты — из `sounds/<имя>.wav` рядом с документом, если такой файл есть), `add_crop`, `add_show`, `add_chase` |
-| `music` | имена мелодий | `add_music` с текстом из `music/<имя>.mml` рядом с документом; нет такого файла — только имя. `#set <имя>` мелодии берёт набор `music/sets/<имя>.mml` рядом с документом или набор движка |
+| `music` | имена мелодий | `add_music` с текстом из `music/<имя>.mml` рядом с документом; нет такого файла — только имя. `#set <имя>` мелодии берёт набор `music/sets/<имя>.mml` рядом с документом или готовый набор fm-synthesizer |
 | `synth` | синтезатор музыки проекта: `"fm"` (без указания), `"chip"` или `"nes"` | `set_music_synth`; мелодия может назвать свой (`#synth`) |
 
 Как лежат картинки и актёры: у `picture` и `actor` сцены и у картинок и
@@ -635,7 +644,7 @@ msgstr ""
 **Звуки отдельно.** `write(pack, header, sounds_path=...)` кладёт отсчёты
 звуков не в пакет, а в свой файл: плата без звука не тратит на них flash.
 Имена и номера звуков остаются в заголовке, а `<P>_BLOB_SOUNDS` пропадает;
-такой файл игра встраивает и открывает сама (`dgx_ge_sounds_open`).
+такой файл игра встраивает и открывает сама (`fm_synth_sounds_open`).
 
 ## 4. Пакет заново сам
 
@@ -688,7 +697,7 @@ idf_component_register(
 dgx_ge_embed_pack(assets/mygame.pack)
 dgx_ge_params_of_pack(assets/mygame_pack.h)
 dgx_ge_now_events(4)
-dgx_ge_synths(fm)
+fm_synth_use(fm)
 dgx_ge_fonts(assets/mygame.fonts)
 dgx_fonts_board(PIXELS ${BOARD_PIXELS} MM ${BOARD_MM})
 dgx_fonts_scale(2)
@@ -729,11 +738,23 @@ dgx_fonts_rules(../fonts.rules)
   они взялись по очереди ([animation-ru.md, 7](animation-ru.md#7-события));
   каждое место — 2 байта в каждом актёре. Годится от 1 до 255, без вызова
   будет 4. Число записано явно, чтобы было видно, где оно задаётся.
-- `dgx_ge_synths(fm)` задаёт всей сборке `DGX_GE_SYNTH_<ИМЯ>=1`: какие
-  синтезаторы музыки есть в прошивке (`chip`, `nes`, `fm` — те, на которых
-  играют мелодии игры; overview-ru.md, 2.16). Остальных во флеше нет, а
-  мелодия такого синтезатора не звучит. Без вызова — только FM; он
-  записан явно по той же причине.
+- `fm_synth_use(fm)`, вызов fm-synthesizer, задаёт всей сборке
+  `FM_SYNTH_<ИМЯ>=1`: какие синтезаторы музыки есть в прошивке (`chip`,
+  `nes`, `fm` — те, на которых играют мелодии игры; overview-ru.md, 2.16).
+  Остальных во флеше нет, а мелодия такого синтезатора не звучит. Без вызова
+  — только FM; он записан явно по той же причине.
+
+Пакет может собирать и отдельная команда сборки (`add_custom_command`), а не
+настройка. `DGX_DIR` и `FM_SYNTHESIZER_DIR` заданы только для того, что
+запускается во время настройки, у команды, выполненной позже, их нет, и
+упаковщик найдёт DGX и fm-synthesizer только там, где ищет сам (раздел 2.1).
+Если передать ей обе переменные, он возьмёт те, что в сборке, где бы они ни
+лежали:
+
+```cmake
+COMMAND ${CMAKE_COMMAND} -E env DGX_DIR=$ENV{DGX_DIR} FM_SYNTHESIZER_DIR=$ENV{FM_SYNTHESIZER_DIR}
+        ${GAME_PYTHON} ${game}/tools/make_pack.py ${engine}
+```
 
 Так это выглядит, когда в `scripts/HERO.tcl` добавлены два параметра (их
 стало три) и запущена `idf.py build`:
@@ -769,12 +790,11 @@ mygame.pack: 1872 bytes
 #include "dgx_ge_anim.h"
 #include "dgx_ge_dialog.h"
 #include "dgx_ge_frame.h"
-#include "dgx_ge_freertos.h"    /* звук и шаг цикла: dgx_ge_sound_open, dgx_ge_pace */
 #include "dgx_ge_game.h"
 #include "dgx_ge_glue.h"
 #include "dgx_ge_input.h"
 #include "dgx_ge_input_di.h"    /* геймпад на дисплее: dgx_ge_pad_buttons */
-#include "dgx_ge_mixer.h"
+#include "dgx_ge_pace.h"        /* шаг цикла: dgx_ge_pace */
 #include "dgx_ge_pack.h"
 #include "dgx_ge_pockets.h"
 #include "dgx_ge_scene.h"
@@ -782,6 +802,7 @@ mygame.pack: 1872 bytes
 #include "dgx_ge_talk_view.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "fm_synth_freertos.h"  /* звук: fm_synth_output_open */
 
 /* пакет, встроенный сборкой: имена символов — от имени файла */
 extern const uint8_t mygame_pack_start[] asm("_binary_mygame_pack_start");
@@ -801,7 +822,7 @@ static dgx_ge_actor_t hero;
 /* что скрипт говорит игре: звук, сигнал */
 static void say(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
 {
-    if (what == DGX_GE_ANIM_SOUND) dgx_ge_sound_play(&sound, value);
+    if (what == DGX_GE_ANIM_SOUND) fm_synth_output_play(&sound, value);
     if (what == DGX_GE_ANIM_SIGNAL && value == MYGAME_STRIDE)
         ESP_LOGI("mygame", "a stride, %ld so far", (long)actor->params[MYGAME_HERO_PARAM_STRIDES]);
 }
@@ -839,7 +860,7 @@ void app_main(void)
     dgx_ge_actor_start(&hero, dgx_ge_kind(&kinds, MYGAME_BLOB_HERO), MYGAME_HERO_SCRIPT_STAND, 20, GROUND_Y - 1, now);
     blob  = dgx_ge_pack_blob(&pack, MYGAME_BLOB_SOUNDS, &size);
     board_sound_t speaker;                                                  /* звук, где он у платы есть */
-    if (board_sound_init(&speaker)) sound = dgx_ge_sound_open(&mixer, &sounds, blob, size, 2, speaker.rate, 32, board_sound_start);
+    if (board_sound_init(&speaker)) sound = fm_synth_output_open(&mixer, &sounds, blob, size, 2, speaker.rate, 32, board_sound_start);
     ...
 
     /* диалог: строки, стили, шрифты игры по именам заголовка */
@@ -891,7 +912,7 @@ void app_main(void)
 | Шаг | Что делает | Где подробнее |
 | --- | --- | --- |
 | пакет | `dgx_ge_pack_open` по символам, которые дала сборка; ничего не копирует | обзор, [2.2](overview-ru.md#22-пакет-ресурсов) |
-| плата | `board_display_init` и `board_dgx_screen` из `boards.h`, `boards_dgx.h` (jef-sure/boards): дисплей; там же касание (`board_touch_start`, `board_dgx_di_pointer`), кнопка (`board_button`), звук (`board_sound_init`, `board_sound_start`), всё по роду, не по имени платы; что игра делает поверх них — движок: касание, геймпад и клавиатура на дисплее (`dgx_ge_di_start`, `dgx_ge_pad_*`, `dgx_ge_keyboard_*`), звук (`dgx_ge_sound_open`) | [2.17](overview-ru.md#217-плата), [host-ru.md](host-ru.md#1-как-это-устроено) |
+| плата | `board_display_init` и `board_dgx_screen` из `boards.h`, `boards_dgx.h` (jef-sure/boards): дисплей; там же касание (`board_touch_start`, `board_dgx_di_pointer`), кнопка (`board_button`), звук (`board_sound_init`, `board_sound_start`), всё по роду, не по имени платы; что игра делает поверх них — движок: касание, геймпад и клавиатура на дисплее (`dgx_ge_di_start`, `dgx_ge_pad_*`, `dgx_ge_keyboard_*`); звук — fm-synthesizer (`fm_synth_output_open`) | [2.17](overview-ru.md#217-плата), [host-ru.md](host-ru.md#1-как-это-устроено) |
 | кадр | `dgx_ge_frame_fit` (или `dgx_ge_frame_create` и `dgx_ge_frame_scale`); цвета наборов — `dgx_ge_frame_pack_colors` | [2.3](overview-ru.md#23-картинки-и-цвета), [2.4](overview-ru.md#24-кадр) |
 | сцена | `dgx_ge_scene_create` (слои, декорации, актёры), декорации между `dgx_ge_scene_set_begin` и `_end` | [2.5](overview-ru.md#25-сцена) |
 | скрипты | `dgx_ge_scripts_open` — один раз, скрипты всех видов пакета; `kinds.scripts = &scripts` | [ниже](#скрипты) |
@@ -1034,7 +1055,8 @@ mygame/
 
 Шаги:
 
-1. **Движок и платы в зависимости.** Движок приходит с DGX, платы —
+1. **Движок и платы в зависимости.** Движок приходит с DGX и
+   fm-synthesizer, платы —
    [jef-sure/boards](https://github.com/jef-sure/esp32-component-boards):
    он приносит то, что нужно выбранной плате, и больше ничего (DGX-DI для
    тача, драйверы её звука):
@@ -1045,13 +1067,27 @@ mygame/
    ```
 
    Без версии движок берётся новейший, а `dependencies.lock.<плата>` держит
-   взятые версии до `idf.py update-dependencies`. Чтобы взять движок из
-   клона репозитория, его кладут в проект ссылкой
-   `components/jef-sure__dgx-ge`: компонент проекта ESP-IDF берёт вместо
-   скачанного, а `GAME_ENGINE` (шаг 3) находит его там. Не `override_path`:
-   такой компонент ESP-IDF называет по имени каталога
-   (`esp32-component-dgx-ge`), и менеджер компонентов не находит
-   `jef-sure__dgx-ge`.
+   взятые версии до `idf.py update-dependencies`.
+
+   Чтобы взять движок из клона репозитория, в проекте заводят каталог
+   `components/jef-sure__dgx-ge` со ссылками на всё, что лежит в клоне:
+
+   ```sh
+   mkdir -p components/jef-sure__dgx-ge
+   (cd components/jef-sure__dgx-ge && ln -s ../../../esp32-component-dgx-ge/* .)   # путь — от этого каталога
+   idf.py reconfigure
+   ```
+
+   Компонент проекта ESP-IDF берёт вместо скачанного, а `GAME_ENGINE` (шаг 3)
+   находит его там; если каталог удалить, вернётся движок из реестра. Клон
+   fm-synthesizer кладут так же, в `components/jef-sure__fm-synthesizer`. В
+   новой игре оба каталога делает `tools/dgx_ge_new.py`.
+
+   Одной ссылкой на весь клон обойтись нельзя: менеджер компонентов добавит
+   рядом с ней каталог, на который она ведёт, и движок попадёт в сборку
+   дважды. `override_path` тоже не годится: такой компонент ESP-IDF называет
+   по имени каталога (`esp32-component-dgx-ge`), и менеджер компонентов не
+   находит `jef-sure__dgx-ge`.
 
 2. **Платы.** Их выбирает один раз `tools/board_select.py` из
    jef-sure/boards (клон или `managed_components/jef-sure__boards/tools/`
@@ -1083,7 +1119,7 @@ mygame/
    if(NOT SDKCONFIG_DEFAULTS AND BOARD)
    	set(SDKCONFIG_DEFAULTS "sdkconfig.defaults.${BOARD};sdkconfig.defaults")
    endif()
-   # где движок: клон по ссылке в components/, иначе там, куда его кладёт менеджер компонентов
+   # где движок: клон, ссылками в components/, иначе там, куда его кладёт менеджер компонентов
    set(GAME_ENGINE ${CMAKE_CURRENT_LIST_DIR}/components/jef-sure__dgx-ge)
    if(NOT EXISTS ${GAME_ENGINE}/dgx_ge_di.cmake)
    	set(GAME_ENGINE ${CMAKE_CURRENT_LIST_DIR}/managed_components/jef-sure__dgx-ge)
@@ -1125,7 +1161,7 @@ mygame/
    касание дисплея как игровое; пакет кладёт в прошивку `dgx_ge_embed_pack`;
    `dgx_ge_params_of_pack` передаёт всей сборке то, что нужно актёрам пакета,
    `dgx_ge_now_events` — сколько событий `now` из шага актёра ждут в очереди;
-   `dgx_ge_synths` — какие синтезаторы музыки есть в прошивке;
+   `fm_synth_use` — какие синтезаторы музыки есть в прошивке;
    `dgx_ge_fonts` отдаёт запросы шрифтов DGX, а `dgx_fonts_board`,
    `dgx_fonts_scale` и `dgx_fonts_rules` говорят ему, для какого дисплея,
    масштаба и по каким правилам их делать (`BOARD_PIXELS` и `BOARD_MM`
@@ -1166,7 +1202,7 @@ mygame.bin binary size 0x44140 bytes. Smallest app partition is 0x100000 bytes. 
 `examples/hello` со скриптом на Tcl, вместе с тачем и звуком CYD:
 
 ```
-hello.bin binary size 0x96fa0 bytes. Smallest app partition is 0x100000 bytes. 0x69060 bytes (41%) free.
+hello.bin binary size 0x97080 bytes. Smallest app partition is 0x100000 bytes. 0x68f80 bytes (41%) free.
 ```
 
 ### 6.2. Для компьютера
@@ -1453,6 +1489,7 @@ allow "DejaVu Sans" 8..
 | `ValueError: the scripts in Tcl need DGX 0.12.24 or newer, and … is older: …` или `ValueError: the DGX in … has no compiler of Tcl (tools/dgx_tclc_build.py): the scripts of kinds in Tcl need DGX 0.12.24 or newer` | DGX в этом каталоге старее, чем нужно движку для Tcl | взять DGX поновее (раздел 6.3) |
 | `ValueError: the compiler of the scripts in Tcl cannot be kept in … (Permission denied): …` | упаковщик один раз собирает компилятор из DGX и хранит его в `~/.cache/dgx-ge`, а писать туда нельзя | назвать другой каталог: `XDG_CACHE_HOME=<каталог>` |
 | `ValueError`, в котором назван `DGX_DIR` | упаковщик запущен вручную и не знает, где DGX | `DGX_DIR=<dgx> python3 tools/make_pack.py` |
+| `ValueError: no fm-synthesizer beside the engine (…): FM_SYNTHESIZER_DIR says where it is; …` | в пакете есть звуки или музыка, а упаковщик запущен вручную или командой сборки и не знает, где fm-synthesizer | `FM_SYNTHESIZER_DIR=<fm-synthesizer> python3 tools/make_pack.py` (раздел 2.1; для команды сборки — раздел 4) |
 | `AnimError`, `DialogError`, `ValueError` с файлом и строкой | ошибка в данных | раздел 2.5; обычно опечатка или ссылка на то, чего нет (или ещё нет: порядок вызовов, раздел 2.1) |
 | `the pack could not be made (... tools/make_pack.py: see above)` | так `main/CMakeLists.txt` из раздела 4 передаёт отказ упаковщика | читать сообщение выше |
 | `warning: ... is not in set ..., taken as ...` | цвет картинки не из её набора | поправить палитру картинки или набор |
@@ -1471,7 +1508,7 @@ allow "DejaVu Sans" 8..
 | `'MYGAME_..._...' undeclared` | имя поменялось в данных | поправить код: заголовок следует за данными |
 | `__component_get_property Function invoked with incorrect arguments` из `main/CMakeLists.txt` | в первом чтении компонентов ESP-IDF их свойства недоступны (например, `idf_component_get_property` ради каталога движка) | передавать каталог движка свойством сборки, как в разделе 6 |
 | `dgx_ge_fonts(...): DGX 0.7.2 or later is needed` | DGX старее нужного | обновить DGX |
-| `include could not find requested file: …/dgx_ge_di.cmake` | движка нет там, куда указывает `GAME_ENGINE`: ни ссылки в `components/`, ни скачанного, или движок старее этого текста, когда платы были его собственные | `idf.py reconfigure`, чтобы менеджер компонентов скачал движок, или ссылка на клон (раздел 6.1) |
+| `include could not find requested file: …/dgx_ge_di.cmake` | движка нет там, куда указывает `GAME_ENGINE`: ни каталога в `components/`, ни скачанного, или движок старее этого текста, когда платы были его собственные | `idf.py reconfigure`, чтобы менеджер компонентов скачал движок, или клон в `components/` (раздел 6.1) |
 | `no sdkconfig.defaults.<плата> here: run board_select.py <плата> . of jef-sure/boards` | названной платы нет среди плат проекта | `board_select.py <плата> .` |
 | `the board <плата> was asked for, but the configuration chose …` | `sdkconfig` в `build/<плата>` — другой платы, или сборка запущена не пресетом платы | удалить этот `sdkconfig`, собирать `idf.py --preset <плата> build` |
 

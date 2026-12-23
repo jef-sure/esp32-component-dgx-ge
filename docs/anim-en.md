@@ -397,7 +397,7 @@ label waiting
 ```
 
 The game says once whose music the scripts see: `dgx_ge_expr_sound =
-&sound` (its output of sounds, `dgx_ge_sound.h`); with none, `music` is −1.
+&sound` (its output of sounds, `fm_synth_output.h`); with none, `music` is −1.
 Not in `path`. A param named `music` is the param.
 
 The same language is used in tiles (overview-en.md, 2.6): there the names

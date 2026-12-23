@@ -110,12 +110,20 @@ hello.pack: BOT.tcl:34: invalid command name "fraem"
 E (1701) dgx-ge: BOT.tcl:58: can't read "dwon": no such variable
 ```
 
-By hand, after a first build, which has downloaded DGX (`../..` is the
-engine's folder, `DGX_DIR` that of DGX, a checkout of it as well):
+By hand, after a first build, which has downloaded what the packer needs
+(`../..` is the engine's folder, `DGX_DIR` that of DGX, whose compiler compiles
+the scripts, `FM_SYNTHESIZER_DIR` that of fm-synthesizer, whose tools make the
+samples of the sound):
 
 ```sh
-DGX_DIR=managed_components/jef-sure__dgx python3 tools/pack.py ../..
+DGX_DIR=managed_components/jef-sure__dgx FM_SYNTHESIZER_DIR=managed_components/jef-sure__fm-synthesizer \
+    python3 tools/pack.py ../..
 ```
+
+Checkouts serve as well, and those beside the engine's
+(`esp32-component-dgx`, `esp32-component-fm-synthesizer`) are found without
+the variables. With a checkout of fm-synthesizer there the build takes it too,
+and downloads none.
 
 The firmware has only the commands of Tcl its scripts call; a command more in
 `BOT.tcl` is there after the next build.

@@ -63,7 +63,7 @@ computer, and not run on the boards.
 | the scene graph and maps | which scene leads where; a map's rules (a script); its links (a plate opens a gate) | blobs `<GRAPH>`, `<GRAPH>_<MAP>_RULES`, `<GRAPH>_<MAP>_LINKS` | `dgx_ge_graph.h`, `dgx_ge_links.h` |
 | dialogs and translations | `.dlg` texts; `.po` files of the language chosen | a blob a dialog, the strings in one blob `STRINGS` | `dgx_ge_dialog.h`, `dgx_ge_talk_view.h` |
 | styles, fonts | how a dialog looks; which fonts the game needs | a blob `STYLES`; the font requests in a file beside the pack | `dgx_ge_talk_view.h`; DGX's `&dgx_font_<name>` |
-| the game's numbers | constants, variables, timers, sounds, shows, chases, crops, crowds, text fields | blobs `GAME`, `VARIABLES`, `TIMERS`, `SOUNDS`, `CHASE`, one a show, one a crowd; crops are pictures | `dgx_ge_game.h`, `dgx_ge_timers.h`, `dgx_ge_mixer.h`, `dgx_ge_show.h`, `dgx_ge_chase.h`, `dgx_ge_crowd.h` |
+| the game's numbers | constants, variables, timers, sounds, shows, chases, crops, crowds, text fields | blobs `GAME`, `VARIABLES`, `TIMERS`, `SOUNDS`, `CHASE`, one a show, one a crowd; crops are pictures | `dgx_ge_game.h`, `dgx_ge_timers.h`, `fm_synth_mixer.h` (of fm-synthesizer), `dgx_ge_show.h`, `dgx_ge_chase.h`, `dgx_ge_crowd.h` |
 | raw blobs | bytes only the game makes sense of | a blob | `dgx_ge_pack_blob` |
 
 The code of a game is C, and the engine's rule is to keep it small: as much as
@@ -205,6 +205,16 @@ hand it finds a DGX beside the engine (`managed_components/` has both), or give
 it the folder: `DGX_DIR=<dgx> python3 tools/mygame_pack.py`. The compiler itself
 is built once, by the computer's C compiler (`cc`), into `~/.cache/dgx-ge/`.
 
+The samples of the sounds and the songs are made by the tools of
+[fm-synthesizer](https://github.com/jef-sure/esp32-component-fm-synthesizer),
+the component that plays them. It is found the same way: a build of ESP-IDF
+sets `FM_SYNTHESIZER_DIR` to the copy the firmware is built with; by hand the
+packer looks in the project's `components/`, beside the engine, in
+`managed_components/` and for a checkout `esp32-component-fm-synthesizer`
+beside that of the engine, or takes the folder it is given:
+`FM_SYNTHESIZER_DIR=<fm-synthesizer> python3 tools/mygame_pack.py`. A pack
+with no samples and no notes does without it.
+
 The methods, each described in full in its docstring:
 
 | Method | What it adds |
@@ -227,7 +237,7 @@ The methods, each described in full in its docstring:
 | `add_sound(name, wav= or samples=, rate=…)` | a sound by name and number; with no samples, a name only |
 | `add_music(name, text, path, synth=None)` | a music by notes, its text in MML (overview-en.md, 2.16), by name and number (`<P>_MUSIC_<NAME>`); with no text, a name only. `synth`: its synthesizer (`chip`, `nes`, `fm`) unless the text says its own (`#synth`); not given, the project's |
 | `set_music_synth(synth)` | the project's synthesizer of music, `fm` unless said (a document's `synth`) |
-| `add_music_set(name, text, path)` | a set of instruments of the project (`#synth` and instruments only), which a song takes by `#set <name>`; before the engine's sets (`tools/music_sets/`) of the same name |
+| `add_music_set(name, text, path)` | a set of instruments of the project (`#synth` and instruments only), which a song takes by `#set <name>`; before a ready set of fm-synthesizer (`msx-music`, `chip`) of the same name |
 | `add_show`, `add_crowd`, `add_chase`, `add_crop` | a cut scene, a crowd, how a kind chases, a part of a picture as a picture |
 | `translate(po)`, `add_dialog(text, path)` | the language of the pack; a dialog |
 | `add_style(name, **fields)`, `add_font(name, …)`, `add_field(name, size)` | how dialogs look; a font the game needs; a text field a dialog edits |
@@ -319,7 +329,7 @@ The format in outline, key by key:
 | `tilesets` | `add_tileset`: tiles and their pieces, which name pictures by set and file; a piece's `layer` becomes a slot |
 | `styles` | `add_style`, in the editor's key names (`scrollMs`, `letterMs`, `colors.fill`, …) |
 | `game`, `timers`, `sounds`, `crops`, `shows`, `chases` | `add_game`, `add_timer`, `add_sound` (a name, its samples from `sounds/<name>.wav` beside the document if there is one), `add_crop`, `add_show`, `add_chase` |
-| `music` | the names of the musics: `add_music` with the text of `music/<name>.mml` beside the document, a name only when there is no such file; a song's `#set <name>` takes the set `music/sets/<name>.mml` beside the document, or the engine's |
+| `music` | the names of the musics: `add_music` with the text of `music/<name>.mml` beside the document, a name only when there is no such file; a song's `#set <name>` takes the set `music/sets/<name>.mml` beside the document, or a ready one of fm-synthesizer |
 | `synth` | the project's synthesizer of music: `"fm"` (unless said), `"chip"` or `"nes"` (`set_music_synth`); a song may say its own (`#synth`) |
 | `screen` | `<PREFIX>_SCREEN_WIDTH`, `_HEIGHT` |
 | `scenes` | a blob `SCENE_<NAME>` each: its paper (`background`, `"#rrggbb"`; none when not given), its music (`music`: a music's name, or `"stop"` for silence; none: what plays goes on; `musicFade`, ms, 500 when not given), layers, objects of type `picture`, `actor` (each with `flip` and `rotation`), `zone`, `entry`, grids of tiles; exits, links, a map |
@@ -642,6 +652,17 @@ ${game}/game_data/*)`. Three details matter:
   next configure (`idf.py reconfigure`). In practice an added picture comes
   with a changed script or document, which reconfigures anyway.
 
+A build may make the pack by a command of its own (`add_custom_command`)
+rather than as it is configured. `DGX_DIR` and `FM_SYNTHESIZER_DIR` are set
+only for what runs while the build is configured; a command run later has
+neither, and its packer finds DGX and fm-synthesizer only where it looks by
+itself (2.1). Hand them on, and it takes those of the build wherever they are:
+
+```cmake
+COMMAND ${CMAKE_COMMAND} -E env DGX_DIR=$ENV{DGX_DIR} FM_SYNTHESIZER_DIR=$ENV{FM_SYNTHESIZER_DIR}
+        ${GAME_PYTHON} ${game}/tools/mygame_pack.py ${engine}
+```
+
 After one changed line of `HERO.tcl`, `idf.py build` shows:
 
 ```text
@@ -672,7 +693,7 @@ the engine (the whole of the loop and its reasons are in
    `board_button` say what else the board has; a part it has not answers
    `false`. What the game does over them is the engine's: the touch, the
    pad and the keyboard on the display (`dgx_ge_di_start`, `dgx_ge_pad_*`,
-   `dgx_ge_keyboard_*`), the sound (`dgx_ge_sound_open`)
+   `dgx_ge_keyboard_*`); the sound is that of fm-synthesizer (`fm_synth_output_open`)
    ([overview-en.md, 2.17](overview-en.md#217-the-board)).
 2. **The pack**: the build embeds it (`dgx_ge_embed_pack`), and the game takes
    its bytes by the symbols of the file's name, `_binary_mygame_pack_start` and
@@ -722,14 +743,15 @@ sound. The lines that open the scripts are told of under the next heading:
 #include "dgx_ge_pockets.h"
 #include "dgx_ge_scripts.h"
 #include "dgx_ge_talk_view.h"
-/* … the other headers of the engine (dgx_ge_glue.h, dgx_ge_freertos.h and dgx_ge_input_di.h among them), esp_timer.h */
+/* … the other headers of the engine (dgx_ge_glue.h, dgx_ge_pace.h and dgx_ge_input_di.h among them), those of the sound
+   (fm_synth_freertos.h), esp_timer.h */
 
 extern const uint8_t pack_start[] asm("_binary_mygame_pack_start");
 extern const uint8_t pack_end[] asm("_binary_mygame_pack_end");
 
 static void say(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
 {
-    if (what == DGX_GE_ANIM_SOUND) dgx_ge_sound_play(&sound, value);
+    if (what == DGX_GE_ANIM_SOUND) fm_synth_output_play(&sound, value);
     if (what == DGX_GE_ANIM_SIGNAL && value == MYGAME_STRIDE) ++strides;
 }
 
@@ -912,7 +934,7 @@ set(BOARD "" CACHE STRING "a board of this project: its file sdkconfig.defaults.
 if(NOT SDKCONFIG_DEFAULTS AND BOARD)
     set(SDKCONFIG_DEFAULTS "sdkconfig.defaults.${BOARD};sdkconfig.defaults")
 endif()
-# where the engine is: a clone linked as components/jef-sure__dgx-ge, else the registry's download
+# where the engine is: a clone, by links in components/jef-sure__dgx-ge, else the registry's download
 set(MYGAME_ENGINE ${CMAKE_CURRENT_LIST_DIR}/components/jef-sure__dgx-ge)
 if(NOT EXISTS ${MYGAME_ENGINE}/dgx_ge_di.cmake)
     set(MYGAME_ENGINE ${CMAKE_CURRENT_LIST_DIR}/managed_components/jef-sure__dgx-ge)
@@ -948,8 +970,8 @@ dgx_ge_embed_pack(assets/mygame.pack)
 dgx_ge_params_of_pack(assets/mygame_pack.h)
 # the events at once an actor's own step may send, waiting in turn: the engine's default, said aloud
 dgx_ge_now_events(4)
-# the synthesizers of music the firmware carries: the engine's default, said aloud
-dgx_ge_synths(fm)
+# the synthesizers of music the firmware carries: the default of fm-synthesizer, said aloud
+fm_synth_use(fm)
 # the fonts the pack asks for, made by DGX for this board's display at the frame's scale
 dgx_ge_fonts(assets/mygame.fonts)
 dgx_fonts_board(PIXELS ${BOARD_PIXELS} MM ${BOARD_MM})
@@ -992,7 +1014,7 @@ Why each piece:
 | `CONFIG_DGX_GE_TCL`, `CONFIG_DGX_GE_ANIM` | the machines of scripts the firmware carries ("The scripts in the firmware", below) |
 | `CONFIG_ESP_MAIN_TASK_STACK_SIZE` | the stack of `app_main`, which runs the scripts: 8 KB on a chip, more on the computer (there as well) |
 | `dgx_ge_now_events` | `DGX_GE_ANIM_NOW_EVENTS` for the whole build: how many `now` events the game may send to an actor from that actor's own step, taken in turn ([animation-en.md, 7](animation-en.md#7-events)); 2 bytes a place in every actor; 1 to 255, 4 if not said. The number is written out so the reader sees where it is set |
-| `dgx_ge_synths` | `DGX_GE_SYNTH_<NAME>=1` for the whole build: the synthesizers of music the firmware carries (`chip`, `nes`, `fm`, those the songs play on; overview-en.md, 2.16); the others are not in the flash, a song of one of them plays nothing. FM alone if not said; written out so the reader sees where it is set |
+| `fm_synth_use` | a call of fm-synthesizer, `FM_SYNTH_<NAME>=1` for the whole build: the synthesizers of music the firmware carries (`chip`, `nes`, `fm`, those the songs play on; overview-en.md, 2.16); the others are not in the flash, a song of one of them plays nothing. FM alone if not said; written out so the reader sees where it is set |
 | `dgx_ge_fonts` and DGX's `dgx_fonts_*` | the game's font requests handed to DGX with the display (`BOARD_PIXELS`, `BOARD_MM`: jef-sure/boards gives them for the board chosen), the frame's scale and the rules of which faces may be taken; DGX makes them at build time, a constant `dgx_font_<name>` each, given as `&dgx_font_<name>`. A game without fonts of its own leaves these out |
 
 Then, with ESP-IDF 6, which reads the presets:
@@ -1006,7 +1028,7 @@ ESP-IDF 5: `idf.py -B build/cyd_s028r -D SDKCONFIG=build/cyd_s028r/sdkconfig
 its touch and its sound included:
 
 ```text
-hello.bin binary size 0x96fa0 bytes. Smallest app partition is 0x100000 bytes. 0x69060 bytes (41%) free.
+hello.bin binary size 0x97080 bytes. Smallest app partition is 0x100000 bytes. 0x68f80 bytes (41%) free.
 ```
 
 **Another board, or several.** `board_select.py` names them all at once
@@ -1019,11 +1041,26 @@ jef-sure/boards does not know is described as data in the project
 `dgx_ge_frame_fit`.
 
 **The engine from a clone.** To build against a clone of the engine instead
-of the registry's, link it as `components/jef-sure__dgx-ge`: ESP-IDF takes a
-component of the project over the registry's, and `MYGAME_ENGINE` above
-finds it there. Not `override_path`: ESP-IDF names such a component after
-its folder (`esp32-component-dgx-ge`), and the component manager then does
-not find `jef-sure__dgx-ge`.
+of the registry's, make a folder `components/jef-sure__dgx-ge` with a link to
+each part of the clone:
+
+```sh
+mkdir -p components/jef-sure__dgx-ge
+(cd components/jef-sure__dgx-ge && ln -s ../../../esp32-component-dgx-ge/* .)   # the path from that folder
+idf.py reconfigure
+```
+
+ESP-IDF takes a component of the project over the registry's, and
+`MYGAME_ENGINE` above finds it there; the folder removed, the registry's is
+back. A clone of fm-synthesizer goes in the same way, as
+`components/jef-sure__fm-synthesizer`. `tools/dgx_ge_new.py` makes both
+folders in a new game.
+
+Two shorter ways do not work. One link to the whole clone puts the engine into
+the build twice: the component manager adds the folder the link leads to,
+`esp32-component-dgx-ge`, beside the link. And with `override_path` ESP-IDF
+names the component after its folder, and the component manager then does not
+find `jef-sure__dgx-ge`.
 
 ### The scripts in the firmware
 
@@ -1291,7 +1328,7 @@ after a change of the data. The same data packed again keep it, and the saves.
 | the packer | `ValueError: sound STEP twice` | samples given to one sound twice (by two `add_sound` calls with samples); a sound the document only names takes them once (2.3) |
 | the packer | `ValueError: sound STEP: its samples are taken from …/sounds/STEP.wav beside the document already` | the script gives samples to a sound whose file `add_sprites` took from `sounds/`: drop that `add_sound`, or keep the file elsewhere (2.3) |
 | the build, configuring | `the pack could not be made (tools/mygame_pack.py, see above)` | the game's own message: the packer's error is printed above it |
-| the build, configuring | `include could not find requested file: …/dgx_ge_di.cmake` | the engine is not where `MYGAME_ENGINE` points: no link in `components/`, and nothing downloaded yet, or an engine older than this document, whose boards were its own |
+| the build, configuring | `include could not find requested file: …/dgx_ge_di.cmake` | the engine is not where `MYGAME_ENGINE` points: no folder of it in `components/`, and nothing downloaded yet, or an engine older than this document, whose boards were its own |
 | the build, configuring | `no sdkconfig.defaults.<board> here: run board_select.py <board> . of jef-sure/boards` | the board named is not among the project's: `board_select.py <board> .` |
 | the build, configuring | `the board <board> was asked for, but the configuration chose …` | the `sdkconfig` in `build/<board>` is another board's, or the build was not started by the board's preset: remove that `sdkconfig`, build with `idf.py --preset <board> build` |
 | the packer | `ValueError: HERO.tcl:13: …` | a mistake in a script, with its line ([animation-en.md, 16](animation-en.md#16-when-something-is-wrong)) |
@@ -1301,6 +1338,7 @@ after a change of the data. The same data packed again keep it, and the saves.
 | the build, configuring | `dgx_ge_params_of_pack(…): the pack has scripts in Tcl, and the configuration … is not read before project()` | the call stands in the project's `CMakeLists.txt`: move it to `main/CMakeLists.txt`, after `idf_component_register` |
 | the build, configuring | `dgx_ge_params_of_pack(…): … is told already, and a build has one pack with scripts in Tcl` | two packs with scripts in one build: one pack of them all; packs of the same scripts in several languages need one call (section 7) |
 | the packer | `ValueError` that names `DGX_DIR` | the packer was run by hand and does not know where DGX is: `DGX_DIR=<dgx> python3 tools/pack.py …` |
+| the packer | `ValueError: no fm-synthesizer beside the engine (…): FM_SYNTHESIZER_DIR says where it is; …` | the pack has sounds or music, and the packer, run by hand or by a command of the build, does not know where fm-synthesizer is: `FM_SYNTHESIZER_DIR=<fm-synthesizer> python3 tools/pack.py …` (2.1; for a command of the build, section 4) |
 | compiling | `#error "the scripts of this pack are in Tcl, the build runs none: CONFIG_DGX_GE_TCL=y"`, or one that names `CONFIG_DGX_GE_ANIM=y` | the pack has scripts of a language whose machine is turned off (section 6) |
 | compiling | `#error "the actors of this pack keep N params, the build fewer (DGX_GE_ANIM_PARAMS)…"` | the build was not told the pack's params: `dgx_ge_params_of_pack` in `main/CMakeLists.txt` |
 | compiling | `MYGAME_…` undeclared | a name changed in the data: the header follows the data, the code must follow too |

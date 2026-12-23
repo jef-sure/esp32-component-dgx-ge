@@ -17,11 +17,16 @@ case, 15 letters at most (NVS's limit).
 
 The engine (--engine): registry, the ESP Component Registry's of this engine's version; local, this checkout of the
 engine (the default when this script is run from a checkout; from the registry's download, registry is); or the folder
-of another checkout. main/idf_component.yml names the registry's either way; a checkout is a link to it,
-components/jef-sure__dgx-ge, which ESP-IDF takes over the registry's and git ignores (a clone of the game elsewhere
-takes the registry's). The link is all there is to it: made or removed later, the build follows (it looks for it).
-(Not override_path: ESP-IDF names such a component after its folder, esp32-component-dgx-ge, and the component
-manager's jef-sure__dgx-ge then is not found.)
+of another checkout. main/idf_component.yml names the registry's either way; a checkout goes in as the folder
+components/jef-sure__dgx-ge, with a link to each part of it, which ESP-IDF takes over the registry's and git ignores (a
+clone of the game elsewhere takes the registry's). The folder is all there is to it: made or removed later, the build
+follows (it looks for it). (Not one link to the whole checkout: the component manager adds the folder behind such a link
+beside it, and the build has two engines. Not override_path: ESP-IDF names such a component after its folder,
+esp32-component-dgx-ge, and the component manager's jef-sure__dgx-ge then is not found.)
+
+The sounds and the music are played by the component fm-synthesizer, which comes with the engine: the registry's, or,
+with the engine of a checkout, the checkout esp32-component-fm-synthesizer beside it when there is one, put into
+components/jef-sure__fm-synthesizer the same way.
 
 The boards: the example's, its files of board_select.py as they are, with its current board. Another board, or
 another current one, is board_select.py's to choose (jef-sure/boards: tools/board_select.py <board> . in the project,
@@ -179,7 +184,7 @@ def rename(text, old, new):
 
 def engine_entry(version):
     return (f'  jef-sure/dgx-ge:\n    version: "^{version}"\n'
-            "    # the registry's; a checkout instead: a link to it, components/jef-sure__dgx-ge (README)\n")
+            "    # the registry's; a checkout instead: links to its parts in components/jef-sure__dgx-ge (README)\n")
 
 
 def manifest(text, entry, where):
@@ -246,8 +251,9 @@ def top_cmake(name, boards):
               "\tset(SDKCONFIG ${CMAKE_BINARY_DIR}/sdkconfig)",
               "endif()",
               "",
-              "# The engine, for main/CMakeLists.txt (its touch, its packer): a checkout linked as components/jef-sure__dgx-ge,",
-              "# which ESP-IDF takes over the registry's (README), else the registry's, downloaded into managed_components/",
+              "# The engine, for main/CMakeLists.txt (its touch, its packer): a checkout, by links to its parts in",
+              "# components/jef-sure__dgx-ge, which ESP-IDF takes over the registry's (README), else the registry's, downloaded",
+              "# into managed_components/",
               "set(engine ${CMAKE_CURRENT_LIST_DIR}/components/jef-sure__dgx-ge)",
               "if(NOT EXISTS ${engine}/dgx_ge_di.cmake)",
               "\tset(engine ${CMAKE_CURRENT_LIST_DIR}/managed_components/jef-sure__dgx-ge)",
@@ -320,8 +326,8 @@ def gitignore(has_fw_board):
               "# the sdkconfig of each board, sdkconfig.<board>, beside its defaults, and what board_select.py keeps of it",
               "sdkconfig", "sdkconfig.*", "!sdkconfig.defaults", "!sdkconfig.defaults.*", ".boards/",
               "# the clangd index", ".cache/",
-              "# a checkout of the engine on this machine, in place of the registry's (README)",
-              "components/jef-sure__dgx-ge",
+              "# checkouts of the engine and of fm-synthesizer on this machine, in place of the registry's (README)",
+              "components/jef-sure__dgx-ge", "components/jef-sure__fm-synthesizer",
               "# VS Code's settings: paths of this machine",
               ".vscode/"]
     if has_fw_board:
@@ -329,7 +335,7 @@ def gitignore(has_fw_board):
     return "\n".join(lines) + "\n"
 
 
-def readme(name, src_label, version, mode, engine_rel, boards, linux_defaults):
+def readme(name, src_label, version, engine_rel, synth_rel, boards, linux_defaults):
     current = boards[0]
     own = "the game's own settings of ESP-IDF, after the board's"
     board_cmds = [f"idf.py build flash monitor                  # the current board, {current}"]
@@ -346,20 +352,33 @@ def readme(name, src_label, version, mode, engine_rel, boards, linux_defaults):
             ("`.clangd`, `.vscode/settings.json`", f"clangd over the build's `build/{current}/compile_commands.json`, the "
              "ESP-IDF extension's setup (this machine's: git ignores `.vscode/`)")]
     wrap = lambda text: "\n".join(textwrap.wrap(text, width=118, break_on_hyphens=False))  # noqa: E731
-    if mode == "registry":
-        now = "Now it is the registry's, downloaded into `managed_components/` with jef-sure/boards and what the board needs."
+    if not engine_rel:
+        now = ("Now both are the registry's, downloaded into `managed_components/` with jef-sure/boards and what the board needs.")
+    elif synth_rel:
+        now = f"Now both are checkouts, by such links: `{engine_rel}` and `{synth_rel}`."
     else:
-        now = (f"Now it is the checkout `{engine_rel}`, linked. ESP-IDF warns that the component's name, jef-sure/dgx-ge, "
-               "is not its folder's (the checkout's): harmless.")
+        now = f"Now the engine is the checkout `{engine_rel}`, by such links, and fm-synthesizer the registry's."
     engine_text = "\n\n".join(t if t.startswith("```") else wrap(t) for t in (
         f"`main/idf_component.yml` names the ESP Component Registry's, `jef-sure/dgx-ge` `^{version}`. A checkout of "
-        "the engine instead (to change the engine together with the game) is a link to it, `components/jef-sure__dgx-ge`: "
-        "ESP-IDF takes a component of the project over the registry's, and the build looks for the link first "
-        "(`CMakeLists.txt`). Git ignores the link, so the game cloned elsewhere takes the registry's.",
-        "```sh\nln -s ../../esp32-component-dgx-ge components/jef-sure__dgx-ge    # a checkout (the path from components/)"
-        "\nrm components/jef-sure__dgx-ge                                     # the registry's"
-        "\nidf.py reconfigure                                                 # either way, then\n```",
+        "the engine instead (to change the engine together with the game) goes in as the folder `components/jef-sure__dgx-ge` "
+        "with a link to each part of the checkout: ESP-IDF takes a component of the project over the registry's, and the "
+        "build looks for that folder first (`CMakeLists.txt`). Git ignores it, so the game cloned elsewhere takes the "
+        "registry's.",
+        "```sh\nmkdir -p components/jef-sure__dgx-ge"
+        "\n(cd components/jef-sure__dgx-ge && ln -s ../../../esp32-component-dgx-ge/* .)   # a checkout (the path from that folder)"
+        "\nrm -r components/jef-sure__dgx-ge                                               # the registry's"
+        "\nidf.py reconfigure                                                              # either way, then\n```",
+        "The folder is a real one, not a link to the checkout: the component manager adds what lies behind such a link beside "
+        "it, and the build has two engines.",
+        "The sounds and the music are played by the component "
+        "[fm-synthesizer](https://github.com/jef-sure/esp32-component-fm-synthesizer), which comes with the engine. A "
+        "checkout of it goes in the same way, as `components/jef-sure__fm-synthesizer`.",
         now))
+    pack_text = wrap(
+        "The build makes it whenever what it is made of changes, as it configures. By hand, after a first build: "
+        f"`python3 tools/pack.py {'components' if engine_rel else 'managed_components'}/jef-sure__dgx-ge`. The packer finds "
+        "DGX (for scripts in Tcl) and fm-synthesizer (for sounds and music) where the build has them; `DGX_DIR` and "
+        "`FM_SYNTHESIZER_DIR` name others.")
     fw = ""
     if "jc8012p4a1c" in boards:
         fw = "\n" + wrap("The Guition JC8012P4A1C (10\") needs its touch panel's firmware, which may not be given away: "
@@ -416,8 +435,7 @@ downloaded it), then `idf.py --preset <board> build`.
 
 ## The pack
 
-The build makes it whenever what it is made of changes, as it configures. By hand: `python3 tools/pack.py <the
-engine's folder>`.
+{pack_text}
 """
 
 
@@ -445,19 +463,21 @@ def make_project(args):
 
     if args.engine is None:  # run from a checkout of the engine: that checkout, linked; from a download: the registry's
         args.engine = "local" if os.path.exists(os.path.join(ENGINE, ".git")) else "registry"
-    if args.engine == "registry":
-        mode, engine_dir = "registry", None
-    else:
-        mode = "local"
+    engine_dir = synth_dir = None
+    if args.engine != "registry":
         engine_dir = ENGINE if args.engine == "local" else os.path.abspath(args.engine)
         if not os.path.isfile(os.path.join(engine_dir, "dgx_ge_di.cmake")):
             raise Stop(f"--engine {args.engine}: no DGX-GE at {engine_dir}")
+        synth_dir = os.path.join(os.path.dirname(engine_dir), "esp32-component-fm-synthesizer")
+        if not os.path.isfile(os.path.join(synth_dir, "idf_component.yml")):
+            synth_dir = None
 
     def rel(p, base):
         """A checkout as a path from the project: relative beside it (the checkouts side by side), else absolute."""
         r = os.path.relpath(p, base).replace(os.sep, "/")
         return r if r.split("/").count("..") <= 3 and os.path.commonpath([p, base]) != os.sep else p.replace(os.sep, "/")
-    engine_rel = rel(engine_dir, dst) if engine_dir else None
+    checkouts = {name: (d, rel(d, dst)) for name, d in (("jef-sure__dgx-ge", engine_dir), ("jef-sure__fm-synthesizer", synth_dir)) if d}
+    engine_rel, synth_rel = (checkouts.get(name, (None, None))[1] for name in ("jef-sure__dgx-ge", "jef-sure__fm-synthesizer"))
 
     made = {}
     for f in example_files(src):
@@ -497,9 +517,12 @@ def make_project(args):
             write(out, text)
     if os.path.isfile(os.path.join(dst, "tools", "pack.py")):
         os.chmod(os.path.join(dst, "tools", "pack.py"), 0o755)
-    if engine_dir:
-        os.makedirs(os.path.join(dst, "components"), exist_ok=True)
-        os.symlink(rel(engine_dir, os.path.join(dst, "components")), os.path.join(dst, "components", "jef-sure__dgx-ge"))
+    for component, (checkout, path) in checkouts.items():
+        folder = os.path.join(dst, "components", component)
+        os.makedirs(folder)
+        for part in os.listdir(checkout):
+            if not part.startswith("."):
+                os.symlink(f"{path if os.path.isabs(path) else '../../' + path}/{part}", os.path.join(folder, part))
     write(os.path.join(dst, "CMakeLists.txt"), top_cmake(name, boards))
     write(os.path.join(dst, ".clangd"), CLANGD)
     settings = editor_settings(dst, boards[0])
@@ -512,10 +535,13 @@ def make_project(args):
         src_label = f"the editor's example {old}"
     else:
         src_label = f"the game {old}"
-    write(os.path.join(dst, "README.md"), readme(name, src_label, version, mode, engine_rel, boards, "sdkconfig.defaults.linux" in made))
+    write(os.path.join(dst, "README.md"), readme(name, src_label, version, engine_rel, synth_rel, boards, "sdkconfig.defaults.linux" in made))
 
     print(f"{dst}: {name}, from {src_label} ({src}); the engine: "
-          + (f"the registry's, ^{version}" if mode == "registry" else f"{engine_dir}, as components/jef-sure__dgx-ge"))
+          + (f"{engine_dir}, by links in components/jef-sure__dgx-ge" if engine_dir else f"the registry's, ^{version}"))
+    if engine_dir:
+        print("  fm-synthesizer: " + (f"{synth_dir}, by links in components/jef-sure__fm-synthesizer" if synth_dir else
+                                      "the registry's (no esp32-component-fm-synthesizer beside the engine)"))
     print(f"  boards: {', '.join(boards)} (the current: {boards[0]})")
     if TOUCH_FW in made:
         print(f"  {TOUCH_FW}: taken from the example (ignored by git)")

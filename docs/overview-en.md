@@ -1706,174 +1706,39 @@ a checkpoint.
 ### 2.16. Sound
 
 A sound is a number in the pack. The `sound` command in a script reaches
-the game, and the game passes it to an output (`dgx_ge_sound_t`: `play` and
-`stop`). Usually the output is the engine's mixer (`dgx_ge_mixer.h`): the
-pack's sounds (8-bit or IMA ADPCM, mono or stereo) play on voices, and
-their sum, as 16-bit samples, is sent over I2S by a task of the board. A
-game with sound hardware of its own (a buzzer, a DAC) has its own `play`
-and `stop`.
+the game, and the game passes it to an output (`fm_synth_output_t`: `play`,
+`stop` and the same for music). Usually the output is a mixer: the pack's
+sounds play on voices, the music beside them, and a task of the board sends
+their sum to the speaker. A game with sound hardware of its own (a buzzer, a
+DAC) has its own `play` and `stop`.
 
-#### Music by notes
+The output, the mixer and the music by notes are not the engine's own. They
+are the component
+[fm-synthesizer](https://github.com/jef-sure/esp32-component-fm-synthesizer),
+which comes with the engine as DGX does and serves programs that are no
+games as well. Its main part is an FM synthesizer modelled on the OPL2, the
+chip of the AdLib card; there are two simpler ones, `chip` and `nes`. This
+section is about what the engine adds: sounds and music as data of the pack
+and as words of the scripts. The rest is in the component's own documents:
 
-Music in a game is not a recording but notes, as in the games of the
-programmable sound chips (the MSX's AY-3-8910, the NES, the AdLib's FM): a
-few channels, each with its own envelope, play the notes of a song on the
-synthesizer it chose (a square, a triangle or noise; the NES's; FM's two
-operators). A melody minutes long takes a few kilobytes. The pack keeps a music
-as a text in MML, the language of notes of those machines
-(`Pack.add_music(name, text)`; the header gets `<PREFIX>_MUSIC_<NAME>`), and
-the packer turns it into a small song: channels, instruments, notes and
-their lengths. Songs lie with the samples of the sounds (the blob `SOUNDS`,
-the file of the sounds), so a board without sound carries none.
+- [Music by notes](https://github.com/jef-sure/esp32-component-fm-synthesizer/blob/main/docs/music-en.md):
+  the language, the three synthesizers, the instruments and their ready sets;
+- [The API](https://github.com/jef-sure/esp32-component-fm-synthesizer/blob/main/docs/api-en.md):
+  the output, the mixer, its volumes and its lock, a song played alone, in a
+  browser too, and what it all costs in memory and time.
 
-The mixer synthesizes the music itself, sample by sample, in whole
-numbers, at the rate of the output, and adds it to the stream beside the
-voices of the effects. One music plays at a time, and it has a place of its
-own: an effect never takes it, and stopping all the sounds
-(`dgx_ge_mixer_stop(-1)`) leaves it playing. A music goes round from its
-loop point, or ends after its last note.
+#### Sounds and music in the pack
 
-Scripts say what plays: `music play theme`; `music play theme -fade 500`, a
-change by a fade (the music playing goes quieter for 500 ms, then theme comes in
-as long); `music stop`; and `music volume 30 -fade 500`. The game hands them to
-its output in its `say` with `dgx_ge_anim_said_sound`
-([animation-en.md, 13](animation-en.md#13-what-the-game-hears)); in C the same is `dgx_ge_mixer_music(mixer, n, fade_ms)`. The
-same music asked for again goes on, not from its start, so entering a scene
-that names the music already playing changes nothing (a scene's music: 2.5,
-`dgx_ge_layout_music`; the editor's scene names it, with the time of its
-fade, 500 ms unless it says). In a script
-`[music playing]` is the number of the music playing now, −1 when none plays: a
-script waits for a music to end by itself (`while {[music playing] >= 0} {frame
-TITLE 100}`) once the game has said `dgx_ge_expr_sound = &sound`.
+A recorded sound is a WAV file or samples a script made:
+`Pack.add_sound(name, wav=…)`. It is kept as IMA ADPCM or 8 bits, mono or
+stereo. Its number is its place in the order they were added, and the header
+names it `<PREFIX>_SOUND_<NAME>`.
 
-The mixer has two buses, each with the volume the game keeps as the
-player's setting: the effects (`dgx_ge_mixer_effects_volume`) and the music
-(`dgx_ge_mixer_music_volume`), both under the volume of all
-(`dgx_ge_mixer_volume`). Under the music's bus there is also its level by
-design: a quiet scene, the music lower under a talk or a boss's roar. It
-moves to the level over the time given (`music volume 30 -fade 500`,
-`dgx_ge_mixer_music_level`), holds for the musics after, and `music volume
-100 -fade 500` brings it back; the player's setting stays as it was.
-
-An example of the language, three channels:
-
-```
-; a march: the tune, a bass, a drum (on the chip; a song that names none is of FM)
-#synth chip
-@1 = square 25% attack 2 decay 60 sustain 9 release 40
-@2 = triangle release 30
-@3 = noise decay 40 sustain 0
-A t132 o5 l8 @1 v13 $ c e g > c4 < g e c [d f a]2 g2
-B @2 o3 l4 $ c g c g [d a]2 g2
-C @3 o6 l8 v9 $ [c r c c]4
-```
-
-| MML | what it does |
-|-----|--------------|
-| `@1 = square 25% attack 2 decay 60 sustain 9 release 40 volume 12` | an instrument, `@0`..`@99`: a wave (`square` of `12.5%`, `25%` or `50%`, 50% unless said; `triangle`; `noise`), its envelope (attack: ms from silence to the top; decay: ms from the top down to the sustain; sustain: the level held while the note sounds, 0..15; release: ms down to silence after the note) and its volume 0..15. Unsaid: volume 15, sustain 15, the times 0. `@0` not defined is a plain square of 50% |
-| `A ...`, `CD ...` | the notes of channel A (channels A..H); several names: the same notes for each; more lines of a name go on with it |
-| `c d e f g a b`, `c+` `c#` `d-` | notes; `+` or `#` sharp, `-` flat |
-| `c4`, `c8.`, `c16..`, `c3` | the length after a note: 1 a whole note, 2, 4, 8, 16, 32, 64, and 3, 6, 12, 24, 48 for triplets; each dot adds half of what the one before it added |
-| `r4` | a rest |
-| `c4&c8`, `c4&d4` | a tie: the same pitch is one longer note; another pitch goes on from the first without a new attack |
-| `o4`, `<`, `>` | the octave 0..9 (`o4 a` is 440 Hz); one down, one up |
-| `l8`, `l8.` | the length of notes written without one |
-| `t150` | the tempo, quarter notes a minute (1..999), for the whole song from that moment |
-| `v12` | the channel's volume, 0..15 |
-| `@1` | the instrument |
-| `q6` | the gate, 1..8: the note sounds 6/8 of its length, then its release |
-| `[c e g]3`, `[c d \| e]2` | a repeat (2 times without a number); the part after `\|` is left out the last time |
-| `$` | where the channel goes round from when it ends; without it the channel ends |
-| `; ...` | a comment to the end of the line |
-
-Lengths are counted in ticks, 48 a quarter note, so all of them are whole.
-An error names the file, the line and the column. A document of the editor
-lists its musics under `music`, and their texts lie in `music/<name>.mml`
-beside it (workflow-en.md).
-
-**Synthesizers.** A song says which synthesizer plays it, as a game of old
-sounded as the machine it was written for. The engine has three, all in
-whole numbers: the same song at the same rate gives the same samples on a
-board, on a computer and in the editor.
-
-- **chip**, the engine's own: a square of 12.5, 25 or 50%, a
-  triangle, noise, each with the envelope above.
-- **nes**, after the NES's 2A03. A pulse of 12.5, 25, 50 or 75% at the
-  frequency its 11-bit timer gives (the CPU's clock divided, so a high note
-  is a little off, as on the console; a note too low for the timer sounds an
-  octave up). The triangle is the console's staircase of 32 steps and has
-  no volume of its own: it sounds whole from its note's start until its
-  envelope dies, whatever `v` and the instrument's volume say. Noise from
-  the console's 16 periods, the one nearest to the note (16 times its
-  frequency, as the chip's noise): `noise long` (32767 steps, a hiss) or
-  `noise short` (93 steps, metallic). The envelope is the chip's, but a
-  channel sounds at one of 16 levels of volume, as on the console.
-- **fm**, after the OPL2, the chip of the AdLib, unless said. A channel is two
-  operators, a modulator and a carrier, each a sine read from a table in
-  flash (or a half-sine, an abs-sine, a quarter-sine) at the note's
-  frequency times its multiplier, with its own level, envelope and key
-  scale level. The modulator goes into the carrier's phase (`connect fm`)
-  or is heard beside it (`connect add`); its feedback puts its own output
-  into its phase, and the tone grows harsher. The envelope is in decibels,
-  as the OPL2's: the attack rises from silence along a curve, the decay
-  falls in a straight line to the sustain, which holds while the note
-  sounds (`percussive`: goes on falling at the release's pace), the release
-  falls in a straight line. As on the OPL2, a higher note runs its envelope
-  faster (a little, or much with `ksr`) and, with `ksl`, sounds quieter;
-  `vibrato` and `tremolo` are the OPL2's shallow ones (7 cents at 6.1 Hz,
-  1 dB at 3.7 Hz); a note starts both operators' waves from their start.
-
-The project chooses: `"synth": "fm"` in the editor's document,
-`Pack.set_music_synth("fm")`, or `add_music(name, text, synth="fm")` for one
-music. A song may say its own on a line of its head: `#synth nes`.
-
-```
-#synth fm
-@1 = fm mod(mult 2 level 20 attack 2 decay 300 sustain 6 release 100 feedback 4) car(mult 1 attack 5 decay 800 sustain 10 release 200) volume 14
-A t120 o4 l4 @1 c e g > c2
-```
-
-An instrument of FM is one line: `fm`, then the modulator's settings in
-`mod(...)`, the carrier's in `car(...)`, then `connect fm` (unless said) or
-`connect add`, and `volume` 0..15 (15 unless said). Without `mod(...)` the
-modulator is silent and the carrier is a plain sine.
-
-| setting of an operator | what it does |
-|------------------------|--------------|
-| `mult 2` | the operator's frequency to the note's: 0.5, 1..10, 12 or 15, as the OPL2 has them; 1 unless said |
-| `level 20` | quieter by 0.75 dB a step, 0..63; 0, the loudest, unless said. The modulator's level is how deep it modulates |
-| `ksl 3` | quieter the higher the note: 0, 1.5, 3 or 6 dB an octave from G0; 0 unless said |
-| `attack 5` | ms from silence to the top; `never`: the operator stays silent |
-| `decay 800`, `release 200` | ms of a fall of 96 dB: the pace of the decay down to the sustain, of the release after the note; `never`: the stage does not move. These are the times of the lowest notes: an octave up runs them a little faster, as the OPL2 does, and much faster with `ksr` |
-| `sustain 10` | the level held while the note sounds: 15 the top, each step 3 dB lower, 0 is 93 dB down; 15 unless said |
-| `wave half-sine` | `sine` (unless said), `half-sine` (its lower half silent), `abs-sine` (its lower half turned up), `quarter-sine` (only the rising quarters) |
-| `percussive`, `ksr`, `vibrato`, `tremolo` | past its sustain it goes on falling at its release's pace; its envelope much faster with the note; its pitch wavering by 7 cents at 6.1 Hz; its level by 1 dB at 3.7 Hz |
-| `feedback 5` | the modulator's alone: its own output into its phase, 0..7 (7 is 4π); 0 unless said |
-
-On the NES the instruments are the chip's, and `square 75%`, `noise short`,
-`noise long` as well. More of the language:
-
-| MML | what it does |
-|-----|--------------|
-| `#synth fm` | the song's synthesizer: `chip`, `nes` or `fm`; in the head, before the instruments and the notes, once |
-| `#set msx-music` | the set of instruments the song takes its own from (below) |
-| `#tail 300ms` | once the notes of every channel are over, the song goes on so long and ends, cutting what still rings (0..65534 ms). Without it a song ends when its last note has died away |
-| `@2 bass = triangle`, `@bass` | an instrument with a name (a letter, then letters, digits, `_` or `-`); the notes name it `@bass` or `@2`. A name ends at a space |
-
-A set of instruments is data apart from the synthesizers: a text of a
-`#synth` line and instruments only. A song takes one with `#set <name>` and
-uses its instruments by number or name; an instrument the song defines
-itself with the same number takes the place of the set's. Only the
-instruments the song uses go into it. The engine has two sets
-(`tools/music_sets/`): `chip` (square, lead, thin, pluck, pad, bass, kick,
-hat, snare; it serves the NES too) and `msx-music`, fifteen instruments of
-FM in the spirit of the built-in ones of the YM2413 (MSX-MUSIC), with its
-numbers and names: 1 violin, 2 guitar, 3 piano, 4 flute, 5 clarinet, 6 oboe,
-7 trumpet, 8 organ, 9 horn, 10 synth, 11 harpsichord, 12 vibraphone,
-13 synth-bass, 14 acoustic-bass, 15 electric-guitar. Their settings are the
-engine's own, not the chip's. A project adds sets of its own
-(`Pack.add_music_set(name, text)`, or a file `music/sets/<name>.mml` beside
-the document); the project's set comes before the engine's of the same name.
+Music is not a recording but notes, a text in MML, the language in which
+music was written for home computers and consoles: `Pack.add_music(name,
+text)`, `<PREFIX>_MUSIC_<NAME>` in the header. The packer turns the text
+into a small song, so a melody minutes long takes a few kilobytes, and the
+mixer plays its notes as they come. Two channels:
 
 ```
 #synth fm
@@ -1882,96 +1747,124 @@ A t110 o4 l8 @piano c e g > c < g e c4
 B o2 l4 @acoustic-bass c g c g
 ```
 
-Which synthesizers the firmware carries, the game's build says beside its
-other settings (Part 3): `dgx_ge_synths(chip fm)` in `main/CMakeLists.txt`,
-for the boards and the computer alike. Not said, FM alone: what is not chosen is not in the
-flash, and a channel's state is as large as the largest of those chosen
-needs. A song of a synthesizer the build left out plays nothing (the mixer
-answers as if it had ended at once), and the log says so once.
+A document of the editor lists its sounds under `sounds` and its musics
+under `music`. The packer takes what each of them is made of from the files
+beside the document:
 
-The same C plays a song alone, with no mixer, pack or board
-(`dgx_ge_synth.h`): `dgx_ge_song_player_new(song, size, rate)`, then
-`dgx_ge_song_render(player, out, frames)` as often as wanted (it returns how
-many frames it gave before the song ended; one that goes round never ends),
-`dgx_ge_song_player_free`; or all at once `dgx_ge_music_render(song, size,
-rate, out, frames)`. `dgx_ge_song_check` says what is wrong with a song: 0
-nothing, 1 it is no song, 2 its synthesizer is not in this build. The
-samples are those the mixer adds of the same song at the same rate: mono,
-16 bits, at full volume. `tools/synth/` builds it for the computer, a writer
-of WAV files (`make`, then `build/dgx_ge_music_wav song.dgmu song.wav
-[rate] [seconds]`), and for the editor in WebAssembly (`make wasm`, by
-Emscripten's `emcc`), so the editor sounds sample for sample as the board
-does: at the board's rate (22050 Hz, an `AudioContext` of that rate) the
-samples are the board's. A song is made of a text by
-`python3 tools/dgx_ge_music.py song.mml song.dgmu [--synth fm] [--sets <dir>]`.
+| File | What it is |
+| --- | --- |
+| `sounds/<name>.wav` | the recording of a sound |
+| `music/<name>.mml` | the notes of a music |
+| `music/sets/<name>.mml` | a set of instruments of the project, which a song takes by `#set <name>` |
 
-From JavaScript, with the module `make wasm` builds (16 MB of memory that
-never grows, so a view of it stays good):
+A name with no file is a name and a number only. The scripts and the C know
+it, and it plays nothing until the pack's script gives it samples or notes
+([workflow-en.md, 2.3](workflow-en.md#23-both-a-document-and-a-script)). A
+mistake in the notes stops the packer with the file, the line and the column.
 
-```js
-const module = await WebAssembly.compile(bytes);                 // build/dgx_ge_synth.wasm
-const imports = {};                                              // what it asks for, if anything: empty functions
-for (const i of WebAssembly.Module.imports(module)) (imports[i.module] ??= {})[i.name] = () => 0;
-const e = (await WebAssembly.instantiate(module, imports)).exports;
-if (e._initialize) e._initialize();
-const song = e.malloc(dgmu.length);                              // the song's bytes, as the packer made them
-new Uint8Array(e.memory.buffer, song, dgmu.length).set(dgmu);
-const player = e.dgx_ge_song_player_new(song, dgmu.length, 22050); // 0: a song it cannot play
-const out = e.malloc(2 * 1024);
-const given = e.dgx_ge_song_render(player, out, 1024);            // fewer than 1024: the song is over
-const samples = new Int16Array(e.memory.buffer, out, 1024);       // mono, -32768..32767
-e.dgx_ge_song_player_free(player), e.free(out), e.free(song);
+**Whose sound a song has.** A song may name its synthesizer in its head,
+`#synth nes`. One that does not is played by the project's: `"synth": "chip"`
+in the document, `Pack.set_music_synth("chip")` or, for one music,
+`add_music(name, text, synth="chip")`. With nothing said anywhere it is `fm`.
+Instruments come from the song itself, from the project's sets
+(`music/sets/`, `Pack.add_music_set(name, text)`) and from the ready sets of
+fm-synthesizer, `msx-music` and `chip`; a project's set goes before a ready
+one of the same name.
+
+The firmware carries only the synthesizers its build names, in
+`main/CMakeLists.txt` after `idf_component_register`, for the boards and the
+computer alike:
+
+```cmake
+fm_synth_use(chip fm)
 ```
 
-What it costs. Flash: a note is 2 or 3 bytes, an instrument 10 (of FM, 28);
-the code of the music on an ESP32 some 3.4 KB with the chip alone, 5.3 KB
-with FM alone, 6.8 KB with all three (the tables of FM, 1 KB, among them).
-RAM: with no music in the pack only the mixer's pointer (4 bytes); with
-music, 68 bytes and 36 more a channel of the largest song (four channels:
-212), taken by `dgx_ge_mixer_init`; with FM in the build, 84 bytes and 64 a
-channel (340). Time, a channel a sample, on a computer: 3.3 ns on the chip,
-3.6 on the NES, 7.7 on FM (8.6 with vibrato and tremolo); on an ESP32 at
-240 MHz, reckoned from its instructions, some 40 instructions on the chip
-and the NES and 180 on FM: four channels at 22050 Hz take about 2% and 8% of
-a core.
+Not said, it is FM alone. A song of a synthesizer left out plays nothing, as
+if it had ended at once, and the log says so once.
 
-The board's task fills the stream while the game plays and stops sounds,
-and keeping the two apart is the mixer's job, not the game's. Whoever fills
-from a task of its own gives the mixer its lock (`lock`, a function that
-takes and gives it back) before the task starts, and every call of the
-mixer takes that lock: play, stop, the volume, filling, and the
-`dgx_ge_mixer_output` adapter as well. On FreeRTOS the engine does this in
-`dgx_ge_sound_open` (`dgx_ge_freertos.h`): a mutex of FreeRTOS as the lock,
-then the board's task started, so a game calls the mixer however it likes
-and never wraps the calls in a lock of its own. A board's sound runs for as long as
-the firmware does, and the mixer has to live as long.
+Samples and songs lie together in the blob `SOUNDS`, or in a file of their
+own (`write(…, sounds_path=…)`), so a board without sound can do without
+them. The packer makes them with the tools of fm-synthesizer; where it looks
+for the component is told in
+[workflow-en.md, 2.1](workflow-en.md#21-a-script-of-your-own).
+
+#### Sounds and music in scripts
+
+```
+sound 0                          ;# the pack's first sound
+music play theme                 ;# this music, at once
+music play theme -fade 500       ;# the one playing dies away in 500 ms, then theme comes in as long
+music volume 30 -fade 500        ;# the music down to 30 percent, over 500 ms
+music stop
+```
+
+They reach the game as everything a script says does, in its `say`, and
+`dgx_ge_anim_said_sound(&sound, what, value)` hands them all to the output
+([animation-en.md, 13](animation-en.md#13-what-the-game-hears)). In C the
+same is said to the output directly: `fm_synth_output_play(&sound, n)`,
+`fm_synth_output_music(&sound, n, fade_ms)`.
+
+One music plays at a time, and it has a place of its own: a sound never
+takes it. The same music asked for again goes on and does not start anew,
+so entering a scene that names the music already playing changes nothing. A
+scene names its music and the time of the fade in the editor (500 ms unless
+it says), and `dgx_ge_layout_music` asks it of the output as the game enters
+the scene (2.5). A music goes round from its mark `$`, or ends after its last
+note.
+
+In a script `[music playing]` is the number of the music playing now, −1
+when none plays. So a script waits for a music to end by itself:
+
+```
+while {[music playing] >= 0} {frame TITLE 100}
+```
+
+For that the game says once whose music the scripts see: `dgx_ge_expr_sound =
+&sound`.
+
+`music volume` is the game's own design: a quiet scene, the music lower
+under a talk or a boss's roar. It holds for the musics after, and `music
+volume 100 -fade 500` brings the music back. The player's settings are
+apart from it: the volume of the effects, that of the music and that of
+everything are functions of the mixer
+([Volumes](https://github.com/jef-sure/esp32-component-fm-synthesizer/blob/main/docs/api-en.md#volumes)).
+
+#### The sound of a board
 
 On a board of jef-sure/boards (section 2.17) the sound starts with one call,
 where the board has one:
 
 ```c
+#include "fm_synth_freertos.h"
+
+static fm_synth_mixer_t  mixer;  /* they stay where they are as long as the firmware runs */
+static fm_synth_sounds_t sounds;
+static fm_synth_output_t sound;
+
+size_t         size;
 const uint8_t *blob = dgx_ge_pack_blob(&pack, MYGAME_BLOB_SOUNDS, &size);
 board_sound_t  speaker;
 if (board_sound_init(&speaker))
-    sound = dgx_ge_sound_open(&mixer, &sounds, blob, size, dgx_ge_game_value(&game, MYGAME_GAME_VOICES, 4), speaker.rate,
-                              speaker.mixer_volume ? speaker.mixer_volume * 255 / 100 : 32, board_sound_start);
+    sound = fm_synth_output_open(&mixer, &sounds, blob, size, dgx_ge_game_value(&game, MYGAME_GAME_VOICES, 4), speaker.rate,
+                                 speaker.mixer_volume ? speaker.mixer_volume * 255 / 100 : 32, board_sound_start);
 ```
 
-It opens the sounds, makes a mixer of that many voices at the board's rate
-(`speaker.rate`, mono), gives it its lock, starts the board's task
-(`board_sound_start`: the task takes its samples from the mixer, its
-source), sets the volume and returns the output to play through. The
-volume is the board's level in percent of full scale (`mixer_volume`: the
-one the person chose last, which the game keeps by
+It opens the sounds of the pack, makes a mixer of that many voices at the
+board's rate and starts the board's task, which takes its samples from the
+mixer. How many voices sound at once is the game's choice, here a constant
+of the game.
+
+The volume is the board's level in percent of full scale (`mixer_volume`),
+and the game's own, here 32 of 255, where the board tells none. The board's
+level is the one the person chose last, which the game keeps by
 `board_sound_volume_keep(percent)` when the player changes it, else the
-level of the board's speaker), and the game's own, here 32 of 255, where
-the board tells none. The
-board is only the hardware: the I2S or the DAC, the codec, the task that
-sends the samples. With no blob, or with no room for the voices, it returns
-an empty output (`play` is `NULL`) and keeps nothing, as `sound` stays on a
-board without sound: `dgx_ge_sound_play` on it does nothing, so the game
-needs no checks of its own. How many voices sound at once is the game's
-choice, here a constant of the game.
+level of the board's speaker.
+
+On a board without sound, or with no blob, `sound` stays empty, and
+`fm_synth_output_play` on it does nothing, so the game needs no checks of its
+own. Nor does it need a lock: the task takes samples while the game starts
+and stops sounds, and the mixer keeps the two apart
+([The lock](https://github.com/jef-sure/esp32-component-fm-synthesizer/blob/main/docs/api-en.md#the-lock)).
 
 ### 2.17. The board
 
@@ -2102,7 +1995,7 @@ the start of the pass, and in any case gives up the processor for at least
 one tick, even when the pass took longer than the period. On a board the
 other tasks need that tick (and so does the task watchdog); on the computer
 the tick is when the window is shown and the input read. A late pass is not
-made up: the game moves by time. It is in `dgx_ge_freertos.h` and works the
+made up: the game moves by time. It is in `dgx_ge_pace.h` and works the
 same on every board and on the computer.
 
 **What the game keeps over a restart.** A number or two (the best score, a
@@ -2213,7 +2106,8 @@ document, [workflow-en.md](workflow-en.md). In short:
 1. Add the engine to your ESP-IDF project from the registry:
    `idf.py add-dependency "jef-sure/dgx-ge"`. It lands in
    `managed_components/jef-sure__dgx-ge`, `main` requires it by itself, and
-   DGX comes along as its dependency (`jef-sure/dgx`).
+   DGX (`jef-sure/dgx`) and the sound (`jef-sure/fm-synthesizer`) come along
+   as its dependencies.
 2. Write a Python script that builds the pack (`Pack`, section 2.2). How to
    write each kind of data is described at the start of
    `tools/dgx_ge_pack.py`. Every kind at once, from pictures to dialogs,
@@ -2255,16 +2149,16 @@ document, [workflow-en.md](workflow-en.md). In short:
    once; not said, it is 4. The computer builds from the same
    `CMakeLists.txt` and takes the same value.
 
-   A game with music says which synthesizers its firmware carries (2.16,
-   "Synthesizers"): those its songs play on, one or more of `chip`, `nes`,
-   `fm`. Not said, FM alone; saying it shows where it lives:
+   A game with music says which synthesizers its firmware carries (2.16):
+   those its songs play on, one or more of `chip`, `nes`, `fm`. Not said, FM
+   alone; saying it shows where it lives:
 
    ```cmake
-   dgx_ge_synths(fm)
+   fm_synth_use(fm)
    ```
 
-   It sets `DGX_GE_SYNTH_<NAME>=1` for the whole build, said once; the ones
-   left out are not in the flash.
+   Said once, it holds for the whole build; the ones left out are not in the
+   flash.
 
 4. If the game has named its fonts (`Pack.add_font`),
    hand their requests to DGX in the same `main/CMakeLists.txt`: `dgx_ge_fonts(assets/mygame.fonts)`,
@@ -2287,6 +2181,7 @@ document, [workflow-en.md](workflow-en.md). In short:
 | --- | --- |
 | `tools/dgx_ge_pack.py` | builds the pack and the C header |
 | `tools/dgx_ge_tcl.py` | the scripts in Tcl for the packer: calls the compiler of DGX, gives the scripts the names of the pack |
+| `tools/dgx_ge_synth.py` | finds the component fm-synthesizer for the packer, whose tools make the samples and the songs |
 | `tools/dgx_ge_anim_tcl.py` | translates a script in `.anim` into Tcl: `python3 tools/dgx_ge_anim_tcl.py HERO.anim -o HERO.tcl` |
 | `tools/dgx_ge_anim.py` | the older language of scripts, `.anim`, described at the start of the file |
 | `tools/dgx_ge_dialog.py` | the dialog language |

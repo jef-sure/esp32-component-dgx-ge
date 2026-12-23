@@ -42,5 +42,5 @@ dgx_ge_embed_pack(assets/hello.pack)
 dgx_ge_params_of_pack(assets/hello_pack.h)
 # the events at once an actor's own say may give in one step: the engine's default, said aloud
 dgx_ge_now_events(4)
-# the synthesizers of music the build carries: the engine's default, FM, said aloud
-dgx_ge_synths(fm)
+# the synthesizers of music the build carries: the default of fm-synthesizer, FM, said aloud
+fm_synth_use(fm)

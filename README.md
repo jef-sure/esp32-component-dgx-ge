@@ -45,13 +45,13 @@ Its interfaces will still change.
 - **Touch** through [DGX-DI](https://github.com/jef-sure/esp32-component-dgx-di)
   when the game uses it: a pointer, gestures and an on-screen pad become the
   engine's input.
-- **A sound mixer** of 8-bit and IMA ADPCM samples, mono or stereo; the
-  platform sends what it mixes, from a task of its own if it likes, with
-  its lock given to the mixer, so the game never takes one. Beside the
-  samples, music by notes (MML) on the synthesizer the game chooses: a
-  chip's square, triangle and noise, the NES's, or FM after the OPL2, with
-  sets of instruments as data; the same C builds as WebAssembly for the
-  editor, sample for sample.
+- **Sounds and music** in the pack and in the words of the scripts
+  (`sound 0`, `music play theme -fade 500`). They are played by the component
+  [fm-synthesizer](https://github.com/jef-sure/esp32-component-fm-synthesizer),
+  which comes with the engine: an FM synthesizer modelled on the OPL2, the chip
+  of the AdLib card, for music by notes (MML), two simpler ones beside it (a
+  chip's square, triangle and noise, and the NES's), and a mixer of recorded
+  sounds.
 - **Python tools** (`tools/`) that turn pictures, scripts, dialogs and
   sounds into one pack and a C header for it, also straight from a file of
   my sprite editor ([dgx-ge-editor](https://github.com/jef-sure/dgx-ge-editor)): its sets, animations, tiles,
@@ -67,8 +67,8 @@ kind (`board_display_init`, `board_dgx_screen`, `board_touch_start`,
 their ESP-IDF settings (`sdkconfig.defaults.<board>`) and a preset of each
 (`CMakePresets.json`). What a game does over the board is the engine's:
 the touch as its pointer, the pad and the keyboard on the display
-(`dgx_ge_input_di.h`), the sound and the pace of its loop
-(`dgx_ge_freertos.h`).
+(`dgx_ge_input_di.h`), the pace of its loop (`dgx_ge_pace.h`). The sound over
+the board is fm-synthesizer's (`fm_synth_freertos.h`).
 
 One of the boards is the computer itself, the board `host_<board>` of jef-sure/boards:
 the linux target of ESP-IDF, the game's own `main.c` in a window of DGX as
@@ -121,7 +121,8 @@ same), so a game of yours can be measured the same way.
 You need ESP-IDF 5.5 or newer (jef-sure/boards does); I build the engine,
 the boards and the game it was checked on with 6.0. The engine is in the
 ESP Component Registry; add it and the boards to the project's `main`, and
-DGX and dgx-ui come along by themselves, DGX-DI with a board that has touch:
+DGX, dgx-ui and fm-synthesizer come along by themselves, DGX-DI with a board
+that has touch:
 
 ```sh
 idf.py add-dependency "jef-sure/dgx-ge"
@@ -143,11 +144,22 @@ python3 tools/dgx_ge_new.py ../mygame                      # hello, renamed myga
 python3 tools/dgx_ge_new.py ../worm --from snake           # the editor's snake, once it is on jef-sure/boards
 ```
 
-The engine of such a game is the registry's, as git keeps it; a checkout
-instead is a link to it, `components/jef-sure__dgx-ge`, which ESP-IDF takes
-over the registry's and git ignores. Run from a checkout of the engine, the
-script links that checkout (`--engine registry`: no link); from the
-registry's download, it links none. Its README says the rest.
+The engine of such a game is the registry's, as git keeps it. A checkout
+instead goes in as the folder `components/jef-sure__dgx-ge` with a link to each
+part of the checkout, which ESP-IDF takes over the registry's and git ignores:
+
+```sh
+mkdir -p components/jef-sure__dgx-ge
+(cd components/jef-sure__dgx-ge && ln -s ../../../esp32-component-dgx-ge/* .)   # the path from that folder
+```
+
+(One link to the whole checkout would put the engine into the build twice.) A
+checkout of fm-synthesizer goes in the same way, as
+`components/jef-sure__fm-synthesizer`. Run from a checkout of the engine, the
+script makes the first folder, and the second when
+`esp32-component-fm-synthesizer` lies beside that checkout; with `--engine
+registry`, or run from the registry's download, it makes neither. The game's
+README says the rest.
 
 DGX builds only what the project's `sdkconfig` turns on: the engine turns
 on its virtual screens (`CONFIG_DGX_ENABLE_VSCREEN`, by its `Kconfig`), and
@@ -161,15 +173,15 @@ for it (if it names it, the name is `jef-sure__dgx-ge`). There, after
 told what the pack's actors need (how many params each keeps, which commands
 their scripts call), how many `now` events an
 actor's own step may send, waiting in turn (the engine's default, 4,
-written out), and which synthesizers of music the firmware carries (the
-engine's default, FM, written out; `chip`, `nes`, `fm`):
+written out), and which synthesizers of music the firmware carries (`chip`,
+`nes`, `fm`; the default of fm-synthesizer, FM, written out):
 
 ```cmake
 idf_component_register(SRCS "main.c" INCLUDE_DIRS ".")
 dgx_ge_embed_pack(assets/game.pack)
 dgx_ge_params_of_pack(assets/game_pack.h)
 dgx_ge_now_events(4)
-dgx_ge_synths(fm)
+fm_synth_use(fm)
 ```
 
 Scripts in Tcl need three lines in the project's `sdkconfig.defaults`:
@@ -208,7 +220,11 @@ dgx_fonts_rules(../fonts.rules)
 
 The tools lie in `managed_components/jef-sure__dgx-ge/tools/`. They need
 Python 3 and Pillow, and for scripts in Tcl a C compiler of the computer (`cc`);
-fonts made for a board need FreeType's headers and fontconfig as well.
+fonts made for a board need FreeType's headers and fontconfig as well. The
+samples and the songs of a pack are made by the tools of fm-synthesizer. A
+build tells the packer where it is; run by hand, the packer looks beside the
+engine, and `FM_SYNTHESIZER_DIR` names another place
+([docs/workflow-en.md, 2.1](docs/workflow-en.md#21-a-script-of-your-own)).
 
 ## Tests
 
@@ -219,9 +235,10 @@ git clone https://github.com/jef-sure/esp32-component-dgx-ge
 make -C esp32-component-dgx-ge/test/host
 ```
 
-They take DGX from a checkout next to the engine's
-(`../esp32-component-dgx`), or from the managed components of a project the
-engine is cloned into; `DGX=<path>` takes any other.
+They take DGX and fm-synthesizer from checkouts next to the engine's
+(`../esp32-component-dgx`, `../esp32-component-fm-synthesizer`), or from the
+managed components of a project the engine is cloned into; `DGX=<path>` and
+`FM_SYNTH=<path>` take any others.
 
 ## Documentation
 
@@ -238,6 +255,13 @@ In English and in Russian:
   the way of a game from its data, whatever made them, to the board;
 - [docs/host-en.md](docs/host-en.md) ([по-русски](docs/host-ru.md)):
   a game built and run on the computer, the board `host_<board>` of jef-sure/boards.
+
+The language of music by notes, the synthesizers and the mixer are described in
+the documents of fm-synthesizer:
+[music by notes](https://github.com/jef-sure/esp32-component-fm-synthesizer/blob/main/docs/music-en.md)
+([по-русски](https://github.com/jef-sure/esp32-component-fm-synthesizer/blob/main/docs/music-ru.md))
+and [its API](https://github.com/jef-sure/esp32-component-fm-synthesizer/blob/main/docs/api-en.md)
+([по-русски](https://github.com/jef-sure/esp32-component-fm-synthesizer/blob/main/docs/api-ru.md)).
 
 The API itself is described in the headers, `include/*.h`.
 
