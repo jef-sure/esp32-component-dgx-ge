@@ -10,6 +10,7 @@ extern "C" {
  * compiled by the game that names it (dgx_ge_di.cmake), and this header needs DGX-DI only for its tail, which is there
  * when DGX-DI is (a board with touch: jef-sure/boards brings it).
  */
+#include <assert.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -81,12 +82,12 @@ bool dgx_ge_talk_keyboard(dgx_ge_frame_t *frame, dgx_ge_talk_view_t *view, dgx_g
 #if __has_include("dgx_di.h")
 #include "dgx_di.h"
 
-_Static_assert((unsigned)DGX_GE_EDGE_TOP == DGX_DI_EDGE_TOP && (unsigned)DGX_GE_EDGE_BOTTOM == DGX_DI_EDGE_BOTTOM &&
-                   (unsigned)DGX_GE_EDGE_LEFT == DGX_DI_EDGE_LEFT && (unsigned)DGX_GE_EDGE_RIGHT == DGX_DI_EDGE_RIGHT,
-               "the edges of the engine are those of dgx-di");
-_Static_assert((unsigned)DGX_GE_SWIPE_UP == DGX_DI_SWIPE_UP && (unsigned)DGX_GE_SWIPE_DOWN == DGX_DI_SWIPE_DOWN &&
-                   (unsigned)DGX_GE_SWIPE_LEFT == DGX_DI_SWIPE_LEFT && (unsigned)DGX_GE_SWIPE_RIGHT == DGX_DI_SWIPE_RIGHT,
-               "the swipes of the engine are those of dgx-di");
+static_assert((unsigned)DGX_GE_EDGE_TOP == DGX_DI_EDGE_TOP && (unsigned)DGX_GE_EDGE_BOTTOM == DGX_DI_EDGE_BOTTOM &&
+                  (unsigned)DGX_GE_EDGE_LEFT == DGX_DI_EDGE_LEFT && (unsigned)DGX_GE_EDGE_RIGHT == DGX_DI_EDGE_RIGHT,
+              "the edges of the engine are those of dgx-di");
+static_assert((unsigned)DGX_GE_SWIPE_UP == DGX_DI_SWIPE_UP && (unsigned)DGX_GE_SWIPE_DOWN == DGX_DI_SWIPE_DOWN &&
+                  (unsigned)DGX_GE_SWIPE_LEFT == DGX_DI_SWIPE_LEFT && (unsigned)DGX_GE_SWIPE_RIGHT == DGX_DI_SWIPE_RIGHT,
+              "the swipes of the engine are those of dgx-di");
 
 /* The touch as it is now (taken since the last look, dgx_di_touch_take) as the input's pointer: where, down, pressed, released, a swipe. */
 static inline void dgx_ge_input_take_di(dgx_ge_input_t *input, const dgx_di_touch_t *touch)

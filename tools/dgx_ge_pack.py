@@ -176,7 +176,8 @@ MUSIC_SYNTHS = {"chip": 0, "nes": 1, "fm": 2}
 def __getattr__(name):
     """What the packer had of the coding of samples up to 0.7, by its names here for all of 0.8.x: fm_synth_sounds.py's."""
     if name in ("IMA_STEPS", "IMA_INDEX", "ima_adpcm_stream", "ima_code", "read_wav"):
-        return getattr(synth_module("fm_synth_sounds"), name)
+        value = globals()[name] = getattr(synth_module("fm_synth_sounds"), name)  # kept: Python asks here no more
+        return value
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 

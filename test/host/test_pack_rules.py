@@ -517,6 +517,18 @@ with wave.open(beep, "wb") as w:
 with open(beep, "rb") as f:
     beep_bytes = f.read()
 
+# the tools of fm-synthesizer are in sys.path only while they are imported: a script of a game finds its own modules after
+# as before (run in a Python of its own, where nothing is imported yet)
+PATHS = f"""import sys
+sys.path.insert(0, {tools!r})
+from dgx_ge_pack import Pack
+was, p = list(sys.path), Pack("T")
+p.add_sound("beep", wav={beep!r})
+p.add_music("theme", "A c")
+print("fm_synth_sounds" in sys.modules, "fm_synth_music" in sys.modules, sys.path == was)"""
+r = subprocess.run([sys.executable, "-I", "-B", "-c", PATHS], capture_output=True, text=True, env={**os.environ, "FM_SYNTHESIZER_DIR": synth})
+check(r.stdout.split() == ["True"] * 3, f"sys.path after the samples and the notes: {r.stdout}{r.stderr[-400:]}")
+
 nothing = os.path.join(out, "nothing")
 os.mkdir(nothing)
 was = os.environ.get("FM_SYNTHESIZER_DIR")
@@ -636,6 +648,11 @@ for module, (now, names) in OLD.items():
     said = run_in(os.path.dirname(tools), f"from {module} import {', '.join(names.split())}\nimport {module}\nfrom dgx_ge_synth import synth_module\n"
                   f"print([n for n in {names.split()} if getattr({module}, n) != getattr(synth_module({now!r}), n)])", synth)
     check(said == "[]", f"the old names of {module}: {said}")
+# fm-synthesizer is looked for once for each of them, not at every use: ima_code is called for each sample
+said = run_in(os.path.dirname(tools), "import dgx_ge_pack\nlooked, was = [], dgx_ge_pack.synth_module\n"
+              "dgx_ge_pack.synth_module = lambda name: looked.append(name) or was(name)\n"
+              "print(dgx_ge_pack.ima_code is dgx_ge_pack.ima_code, len(looked))", synth)
+check(said == "True 1", f"ima_code looked for: {said}")
 check(not hasattr(dgx_ge_pack, "no_such_name"), "a name the packer never had")
 r = subprocess.run([sys.executable, "-I", os.path.join(tools, "dgx_ge_music.py"), "none.mml"], capture_output=True, text=True, env={**os.environ, "FM_SYNTHESIZER_DIR": nothing})
 check(r.returncode == 1 and "FM_SYNTHESIZER_DIR" in r.stderr and r.stderr.count("\n") == 1, f"the assembler by its old name, no fm-synthesizer: {r}")

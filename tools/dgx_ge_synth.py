@@ -5,8 +5,9 @@ its sounds and musics does without it.
 
 Where it is: FM_SYNTHESIZER_DIR, which a build of ESP-IDF sets for what runs while it is configured to the copy the
 firmware is made of. Else where that build would take it from, seen from the engine: components/ of the project, beside
-the engine, managed_components/; else a checkout beside the engine's. A command the build runs later has no variable
-from it: give it one, COMMAND ${CMAKE_COMMAND} -E env FM_SYNTHESIZER_DIR=$ENV{FM_SYNTHESIZER_DIR} python3 ...
+the engine, managed_components/; else a checkout beside the engine's. A relative FM_SYNTHESIZER_DIR is read from the
+folder the script is in at the moment, as any path is. A command the build runs later has no variable from it: give it
+one, COMMAND ${CMAKE_COMMAND} -E env FM_SYNTHESIZER_DIR=$ENV{FM_SYNTHESIZER_DIR} python3 ...
 """
 
 import importlib

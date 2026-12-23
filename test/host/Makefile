@@ -233,7 +233,7 @@ run-old-names: | $(BUILD)
 	@echo "test_old_names.c, test_old_names_anim.c: ok in C and in C++; test_old_synths.c: ok"
 
 # a game on the names of fm-synthesizer: in C and in C++ its two files linked; then every header of the engine but those
-# of the old names, each before the headers of fm-synthesizer (dgx_ge_input_di.h in C alone: its _Static_assert is C's)
+# of the old names, each before the headers of fm-synthesizer
 NEW_NAMES_HEADERS := $(filter-out dgx_ge_freertos.h dgx_ge_mixer.h dgx_ge_synth.h $(if $(DI),,dgx_ge_input_di.h),$(notdir $(wildcard $(ROOT)/include/*.h)))
 $(BUILD)/dgx_ge_freertos.o: $(ROOT)/src/dgx_ge_freertos.c $(FREERTOS_DEPS) | $(BUILD)
 	$(CC) -Istubs $(CPPFLAGS) $(CFLAGS) -c $< -o $@
@@ -244,7 +244,7 @@ run-new-names: $(BUILD)/dgx_ge_freertos.o
 	./$(BUILD)/test_new_names_cxx
 	@set -e; for h in $(NEW_NAMES_HEADERS); do \
 	    $(OLD_NAMES_C) $(DI_FLAGS) -std=gnu23 "-DENGINE_HEADER=\"$$h\"" test_new_names.c; \
-	    [ $$h = dgx_ge_input_di.h ] || $(OLD_NAMES_CXX) $(DI_FLAGS) -std=gnu++26 "-DENGINE_HEADER=\"$$h\"" test_new_names.c; \
+	    $(OLD_NAMES_CXX) $(DI_FLAGS) -std=gnu++26 "-DENGINE_HEADER=\"$$h\"" test_new_names.c; \
 	done
 	@echo "test_new_names.c: ok in C and in C++, after each header of the engine"
 
