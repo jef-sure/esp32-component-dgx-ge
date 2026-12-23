@@ -149,17 +149,20 @@ instead goes in as the folder `components/jef-sure__dgx-ge` with a link to each
 part of the checkout, which ESP-IDF takes over the registry's and git ignores:
 
 ```sh
-mkdir -p components/jef-sure__dgx-ge
-(cd components/jef-sure__dgx-ge && ln -s ../../../esp32-component-dgx-ge/* .)   # the path from that folder
+mkdir -p components && mkdir components/jef-sure__dgx-ge &&
+    (cd components/jef-sure__dgx-ge && ln -s ../../../esp32-component-dgx-ge/* .)   # the path from that folder
 ```
 
-(One link to the whole checkout would put the engine into the build twice.) A
-checkout of fm-synthesizer goes in the same way, as
-`components/jef-sure__fm-synthesizer`. Run from a checkout of the engine, the
-script makes the first folder, and the second when
-`esp32-component-fm-synthesizer` lies beside that checkout; with `--engine
-registry`, or run from the registry's download, it makes neither. The game's
-README says the rest.
+One link to the whole checkout, as `tools/dgx_ge_new.py` made up to 0.7, puts
+the engine into the build twice. Where a game has one, remove it first, `rm
+components/jef-sure__dgx-ge` with no slash at the end: `mkdir` stops at it. A
+file or a folder added to the checkout later is linked by the second line run
+again, which complains only of the links already there. A checkout of
+fm-synthesizer goes in the same way, as `components/jef-sure__fm-synthesizer`.
+Run from a checkout of the engine, the script makes the first folder, and the
+second when `esp32-component-fm-synthesizer` lies beside that checkout; with
+`--engine registry`, or run from the registry's download, it makes neither.
+The game's README says the rest.
 
 DGX builds only what the project's `sdkconfig` turns on: the engine turns
 on its virtual screens (`CONFIG_DGX_ENABLE_VSCREEN`, by its `Kconfig`), and

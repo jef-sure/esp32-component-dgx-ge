@@ -364,12 +364,14 @@ def readme(name, src_label, version, engine_rel, synth_rel, boards, linux_defaul
         "with a link to each part of the checkout: ESP-IDF takes a component of the project over the registry's, and the "
         "build looks for that folder first (`CMakeLists.txt`). Git ignores it, so the game cloned elsewhere takes the "
         "registry's.",
-        "```sh\nmkdir -p components/jef-sure__dgx-ge"
-        "\n(cd components/jef-sure__dgx-ge && ln -s ../../../esp32-component-dgx-ge/* .)   # a checkout (the path from that folder)"
-        "\nrm -r components/jef-sure__dgx-ge                                               # the registry's"
-        "\nidf.py reconfigure                                                              # either way, then\n```",
+        "```sh\nmkdir -p components && mkdir components/jef-sure__dgx-ge &&"
+        "\n    (cd components/jef-sure__dgx-ge && ln -s ../../../esp32-component-dgx-ge/* .)   # the path from that folder"
+        "\nidf.py reconfigure\n```",
+        "Back to the registry's: `rm -r components/jef-sure__dgx-ge`, then `idf.py reconfigure`. A file or a folder added to "
+        "the checkout later is linked by the second line run again, which complains only of the links already there.",
         "The folder is a real one, not a link to the checkout: the component manager adds what lies behind such a link beside "
-        "it, and the build has two engines.",
+        "it, and the build has two engines. Where there is such a link, `mkdir` stops: remove it first, "
+        "`rm components/jef-sure__dgx-ge` with no slash at the end.",
         "The sounds and the music are played by the component "
         "[fm-synthesizer](https://github.com/jef-sure/esp32-component-fm-synthesizer), which comes with the engine. A "
         "checkout of it goes in the same way, as `components/jef-sure__fm-synthesizer`.",

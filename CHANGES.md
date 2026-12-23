@@ -32,15 +32,18 @@ The other components as in 0.7.7.
   | `dgx_ge_sound_t`, `dgx_ge_sound_play()`, `_stop`, `_music`, `_music_level`, `_music_now` | `fm_synth_output_t`, `fm_synth_output_play()`, `_stop`, `_music`, `_music_level`, `_music_now` |
   | `dgx_ge_sound_open()`, `dgx_ge_sound_source_t`, `dgx_ge_sound_start_t` | `fm_synth_output_open()`, `fm_synth_source_t`, `fm_synth_start_t` |
   | `dgx_ge_synth_built()`, `dgx_ge_song_*()`, `dgx_ge_music_render()` | `fm_synth_built()`, `fm_synth_song_*()`, `fm_synth_music_render()` |
+  | `dgx_ge_song_player_t` | `fm_synth_song_player_t` |
+  | `struct dgx_ge_mixer`, `struct dgx_ge_music` | `struct fm_synth_mixer`, `struct fm_synth_music`; a file that includes the old headers first has the old tags still |
   | `DGX_GE_SYNTH_CHIP`, `_NES`, `_FM`, `DGX_GE_SYNTH_IS_*`, `DGX_GE_MUSIC_ALONE` | `FM_SYNTH_CHIP`, `_NES`, `_FM`, `FM_SYNTH_IS_*`, `FM_SYNTH_ALONE` |
   | `dgx_ge_synths(chip fm)` in `main/CMakeLists.txt` | `fm_synth_use(chip fm)` |
   | `tools/dgx_ge_music.py` | `tools/fm_synth_music.py` of fm-synthesizer |
+  | `read_wav`, `ima_code`, `ima_adpcm_stream`, `IMA_STEPS`, `IMA_INDEX` of `tools/dgx_ge_pack.py` | the same names in `tools/fm_synth_sounds.py` of fm-synthesizer |
   | `tools/music_sets/` | `tools/music_sets/` of fm-synthesizer |
   | `tools/synth/`: `dgx_ge_music_wav`, `dgx_ge_synth.wasm` | `tools/synth/` of fm-synthesizer: `fm_synth_wav`, `fm_synth.wasm` |
 
-  The old headers, `dgx_ge_synths()` and `tools/dgx_ge_music.py` still work, by
-  the new ones; the engine has no `tools/music_sets/` and no
-  `tools/synth/` any more.
+  The old headers, `dgx_ge_synths()`, `tools/dgx_ge_music.py` and the names of
+  `tools/dgx_ge_pack.py` still work through 0.8.x, by the new ones; the engine
+  has no `tools/music_sets/` and no `tools/synth/` any more.
 - **Changed: a program with a Makefile of its own** that compiles the engine's
   sources for the computer finds no `src/dgx_ge_mixer.c` and `src/dgx_ge_music.c`
   there any more. It takes the list of fm-synthesizer and names the synthesizers by
@@ -57,20 +60,24 @@ The other components as in 0.7.7.
   ```
 
   An `esp_log.h` has to be on the include path, as for the engine's own sources.
-- **Changed: the packer makes samples and songs by the tools of fm-synthesizer.**
-  A build by `idf.py` that makes the pack as it is configured tells it where they
-  are. Run by hand, or by a command of the build, it looks beside the engine, and
-  `FM_SYNTHESIZER_DIR` names another place (`docs/workflow-en.md`, sections 2.1
-  and 4). The packs are the same, byte for byte.
-  One message of a mistake in the notes reads otherwise: "or a ready one:" before
-  the sets of instruments there are, where it was "or the engine's:".
+- **Changed: the packer makes samples and songs by the tools of
+  fm-synthesizer.** A build by `idf.py` that makes the pack as it is configured
+  tells it where they are. Run by hand, or by a command of the build, it looks
+  beside the engine, and `FM_SYNTHESIZER_DIR` names another place
+  (`docs/workflow-en.md`, sections 2.1 and 4). The samples and the songs in a
+  pack are the same, byte for byte. One message of a mistake in the notes reads
+  otherwise: "or a ready one:" before the sets of instruments there are, where
+  it was "or the engine's:".
 - **New: `dgx_ge_pace.h`**, the step of the loop without the sound. A new game
   includes it and `fm_synth_freertos.h`, as `examples/hello` does.
 - **Changed: a checkout of the engine in a game is a folder
   `components/jef-sure__dgx-ge` with a link to each part of it**, and
   `tools/dgx_ge_new.py` makes that, for fm-synthesizer as well when its checkout
   lies beside the engine's. One link to the whole checkout, which it made before,
-  puts the engine into the build twice.
+  puts the engine into the build twice. In a game that has it, remove the link
+  first, `rm components/jef-sure__dgx-ge` with no slash at the end, then put the
+  folder in as the README says; and add `components/jef-sure__fm-synthesizer` to
+  its `.gitignore`, which names only the engine's, if a checkout of that goes in.
 - **New: scripts of actors in Tcl.** A kind is a class in `<KIND>.tcl` beside its
   pictures, a script a method of it, with everything the scripts in `.anim` can do
   and Tcl's own loops, conditions, shared methods and base classes
@@ -95,7 +102,7 @@ The other components as in 0.7.7.
 - **New: `CONFIG_DGX_GE_TCL`** (off unless asked for) puts the scripts in Tcl into
   the build, **`CONFIG_DGX_GE_ANIM`** (on, until 0.9.0) those in `.anim`; a header
   of a pack that needs one turned off stops the build. `hello.bin` for the CYD:
-  462,272 bytes with `.anim` alone, 618,400 with Tcl alone, 635,568 with both. The
+  462,496 bytes with `.anim` alone, 618,624 with Tcl alone, 635,808 with both. The
   firmware has only the commands the scripts of its pack call.
 - **New: `dgx_ge_embed_pack(<file>)`** for `main/CMakeLists.txt`, in place of
   `EMBED_FILES`: the pack at an address divisible by 16, where scripts in Tcl can
@@ -133,8 +140,6 @@ The other components as in 0.7.7.
   or let it go and drew another at once: the thing drawn was lost. That hand
   counts as full until the step is over.
 - **Fixed: `dgx_ge_input_di.h` did not compile as C++.**
-- **Fixed: the packer did not find DGX** in the project's `components/`, nor from
-  an engine that is there by links.
 - **Tests:** those of the mixer and the synthesizers are in the repository of
   fm-synthesizer, and the engine's own need its checkout beside the engine's, or
   `FM_SYNTH=<path>`; the old names are compiled and played in `test_old_names.c`,

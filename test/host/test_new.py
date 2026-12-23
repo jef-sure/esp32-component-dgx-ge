@@ -1,10 +1,11 @@
 """
 A new game made by tools/dgx_ge_new.py: from hello, which takes the board's buttons by today's dgx_ge_board.h, with the scripts
 of its robot, which the build of the new game looks at; the engine of the registry, or a checkout as a component by
-links to its parts, and fm-synthesizer, which comes with it, the same way when its checkout is beside the engine's; a copy
-of hello on the engine's boards of before 0.5.0 (one of their calls) refused, saying which.
+links to its parts, and fm-synthesizer, which comes with it, the same way when its checkout is beside the engine's; the
+commands that put a checkout in by hand, also where a game of 0.7 has one link to the whole of it; a copy of hello on the engine's boards of before 0.5.0 (one of their calls) refused, saying which.
 """
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -77,6 +78,45 @@ with tempfile.TemporaryDirectory() as out:
     check(linked(os.path.join(components, "jef-sure__dgx-ge"), engine) and linked(os.path.join(components, "jef-sure__fm-synthesizer"), synth),
           f"both checkouts: {os.listdir(components)}")
     check("esp32-component-fm-synthesizer`" in told, f"the README names the checkout of fm-synthesizer: {told[-1500:]}")
+
+    # a game that has a link to the whole checkout, as this script made in 0.7: refused, nothing put through the link
+    def tree(folder):
+        return sorted(os.path.join(d, n) for d, ds, fs in os.walk(folder) for n in ds + fs)
+
+    of_07, before = os.path.join(out, "side", "of_07"), tree(engine)
+    old_link = os.path.join(of_07, "components", "jef-sure__dgx-ge")
+    os.makedirs(os.path.dirname(old_link))
+    os.symlink("../../esp32-component-dgx-ge", old_link)
+    made = subprocess.run([sys.executable, "-I", new, of_07, "--name", "g", "--engine", engine], capture_output=True, text=True)
+    check(made.returncode != 0 and "there is something there already" in made.stderr, f"over a game of 0.7: {made.stderr[-400:]}")
+    check(os.path.islink(old_link) and os.listdir(of_07) == ["components"] and tree(engine) == before, "over a game of 0.7: all as it was")
+
+    # the commands the README of a game gives to put a checkout in by hand, the same in the documents: on a fresh game;
+    # over that link they stop, and once it is removed, they do as on a fresh one
+    def commands(path):
+        with open(path, encoding="utf-8") as f:
+            block = re.search(r"^ *mkdir -p components &&.*\n.*", f.read(), re.M)
+        return [line.split("   #")[0].strip() for line in block[0].splitlines()] if block else []
+
+    by_hand = os.path.join(out, "side", "by_hand")
+    subprocess.run([sys.executable, "-I", new, by_hand, "--engine", "registry"], capture_output=True)
+    lines = commands(os.path.join(by_hand, "README.md"))
+    check(len(lines) == 2, f"the commands of the game's README: {lines}")
+    for doc in ("README.md", "docs/workflow-en.md", "docs/workflow-ru.md"):
+        check(commands(os.path.join(root, doc)) == lines, f"{doc}: the commands are those of a game's README")
+
+    def shell(folder, text):
+        return subprocess.run(["sh", "-c", text], cwd=folder, capture_output=True, text=True).returncode
+
+    put = "\n".join(lines)
+    check(shell(by_hand, put) == 0 and linked(os.path.join(by_hand, "components", "jef-sure__dgx-ge"), engine), "by hand, a fresh game")
+    check(shell(of_07, put) != 0 and os.path.islink(old_link) and tree(engine) == before,
+          f"by hand, over the link: stopped, the checkout as it was: {set(tree(engine)) ^ set(before)}")
+    check(shell(of_07, "rm components/jef-sure__dgx-ge\n" + put) == 0 and linked(old_link, engine) and tree(engine) == before,
+          "by hand, the link removed first")
+    open(os.path.join(engine, "added.cmake"), "w").close()
+    shell(by_hand, lines[1])
+    check(linked(os.path.join(by_hand, "components", "jef-sure__dgx-ge"), engine), "a file added to the checkout: the second line again")
 
     # a copy of hello calling a board of before 0.5.0
     old = os.path.join(out, "old")

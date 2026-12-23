@@ -1045,8 +1045,8 @@ of the registry's, make a folder `components/jef-sure__dgx-ge` with a link to
 each part of the clone:
 
 ```sh
-mkdir -p components/jef-sure__dgx-ge
-(cd components/jef-sure__dgx-ge && ln -s ../../../esp32-component-dgx-ge/* .)   # the path from that folder
+mkdir -p components && mkdir components/jef-sure__dgx-ge &&
+    (cd components/jef-sure__dgx-ge && ln -s ../../../esp32-component-dgx-ge/* .)   # the path from that folder
 idf.py reconfigure
 ```
 
@@ -1056,11 +1056,16 @@ back. A clone of fm-synthesizer goes in the same way, as
 `components/jef-sure__fm-synthesizer`. `tools/dgx_ge_new.py` makes both
 folders in a new game.
 
+A file or a folder added to the clone later has no link yet: run the second line
+again, it complains only of the links already there.
+
 Two shorter ways do not work. One link to the whole clone puts the engine into
 the build twice: the component manager adds the folder the link leads to,
-`esp32-component-dgx-ge`, beside the link. And with `override_path` ESP-IDF
-names the component after its folder, and the component manager then does not
-find `jef-sure__dgx-ge`.
+`esp32-component-dgx-ge`, beside the link. `tools/dgx_ge_new.py` made such a link
+up to 0.7, and `mkdir` stops at it: remove it first, `rm
+components/jef-sure__dgx-ge` with no slash at the end. And with
+`override_path` ESP-IDF names the component after its folder, and the
+component manager then does not find `jef-sure__dgx-ge`.
 
 ### The scripts in the firmware
 
@@ -1076,14 +1081,14 @@ menuconfig`, or `sdkconfig.defaults`):
 
 | | Bytes |
 | --- | --- |
-| its robot in `.anim`, Tcl off | 462 272 |
-| its robot in Tcl, `.anim` off | 618 400 |
-| its robot in Tcl, both on | 635 568 |
+| its robot in `.anim`, Tcl off | 462 496 |
+| its robot in Tcl, `.anim` off | 618 624 |
+| its robot in Tcl, both on | 635 808 |
 
 So the first script in Tcl costs about 156 KB of flash, the interpreter and the
 commands the scripts call; what comes after costs its own text. The firmware has
 only the commands that the scripts of its pack call. With every command of Tcl
-and the engine `hello` would take 877 696 bytes.
+and the engine `hello` would take 865 104 bytes.
 
 A game with kinds of both languages has both on. One whose kinds are all in Tcl
 turns `.anim` off, unless a map of its scene graph has rules, which are written in
