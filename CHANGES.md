@@ -4,9 +4,11 @@
 
 - **Added: `CONFIG_DGX_GE_TCL_IN_IRAM`**, off unless said, keeps the engine's code
   of the steps of actors in Tcl in IRAM, past the instruction cache, which the
-  drawing between two ticks fills with its own. 8 KB of IRAM in `examples/hello`,
-  up to 18 KB with every command. The interpreter's part is `CONFIG_DGX_TCL_IN_IRAM` of
-  DGX; the two are meant to be on together (`docs/workflow-en.md`, section 6).
+  drawing between two ticks fills with its own. The interpreter's part is
+  `CONFIG_DGX_TCL_IN_IRAM` of DGX, and the two are meant to be on together: on an
+  ESP32 a step of the robot of `examples/hello` takes 33 µs with both, 175 µs with
+  the engine's alone, 202 µs with neither. The engine's takes 8 KB of IRAM there, up
+  to 18 KB with every command (`docs/workflow-en.md`, section 6).
 
 ## 0.8.0 - 2026-12-23
 
