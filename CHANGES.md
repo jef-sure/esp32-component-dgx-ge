@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.8.0 - 2026-12-23
 
 The scripts of actors are written in Tcl. Games with scripts in `.anim` go on
 working as they are; that language gets only fixes from now on and leaves in
