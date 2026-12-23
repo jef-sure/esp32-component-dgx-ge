@@ -463,6 +463,9 @@ jef-sure/boards 0.0.x: остальное сказано в разделе 4.
 **`the task that makes the windows has … bytes of stack left, SDL needs
 …`**, а за ним «no display» самой игры. Стек `app_main` мал:
 `CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384`, как пишет `board_select.py`.
+Собственный `sdkconfig.defaults` игры читается после файла платы. Если в нём
+задан стек для чипов (в игре со скриптами на Tcl он там есть), компьютеру
+возвращают его число такой же строкой в `sdkconfig.defaults.linux`.
 `sdkconfig.host_<плата>`, сделанный раньше `sdkconfig.defaults.host_<плата>`,
 держит старое значение: уберите его.
 
@@ -479,7 +482,7 @@ jef-sure/boards 0.0.x: остальное сказано в разделе 4.
 скрипте или пропавшая картинка, с файлом и строкой; или у системного
 python3 нет Pillow (`sudo apt install python3-pil`); или, если скрипты на
 Tcl, на компьютере нет компилятора C (`cc`) либо DGX старее, чем им нужно
-(`the scripts in Tcl need a newer DGX than …`).
+(`the scripts in Tcl need DGX 0.12.24 or newer …`).
 
 **`DGX_HOST_SCRIPT <файл>:<строка>: …`**, например `no key of that name: the
 names are SDL's, as Left, Space, A, Left Shift`. В сценарии шаг, которого

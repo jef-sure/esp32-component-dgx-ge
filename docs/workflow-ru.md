@@ -446,11 +446,10 @@ already`): у одного звука было бы два источника, �
 | имя числа выходит в заголовке именем другого | `ValueError: constant SET_COUNT: its name in the header, MYGAME_SET_COUNT, is another thing's: '#define MYGAME_SET_COUNT 3'; give the constant another name` |
 | переменная названа как константа | `ValueError: variable board_pad: BOARD_PAD is a constant (add_constants): give the variable another name` |
 | скрипт меняет переменную, которой пакет не объявил | `ValueError: HERO.tcl:18: bad field "lives" of game: must be score` |
+| то же, а в пакете переменных нет вовсе | `ValueError: HERO.tcl:18: bad field "lives" of game: the pack declares no variables of the game: add_variable("lives", <its first value>), or "variables" of a document, before the scripts that name it` |
 
-Две ошибки в скриптах всё же проходят. Опечатка в `$имя` находится, только
-когда скрипт до неё дойдёт. А если в пакете нет ни одной переменной игры,
-упаковщик не заметит и того, что скрипт к какой-то из них обращается. В обоих
-случаях строку назовёт лог игры
+Одна ошибка в скриптах всё же проходит: опечатка в `$имя` находится, только
+когда скрипт до неё дойдёт. Тогда строку назовёт лог игры
 ([animation-ru.md, 16](animation-ru.md#16-если-что-то-не-так)).
 
 Цвет картинки, которого нет в её наборе, — не ошибка, а предупреждение: он
@@ -1022,6 +1021,7 @@ mygame/
 ├── sdkconfig.defaults.cyd_s028r   настройки платы: чип, память, флеш, выбор платы (board_select.py)
 ├── sdkconfig.defaults.host_cyd_s028r   компьютер, показывающий дисплей CYD (board_select.py)
 ├── sdkconfig.defaults        своя часть настроек игры
+├── sdkconfig.defaults.linux  то, что у компьютера в ней иначе
 ├── fonts.rules               правила выбора шрифтов (если игра их заказывает)
 ├── tools/make_pack.py        скрипт пакета
 ├── art/  scripts/  dialogs/  po/   данные (или game_data/ с документом редактора)
@@ -1111,6 +1111,15 @@ mygame/
    ```
    CONFIG_DGX_GE_TCL=y
    CONFIG_DGX_GE_ANIM=n
+   CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+   ```
+
+   Последняя строка — стек `app_main`, где выполняются скрипты. Компьютеру
+   нужен другой, и для него есть `sdkconfig.defaults.linux`: этот файл ESP-IDF
+   читает сразу после `sdkconfig.defaults`.
+
+   ```
+   CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
    ```
 4. **`main/CMakeLists.txt`** — как в разделе 4: `dgx_ge_di.cmake` даёт
    касание дисплея как игровое; пакет кладёт в прошивку `dgx_ge_embed_pack`;
@@ -1123,11 +1132,12 @@ mygame/
    выбранной платы даёт jef-sure/boards). Масштаб шрифтов должен совпадать
    с тем, во сколько раз игра увеличит кадр на этой плате: тогда шрифт
    нарисуется как сделан (`DGX_FONT_<ИМЯ>_MADE`), а не увеличенным.
-   `main/idf_component.yml`:
+   `main/idf_component.yml` (строка про DGX нужна ради скриптов на Tcl):
 
    ```yaml
    dependencies:
      jef-sure/dgx-ge: "*"
+     jef-sure/dgx: "^0.12.24"
      jef-sure/boards: "^0.2.3"
    ```
 5. **Сборка и прошивка** (ESP-IDF 6 читает пресеты):
@@ -1209,12 +1219,34 @@ idf.py --preset host_cyd_s028r build
 #error "the scripts of this pack are in Tcl, the build runs none: CONFIG_DGX_GE_TCL=y"
 ```
 
-Скриптам на Tcl нужен DGX новее 0.12.23. С более старым сборка остановится и
-скажет `scripts in Tcl need a newer DGX than this build has`. Упаковщик скажет
-`the scripts in Tcl need a newer DGX than …` и назовёт каталог DGX, а если в том
-DGX и компилятора Tcl ещё нет, то `the DGX in … has no compiler of Tcl
-(tools/dgx_tclc_build.py): the scripts of kinds in Tcl need a newer one`. Игра,
-у которой все скрипты на `.anim`, собирается с тем DGX, какой у неё был.
+**Стек.** Скрипты выполняет та задача, которая двигает актёров, и на своём
+стеке; если цикл игры в `app_main`, то это её стек. Часть его занимает
+интерпретатор, ещё часть — движок, а потом скрипт вызывает `say` игры, которая
+может писать в лог или в NVS. ESP-IDF даёт `app_main` 3584 байта, и этого мало.
+Нужно 8192: `CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192`. Если цикл живёт в отдельной
+задаче, столько же дают ей в `xTaskCreate`. Сколько уходит на самом деле, игра
+может сказать сама:
+
+```c
+ESP_LOGI(TAG, "stack never used: %u bytes", (unsigned)uxTaskGetStackHighWaterMark(NULL));
+```
+
+Если вызвать это из цикла, когда игра уже поработала, получится наименьший
+остаток стека этой задачи за всё время. Когда остаётся меньше килобайта, стек
+лучше увеличить. Компьютеру нужно своё число, 16384 (слов по 8 байт), — это для
+SDL. `board_select.py` пишет его в файл платы, но `sdkconfig.defaults` игры
+читается позже и поставил бы вместо него 8192. Поэтому оно повторено в
+`sdkconfig.defaults.linux`, который ESP-IDF читает последним. В
+`sdkconfig.<плата>`, сделанном раньше, останется старое число: удалите этот файл.
+
+**DGX.** Скриптам на Tcl нужен DGX 0.12.24 или новее. С более старым сборка
+остановится и скажет `scripts in Tcl need DGX 0.12.24 or newer`. То же скажет и
+упаковщик и назовёт каталог DGX, а если в том DGX и компилятора Tcl ещё нет, то
+`the DGX in … has no compiler of Tcl (tools/dgx_tclc_build.py): the scripts of
+kinds in Tcl need DGX 0.12.24 or newer`. Сам движок согласен и на более старый,
+поэтому игра с такими скриптами называет версию в своём
+`main/idf_component.yml`. Игра, у которой все скрипты на `.anim`, собирается с
+тем DGX, какой у неё был.
 
 ### 6.4. Пакет в своём разделе flash
 
@@ -1374,6 +1406,13 @@ gettext или руками. Перевод может переставлять 
 строками меняются буквы, которые пакет печатает, а за ними — шрифты:
 сборка делает их заново сама.
 
+Пакет получается на одном языке. Игра на двух языках — это два пакета или две
+сборки. Два пакета в одной прошивке сделаны из одних и тех же скриптов и
+диалогов и отличаются только текстами, поэтому заголовок у них одинаковый:
+`main/CMakeLists.txt` встраивает оба, а `dgx_ge_params_of_pack` вызывает один
+раз, с любым из заголовков. Два пакета с разными скриптами на Tcl в одной сборке
+быть не могут, и второй вызов об этом скажет.
+
 ```
 $ cat po/ru.po
 msgctxt "hello"
@@ -1411,7 +1450,8 @@ allow "DejaVu Sans" 8..
 | `ModuleNotFoundError: No module named 'dgx_ge_pack'` | скрипт пакета не нашёл инструменты движка | проверить путь к движку, который сборка передаёт скрипту (`GAME_ENGINE`) |
 | `No module named 'PIL'` | `python3` без Pillow — часто это Python, который активировал ESP-IDF | `python3-pil` или `pip install Pillow` для системного `python3`; в CMake искать системный (раздел 4) |
 | `ValueError: HERO.tcl:13: …` | ошибка в скрипте, в этой строке | [animation-ru.md, 16](animation-ru.md#16-если-что-то-не-так) |
-| `ValueError: the scripts in Tcl need a newer DGX than …` или `ValueError: the DGX in … has no compiler of Tcl (tools/dgx_tclc_build.py): the scripts of kinds in Tcl need a newer one` | DGX в этом каталоге старее, чем нужно движку для Tcl | взять DGX поновее |
+| `ValueError: the scripts in Tcl need DGX 0.12.24 or newer, and … is older: …` или `ValueError: the DGX in … has no compiler of Tcl (tools/dgx_tclc_build.py): the scripts of kinds in Tcl need DGX 0.12.24 or newer` | DGX в этом каталоге старее, чем нужно движку для Tcl | взять DGX поновее (раздел 6.3) |
+| `ValueError: the compiler of the scripts in Tcl cannot be kept in … (Permission denied): …` | упаковщик один раз собирает компилятор из DGX и хранит его в `~/.cache/dgx-ge`, а писать туда нельзя | назвать другой каталог: `XDG_CACHE_HOME=<каталог>` |
 | `ValueError`, в котором назван `DGX_DIR` | упаковщик запущен вручную и не знает, где DGX | `DGX_DIR=<dgx> python3 tools/make_pack.py` |
 | `AnimError`, `DialogError`, `ValueError` с файлом и строкой | ошибка в данных | раздел 2.5; обычно опечатка или ссылка на то, чего нет (или ещё нет: порядок вызовов, раздел 2.1) |
 | `the pack could not be made (... tools/make_pack.py: see above)` | так `main/CMakeLists.txt` из раздела 4 передаёт отказ упаковщика | читать сообщение выше |
@@ -1425,6 +1465,8 @@ allow "DejaVu Sans" 8..
 | --- | --- | --- |
 | `#error "the actors of this pack keep N params, the build fewer (DGX_GE_ANIM_PARAMS): dgx_ge_params_of_pack(<this header>) in the game's main/CMakeLists.txt"` | сборка хранит меньше параметров, чем нужно пакету | `dgx_ge_params_of_pack` после `idf_component_register`; пакет — до чтения заголовка (раздел 4: `execute_process`), а не обычным правилом |
 | `#error "the scripts of this pack are in Tcl, the build runs none: CONFIG_DGX_GE_TCL=y"` или такой же, где назван `CONFIG_DGX_GE_ANIM=y` | в пакете есть скрипты на языке, чья машина выключена | включить её (раздел 6.3) |
+| `dgx_ge_params_of_pack(…): the pack has scripts in Tcl, and the configuration … is not read before project()` | вызов стоит в `CMakeLists.txt` проекта | перенести его в `main/CMakeLists.txt`, после `idf_component_register` |
+| `dgx_ge_params_of_pack(…): … is told already, and a build has one pack with scripts in Tcl` | в одной сборке два пакета со скриптами на Tcl | один пакет на все скрипты; пакетам с одними скриптами на разных языках хватает одного вызова (раздел 7) |
 | `<header>: no _ANIM_PARAMS (made by dgx_ge_pack.py with animations?)` | `dgx_ge_params_of_pack` на пакете без видов | игре без видов этот вызов не нужен |
 | `'MYGAME_..._...' undeclared` | имя поменялось в данных | поправить код: заголовок следует за данными |
 | `__component_get_property Function invoked with incorrect arguments` из `main/CMakeLists.txt` | в первом чтении компонентов ESP-IDF их свойства недоступны (например, `idf_component_get_property` ради каталога движка) | передавать каталог движка свойством сборки, как в разделе 6 |
@@ -1453,6 +1495,7 @@ allow "DejaVu Sans" 8..
 | движение зависит от платы | решение принимается «в момент вызова», а не по событию | обзор, [«Время настоящее»](overview-ru.md#время-настоящее) |
 | реплика обрезана `...` | текст не влез в место стиля | больше `place` у стиля, или `important` (длинное прокручивается) |
 | памяти не хватает | кадр — ширина × высота байт и около 1,5 КБ сверх; декорация — 32 байта; актёр — около двухсот байт; запись мира — 28 байт | меньше кадр или ёмкости сцены (`dgx_ge_scene_create`), записи мира вместо актёров для того, чего не видно; на P4 — PSRAM |
+| `A stack overflow in task main has been detected` или перезапуск, когда идёт скрипт | стека `app_main` не хватает скриптам на Tcl | `CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192` (раздел 6.3) |
 | прошивка падает при старте, на компьютере всё хорошо | стек задачи `app_main` на плате мал, на компьютере слово стека 8 байт и стек больше | большие массивы — `static` или из кучи ([host-ru.md, раздел 8](host-ru.md#8-чего-компьютер-не-покажет-и-чего-у-него-пока-нет)) |
 | дисплей чёрный или прошивка не стартует на ESP32-P4 | прошивка собрана для другой ревизии чипа, чем у платы | `board_select.py --revision` ([2.17](overview-ru.md#217-плата)) |
 

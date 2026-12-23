@@ -462,7 +462,10 @@ jef-sure/boards 0.0.x: section 4 says the rest.
 
 **`the task that makes the windows has … bytes of stack left, SDL needs
 …`**, then the game's own "no display". `app_main`'s stack is too small:
-`CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384`, as `board_select.py` writes it. A
+`CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384`, as `board_select.py` writes it. The
+game's own `sdkconfig.defaults` is read after the board's: when it gives the
+chips a stack (a game with scripts in Tcl does), the computer needs its own back,
+the same line in `sdkconfig.defaults.linux`. A
 `sdkconfig.host_<board>` made before `sdkconfig.defaults.host_<board>` keeps
 the old value: remove it.
 
@@ -479,7 +482,7 @@ build was configured. Its own message is just above, usually a typo in a
 script or a missing picture, named with its file and line; or the
 system's python3 has no Pillow (`sudo apt install python3-pil`); or, with
 scripts in Tcl, there is no C compiler of the computer (`cc`), or DGX is older
-than those scripts need (`the scripts in Tcl need a newer DGX than …`).
+than those scripts need (`the scripts in Tcl need DGX 0.12.24 or newer …`).
 
 **`DGX_HOST_SCRIPT <file>:<line>: …`**, such as `no key of that name: the
 names are SDL's, as Left, Space, A, Left Shift`. The script has a step the

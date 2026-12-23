@@ -34,6 +34,12 @@ with tempfile.TemporaryDirectory() as out:
         settings = f.read().splitlines()
         check("CONFIG_DGX_GE_TCL=y" in settings, "scripts in Tcl are on in the new game")
         check("CONFIG_DGX_GE_ANIM=n" in settings, "the machine of .anim is off in the new game, whose scripts are all in Tcl")
+        check("CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192" in settings, "the stack scripts in Tcl need")
+    # ESP-IDF reads it after sdkconfig.defaults when the target is the computer, whose window needs more
+    linux = os.path.join(out, "game", "sdkconfig.defaults.linux")
+    check(os.path.isfile(linux) and "CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384" in open(linux).read().splitlines(), "the stack the window needs")
+    with open(os.path.join(out, "game", "README.md")) as f:
+        check("`sdkconfig.defaults.linux`" in f.read(), "the README of the new game tells of it")
     # a copy of hello calling a board of before 0.5.0
     old = os.path.join(out, "old")
     shutil.copytree(os.path.join(root, "examples", "hello"), old, ignore=shutil.ignore_patterns("build", "managed_components", "sdkconfig.*[!s]"))

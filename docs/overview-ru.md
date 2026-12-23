@@ -2174,8 +2174,9 @@ jef-sure/boards есть плата `host_<плата>`: ESP-IDF собирае�
    dgx_ge_params_of_pack(assets/mygame_pack.h)
    ```
 
-   Скриптам на Tcl нужна ещё строка `CONFIG_DGX_GE_TCL=y` в
-   `sdkconfig.defaults` ([workflow-ru.md,
+   Скриптам на Tcl нужны ещё строка `CONFIG_DGX_GE_TCL=y` в
+   `sdkconfig.defaults`, рядом с ней — стек побольше для `app_main`, и DGX
+   0.12.24 или новее ([workflow-ru.md,
    6.3](workflow-ru.md#63-скрипты-в-прошивке)).
 
    Если `dgx_ge_params_of_pack` забыт, заголовок останавливает сборку ошибкой,

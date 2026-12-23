@@ -1,0 +1,3 @@
+# What the computer has otherwise than the chips: ESP-IDF reads this file after sdkconfig.defaults when the target is linux.
+# The window of DGX needs 48 KB of stack left in app_main: 16384 words of 8 bytes, as board_select.py gives its board.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384

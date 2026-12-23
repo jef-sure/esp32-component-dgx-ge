@@ -456,9 +456,8 @@ sound given samples twice, a timer read and never described.
 Every one of them would otherwise be a game misbehaving on a board; here it is
 a line to fix before anything is built.
 
-Two mistakes of a script get through. A `$name` misspelt is found when the
-script comes to it; so is a variable of the game in a pack that declares none at
-all. The game's log names the line
+One mistake of a script gets through: a `$name` misspelt is found when the
+script comes to it. The game's log names the line
 ([animation-en.md, 16](animation-en.md#16-when-something-is-wrong)).
 
 What is only likely to be a mistake is a warning, printed by `write`, and the
@@ -898,6 +897,7 @@ mygame/
   CMakePresets.json               a preset a board, building in build/<board> (board_select.py)
   sdkconfig.defaults.cyd_s028r    the board's settings: its chip, memory, flash, the line that chooses it (board_select.py)
   sdkconfig.defaults              the game's own settings, over the board's
+  sdkconfig.defaults.linux        those the computer has otherwise, over both
   main/CMakeLists.txt             the touch of the engine, the pack, the component
   main/idf_component.yml          the engine and the boards
   main/main.c
@@ -962,13 +962,21 @@ dgx_fonts_rules(../fonts.rules)
 ```
 CONFIG_DGX_GE_TCL=y
 CONFIG_DGX_GE_ANIM=n
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
 ```
 
-`main/idf_component.yml`:
+and `sdkconfig.defaults.linux`, which ESP-IDF reads after it for the computer:
+
+```
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
+```
+
+`main/idf_component.yml` (the line of DGX is there for scripts in Tcl):
 
 ```yaml
 dependencies:
   jef-sure/dgx-ge: "*"
+  jef-sure/dgx: "^0.12.24"
   jef-sure/boards: "^0.2.3"
 ```
 
@@ -982,6 +990,7 @@ Why each piece:
 | `dgx_ge_embed_pack` | the pack in the firmware's flash; `mygame.pack` gives the symbols `_binary_mygame_pack_start` and `_end`. Scripts in Tcl run where they lie and need an address divisible by 4, which this call gives. (`EMBED_FILES` of `idf_component_register`, the way of older games, does not promise one; it still serves a pack with no script in Tcl) |
 | `dgx_ge_params_of_pack` | from the header (section 3), for the whole build: the params an actor keeps, the local names of its scripts, the commands the firmware carries. After `idf_component_register` |
 | `CONFIG_DGX_GE_TCL`, `CONFIG_DGX_GE_ANIM` | the machines of scripts the firmware carries ("The scripts in the firmware", below) |
+| `CONFIG_ESP_MAIN_TASK_STACK_SIZE` | the stack of `app_main`, which runs the scripts: 8 KB on a chip, more on the computer (there as well) |
 | `dgx_ge_now_events` | `DGX_GE_ANIM_NOW_EVENTS` for the whole build: how many `now` events the game may send to an actor from that actor's own step, taken in turn ([animation-en.md, 7](animation-en.md#7-events)); 2 bytes a place in every actor; 1 to 255, 4 if not said. The number is written out so the reader sees where it is set |
 | `dgx_ge_synths` | `DGX_GE_SYNTH_<NAME>=1` for the whole build: the synthesizers of music the firmware carries (`chip`, `nes`, `fm`, those the songs play on; overview-en.md, 2.16); the others are not in the flash, a song of one of them plays nothing. FM alone if not said; written out so the reader sees where it is set |
 | `dgx_ge_fonts` and DGX's `dgx_fonts_*` | the game's font requests handed to DGX with the display (`BOARD_PIXELS`, `BOARD_MM`: jef-sure/boards gives them for the board chosen), the frame's scale and the rules of which faces may be taken; DGX makes them at build time, a constant `dgx_font_<name>` each, given as `&dgx_font_<name>`. A game without fonts of its own leaves these out |
@@ -1047,12 +1056,32 @@ the older language. A setting that does not fit the pack stops the build:
 #error "the scripts of this pack are in Tcl, the build runs none: CONFIG_DGX_GE_TCL=y"
 ```
 
-Scripts in Tcl need a newer DGX than 0.12.23. With an older one the build stops
-and says `scripts in Tcl need a newer DGX than this build has`. The packer says `the
-scripts in Tcl need a newer DGX than …`, with its folder, or, of a DGX that has no
-Tcl compiler to build at all, `the DGX in … has no compiler of Tcl
-(tools/dgx_tclc_build.py): the scripts of kinds in Tcl need a newer one`. A game with `.anim`
-alone builds with the DGX it had.
+**The stack.** The scripts run in the task that moves the actors, on its stack:
+in `app_main`, when the loop is there. The interpreter takes some of it, the
+engine under it some more, and then a script calls the game's `say`, which may
+write a log or NVS. ESP-IDF gives `app_main` 3584 bytes, and that is too few: give
+it 8192, `CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192`. A loop in a task of its own gets as
+much in `xTaskCreate`. How much is really used the game can say itself:
+
+```c
+ESP_LOGI(TAG, "stack never used: %u bytes", (unsigned)uxTaskGetStackHighWaterMark(NULL));
+```
+
+Called from the loop after a while of play, it tells the least that was ever left
+of the stack of that task. With less than about 1 KB left, give more. The computer
+needs a stack of its own size, 16384 (words of 8 bytes there), for SDL.
+`board_select.py` writes it into the board's file, but the game's
+`sdkconfig.defaults` is read after that and would put 8192 in its place; so it
+stands once more in `sdkconfig.defaults.linux`, which ESP-IDF reads last. An
+`sdkconfig.<board>` made before keeps the old number: delete it.
+
+**DGX.** Scripts in Tcl need DGX 0.12.24 or newer. With an older one the build
+stops and says `scripts in Tcl need DGX 0.12.24 or newer`. The packer says it too,
+with the folder of that DGX, or, of one that has no Tcl compiler to build at all,
+`the DGX in … has no compiler of Tcl (tools/dgx_tclc_build.py): the scripts of
+kinds in Tcl need DGX 0.12.24 or newer`. The engine itself takes older ones, so a
+game with such scripts asks for the version in its `main/idf_component.yml`. A game
+with `.anim` alone builds with the DGX it had.
 
 ### The pack in a partition of its own
 
@@ -1223,7 +1252,10 @@ po/ru.po mygame.pot` brings an old one up to the dialogs, and any editor of
 forms a line of a number has. The language is chosen when the pack is made
 (`pack.translate(path)` before the dialogs, or `pack.language` for a
 document), so a pack is of one language; a game in two languages is two packs,
-or two builds.
+or two builds. Two packs in one firmware are made of the same scripts and dialogs
+and differ in their texts alone, so their header is the same: `main/CMakeLists.txt`
+embeds both and calls `dgx_ge_params_of_pack` once, with either header. Two packs
+of different scripts in Tcl cannot be in one build, and a second call says so.
 
 **Fonts.** A game names the fonts it needs (`add_font`) and the packer
 writes them as DGX's requests, with the letters the pack can print. DGX makes
@@ -1263,7 +1295,11 @@ after a change of the data. The same data packed again keep it, and the saves.
 | the build, configuring | `no sdkconfig.defaults.<board> here: run board_select.py <board> . of jef-sure/boards` | the board named is not among the project's: `board_select.py <board> .` |
 | the build, configuring | `the board <board> was asked for, but the configuration chose …` | the `sdkconfig` in `build/<board>` is another board's, or the build was not started by the board's preset: remove that `sdkconfig`, build with `idf.py --preset <board> build` |
 | the packer | `ValueError: HERO.tcl:13: …` | a mistake in a script, with its line ([animation-en.md, 16](animation-en.md#16-when-something-is-wrong)) |
-| the packer | `ValueError: the scripts in Tcl need a newer DGX than …`, or `ValueError: the DGX in … has no compiler of Tcl (tools/dgx_tclc_build.py): the scripts of kinds in Tcl need a newer one` | the DGX in that folder is older than the engine needs for Tcl: take a newer one |
+| the packer | `ValueError: the scripts in Tcl need DGX 0.12.24 or newer, and … is older: …`, or `ValueError: the DGX in … has no compiler of Tcl (tools/dgx_tclc_build.py): the scripts of kinds in Tcl need DGX 0.12.24 or newer` | the DGX in that folder is older than the engine needs for Tcl: take a newer one (section 6) |
+| the packer | `ValueError: HERO.tcl:18: bad field "lives" of game: the pack declares no variables of the game: …` | the script names a variable of the game the pack has not: `add_variable` before the scripts, or the document's `variables` |
+| the packer | `ValueError: the compiler of the scripts in Tcl cannot be kept in … (Permission denied): …` | the packer builds DGX's compiler once and keeps it in `~/.cache/dgx-ge`; where that cannot be written, name another folder: `XDG_CACHE_HOME=<folder>` |
+| the build, configuring | `dgx_ge_params_of_pack(…): the pack has scripts in Tcl, and the configuration … is not read before project()` | the call stands in the project's `CMakeLists.txt`: move it to `main/CMakeLists.txt`, after `idf_component_register` |
+| the build, configuring | `dgx_ge_params_of_pack(…): … is told already, and a build has one pack with scripts in Tcl` | two packs with scripts in one build: one pack of them all; packs of the same scripts in several languages need one call (section 7) |
 | the packer | `ValueError` that names `DGX_DIR` | the packer was run by hand and does not know where DGX is: `DGX_DIR=<dgx> python3 tools/pack.py …` |
 | compiling | `#error "the scripts of this pack are in Tcl, the build runs none: CONFIG_DGX_GE_TCL=y"`, or one that names `CONFIG_DGX_GE_ANIM=y` | the pack has scripts of a language whose machine is turned off (section 6) |
 | compiling | `#error "the actors of this pack keep N params, the build fewer (DGX_GE_ANIM_PARAMS)…"` | the build was not told the pack's params: `dgx_ge_params_of_pack` in `main/CMakeLists.txt` |
@@ -1277,6 +1313,7 @@ after a change of the data. The same data packed again keep it, and the saves.
 | running | an actor is not seen | its set's colors not given to the frame, its layer, a later layer over it, or it is given outside `actors_begin` … `render` ([overview-en.md, If something goes wrong](overview-en.md#if-something-goes-wrong)) |
 | running | text of a dialog missing or with holes | the font was made without those letters: the pack's language changed and the fonts were not made again, or a font is not marked to have the pack's texts |
 | the board | the game resets, or `no memory for the frame` | RAM: fewer actors or layers, a smaller frame, fewer records of the world; measure with `heap_caps_get_free_size` |
+| the board | `A stack overflow in task main has been detected`, or a reset as a script runs | the stack of `app_main` is too small for scripts in Tcl: `CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192` (section 6) |
 | the board | the display stays black, or the firmware does not start | an ESP32-P4 firmware built for another revision of the chip than the board's: `board_select.py --revision` ([overview-en.md, 2.17](overview-en.md#217-the-board)) |
 
 The build for the computer has its own list of what goes wrong,

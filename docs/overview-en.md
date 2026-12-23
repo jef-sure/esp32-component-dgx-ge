@@ -2229,7 +2229,8 @@ document, [workflow-en.md](workflow-en.md). In short:
    dgx_ge_params_of_pack(assets/mygame_pack.h)
    ```
 
-   Scripts in Tcl want `CONFIG_DGX_GE_TCL=y` in `sdkconfig.defaults`
+   Scripts in Tcl want `CONFIG_DGX_GE_TCL=y` in `sdkconfig.defaults`, a larger
+   stack of `app_main` beside it, and DGX 0.12.24 or newer
    ([workflow-en.md, 6](workflow-en.md#the-scripts-in-the-firmware)).
 
    Forget `dgx_ge_params_of_pack`, and the header stops the build with an error that

@@ -329,8 +329,9 @@ def gitignore(has_fw_board):
     return "\n".join(lines) + "\n"
 
 
-def readme(name, src_label, version, mode, engine_rel, boards):
+def readme(name, src_label, version, mode, engine_rel, boards, linux_defaults):
     current = boards[0]
+    own = "the game's own settings of ESP-IDF, after the board's"
     board_cmds = [f"idf.py build flash monitor                  # the current board, {current}"]
     board_cmds += [f"idf.py --preset {b} build flash monitor" for b in boards[1:] if not is_host(b)]
     what = [("`main/main.c`", "what the data cannot say"),
@@ -340,7 +341,8 @@ def readme(name, src_label, version, mode, engine_rel, boards):
             ("`CMakeLists.txt`, `main/CMakeLists.txt`, `main/idf_component.yml`", "the build, for a board and for the computer"),
             ("`sdkconfig.defaults.<board>`, `CMakePresets.json`", "the boards, as `tools/board_select.py` of "
              "[jef-sure/boards](https://github.com/jef-sure/esp32-component-boards) wrote them: its to change"),
-            ("`sdkconfig.defaults`", "the game's own settings of ESP-IDF, after the board's"),
+            ("`sdkconfig.defaults`, `sdkconfig.defaults.linux`", own + "; the second after the first, for the computer alone")
+            if linux_defaults else ("`sdkconfig.defaults`", own),
             ("`.clangd`, `.vscode/settings.json`", f"clangd over the build's `build/{current}/compile_commands.json`, the "
              "ESP-IDF extension's setup (this machine's: git ignores `.vscode/`)")]
     wrap = lambda text: "\n".join(textwrap.wrap(text, width=118, break_on_hyphens=False))  # noqa: E731
@@ -510,7 +512,7 @@ def make_project(args):
         src_label = f"the editor's example {old}"
     else:
         src_label = f"the game {old}"
-    write(os.path.join(dst, "README.md"), readme(name, src_label, version, mode, engine_rel, boards))
+    write(os.path.join(dst, "README.md"), readme(name, src_label, version, mode, engine_rel, boards, "sdkconfig.defaults.linux" in made))
 
     print(f"{dst}: {name}, from {src_label} ({src}); the engine: "
           + (f"the registry's, ^{version}" if mode == "registry" else f"{engine_dir}, as components/jef-sure__dgx-ge"))

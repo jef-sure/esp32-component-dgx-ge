@@ -7,7 +7,8 @@
 #   idf.py --preset host_jc8012p4a1c build        the computer, a window as large as the 10"'s display:
 #                                                 build/host_jc8012p4a1c/hello.elf
 # The pack is made by the build from game_data/, what the sprite editor keeps (main/CMakeLists.txt). Its sdkconfig: the
-# board's settings, then the game's own (sdkconfig.defaults), a later file over an earlier.
+# board's settings, then the game's own (sdkconfig.defaults, and for the computer sdkconfig.defaults.linux, which ESP-IDF
+# adds by its target), a later file over an earlier.
 cmake_minimum_required(VERSION 3.22)
 
 # BOARD=<board>, which the preset of a board sets, builds with sdkconfig.defaults.<board> that board_select.py wrote,

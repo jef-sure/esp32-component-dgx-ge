@@ -4,9 +4,10 @@
 
 The scripts of actors are written in Tcl. Games with scripts in `.anim` go on
 working as they are; that language gets only fixes from now on and leaves in
-0.9.0. Scripts in Tcl need a DGX newer than 0.12.23 (one with
-`dgx_tcl_commands`), and the build says so with an older one; a game with `.anim`
-alone builds with the DGX it had. The other components as in 0.7.7.
+0.9.0. Scripts in Tcl need DGX 0.12.24 or newer, and the build says so with an
+older one; a game with `.anim` alone builds with the DGX it had. Scripts in Tcl
+need 8 KB of stack for `app_main` too, `CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192`
+(`docs/workflow-en.md`, section 6). The other components as in 0.7.7.
 
 - **New: scripts of actors in Tcl.** A kind is a class in `<KIND>.tcl` beside its
   pictures, a script a method of it, with everything the scripts in `.anim` can do

@@ -50,9 +50,10 @@ typedef struct dgx_ge_scripts {
  * The top of the files, what is outside their classes and procedures, is run here, once and to its end.
  *
  * False, with the cause in the log and nothing left open: no such blob, a pack at an address not divisible by 4, a module
- * that is damaged or calls a command the firmware has not, a pack with variables and no vars, or not those of this
- * pack, or without their names (of a pack made before kinds of Tcl), an error at the top of the files, or a top that waits or never ends, a
- * damaged blob PARAM_NAMES, no memory.
+ * that is damaged or calls a command the firmware has not, a pack with variables and no vars, or vars of another number of
+ * them, or without their names (of a pack made before kinds of Tcl), an error at the top of the files, or a top that waits
+ * or never ends, a damaged blob PARAM_NAMES, no memory. Of the variables only their number is compared: as many of
+ * another pack are taken.
  *
  * vars stays open and where it is until the scripts are closed. Scripts write a variable as those of .anim do: a rehearsal
  * (dgx_ge_actor_rehearse) writes none, and goes on as though it had; a change tells the game (DGX_GE_ANIM_VAR) before the

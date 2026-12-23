@@ -5,3 +5,6 @@ CONFIG_FREERTOS_HZ=1000
 CONFIG_COMPILER_OPTIMIZATION_PERF=y
 CONFIG_DGX_GE_TCL=y
 CONFIG_DGX_GE_ANIM=n
+# The scripts run in app_main, on its stack: 8 KB, as DGX asks for its interpreter, where ESP-IDF gives 3584 bytes. The
+# computer, whose window needs more, has its own number in sdkconfig.defaults.linux.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192

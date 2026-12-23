@@ -172,16 +172,25 @@ dgx_ge_now_events(4)
 dgx_ge_synths(fm)
 ```
 
-Scripts in Tcl need two lines in the project's `sdkconfig.defaults`:
+Scripts in Tcl need three lines in the project's `sdkconfig.defaults`:
 
 ```
 CONFIG_DGX_GE_TCL=y
 CONFIG_DGX_GE_ANIM=n
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
 ```
 
 The second leaves out the machine of the older language of scripts, `.anim`: a
 game that has scripts in it goes on working, with that line left out
-([docs/anim-en.md](docs/anim-en.md)). Tcl needs a newer DGX than 0.12.23.
+([docs/anim-en.md](docs/anim-en.md)). The third is the stack of `app_main`, whose
+loop runs the scripts: ESP-IDF gives it 3584 bytes, too few for the interpreter
+and the calls the game makes in answer. `uxTaskGetStackHighWaterMark(NULL)`, called
+from that loop, tells how many bytes of it were never used. The computer needs more
+for its window, `CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384` in a file
+`sdkconfig.defaults.linux`, which ESP-IDF reads after the other
+([docs/workflow-en.md](docs/workflow-en.md#the-scripts-in-the-firmware)).
+
+Tcl needs DGX 0.12.24 or newer.
 
 A Python script of the game builds its pack with `tools/dgx_ge_pack.py`
 (`Pack`: `add_set`, `add_png`, `add_kinds`, `add_dialog` and the rest, then
