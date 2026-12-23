@@ -54,13 +54,17 @@ def check(ok, what):
 
 
 class Project:
-    """A project of the calls given, in a directory of its own, configured as often as asked."""
+    """
+    A project of the calls given, in a directory of its own, configured as often as asked. tcl, anim: the settings of the
+    build, as ESP-IDF gives them, "y" or empty; None: they are not known yet, as before project().
+    """
 
     def __init__(self, folder, calls, tcl=True, header=TCL, anim=True):
         self.folder, self.build = folder, os.path.join(folder, "build")
         os.makedirs(folder)
         self.write("t_pack.h", header)
-        self.write("CMakeLists.txt", STAND_INS + ("set(CONFIG_DGX_GE_TCL y)\n" if tcl else "") + ("" if anim is None else f"set(CONFIG_DGX_GE_ANIM \"{'y' if anim else ''}\")\n")
+        self.write("CMakeLists.txt", STAND_INS
+                   + "".join(f"set(CONFIG_DGX_GE_{name} \"{'y' if on else ''}\")\n" for name, on in (("TCL", tcl), ("ANIM", anim)) if on is not None)
                    + f'set(COMPONENT_DIR "{ROOT}")\ninclude("{ROOT}/project_include.cmake")\nunset(COMPONENT_DIR)\n' + calls)
 
     def write(self, name, text):
@@ -124,8 +128,20 @@ with tempfile.TemporaryDirectory() as tmp:
     p = project("tcl_alone", REGISTERED + "dgx_ge_params_of_pack(t_pack.h)\n", anim=False)
     check(p.configure() == 0 and "DGX_GE_ANIM=0" in p.defs and "DGX_GE_ANIM=1" not in p.defs and "DGX_GE_TCL=1" in p.defs, f"no .anim: {p.defs}")
     # included by the project itself (dgx_ge.cmake) before the configuration is there: nothing told of it
-    p = project("before", "dgx_ge_params_of_pack(t_pack.h)\n", tcl=False, header=OLD, anim=None)
+    p = project("before", "dgx_ge_params_of_pack(t_pack.h)\n", tcl=None, header=OLD, anim=None)
     check(p.configure() == 0 and p.defs == ["DGX_GE_ANIM_PARAMS=6"], f"no configuration yet: {p.defs}")
+    # and a pack with scripts in Tcl there: whether the build runs them is not known, so nothing of it could be told
+    p = project("before_tcl", "dgx_ge_params_of_pack(t_pack.h)\n", tcl=None, anim=None)
+    check(p.configure() != 0 and "main/CMakeLists.txt" in p.said and "after idf_component_register()" in p.said and "t_pack.h" in p.said,
+          f"a pack of Tcl, no configuration yet: {p.said[-400:]}")
+
+    # one pack with scripts in Tcl in a build; one of .anim beside it is as it was
+    p = project("two_packs", REGISTERED + "dgx_ge_params_of_pack(t_pack.h)\ndgx_ge_params_of_pack(u_pack.h)\n")
+    p.write("u_pack.h", TCL.replace("T_", "U_", 1).replace(" T_", " U_"))
+    check(p.configure() != 0 and "t_pack.h" in p.said and "u_pack.h" in p.said and "one pack with scripts in Tcl" in p.said, f"two packs of Tcl: {p.said[-500:]}")
+    p = project("two_packs_anim", REGISTERED + "dgx_ge_params_of_pack(t_pack.h)\ndgx_ge_params_of_pack(u_pack.h)\n")
+    p.write("u_pack.h", OLD)
+    check(p.configure() == 0, f"a pack of .anim beside one of Tcl: {p.said[-400:]}")
 
     # Tcl off and a pack that needs it: the header of the pack says what to turn on, as it is compiled
     p = project("off", REGISTERED + "dgx_ge_params_of_pack(t_pack.h)\n", tcl=False)
@@ -140,10 +156,11 @@ with tempfile.TemporaryDirectory() as tmp:
               "    file(WRITE ${CMAKE_BINARY_DIR}/${COMPONENT_NAME}.c \"\")\n    add_library(${COMPONENT_NAME} ${CMAKE_BINARY_DIR}/${COMPONENT_NAME}.c)\n"
               "    if(words MATCHES dgx_ge_tcl.c)\n        file(APPEND ${CMAKE_BINARY_DIR}/whole \"${COMPONENT_NAME} \")\n    endif()\nendfunction()\n"
               "function(dgx_tcl_commands file how)\n    get_filename_component(n ${file} NAME)\n    file(APPEND ${CMAKE_BINARY_DIR}/described \"${n} ${how} \")\nendfunction()\n")
+    NEWER = "function(dgx_romfs_create_partition_image)\nendfunction()\n"  # what DGX has since 0.12.24
     COMMANDS = "dgx_ge_actor.tcmd MANUAL dgx_ge_music.tcmd MANUAL dgx_ge_timer.tcmd MANUAL "
     for name, parts, whole in (("twice", ("engine", "jef-sure__dgx-ge"), "jef-sure__dgx-ge "), ("twice_other_order", ("jef-sure__dgx-ge", "engine"), "jef-sure__dgx-ge "),
                                ("alone", ("engine",), "engine ")):
-        p = project(name, ENGINE + f'set_property(GLOBAL PROPERTY DIR_OF_jef-sure__dgx-ge "{linked}")\n' + f"idf_build_set_property(BUILD_COMPONENTS \"{';'.join(parts)}\")\n"
+        p = project(name, ENGINE + NEWER + f'set_property(GLOBAL PROPERTY DIR_OF_jef-sure__dgx-ge "{linked}")\n' + f"idf_build_set_property(BUILD_COMPONENTS \"{';'.join(parts)}\")\n"
                     + "".join(f'set(COMPONENT_NAME {c})\ninclude("{ROOT}/CMakeLists.txt")\n' for c in parts))
         ok = p.configure() == 0
         check(ok, f"the engine {name}: {p.said[-600:]}")
@@ -154,6 +171,10 @@ with tempfile.TemporaryDirectory() as tmp:
                 "idf_build_set_property(BUILD_COMPONENTS \"engine;jef-sure__dgx-ge\")\n"
                 f'set(COMPONENT_NAME engine)\ninclude("{ROOT}/CMakeLists.txt")\n')
     check(p.configure() != 0 and ROOT in p.said and another in p.said and "two engines" in p.said, f"two engines: {p.said[-400:]}")
+
+    # DGX 0.12.21 to 0.12.23 describe commands too, and do not know all the engine's descriptions say
+    p = project("older_dgx", ENGINE + f'set(COMPONENT_NAME engine)\ninclude("{ROOT}/CMakeLists.txt")\n')
+    check(p.configure() != 0 and "DGX 0.12.24 or newer" in p.said, f"a DGX that is older: {p.said[-400:]}")
 
     # the pack in the program, at whatever address the data before it end; made anew, it is taken anew
     p = project("embed", 'file(WRITE "${CMAKE_BINARY_DIR}/before.S" ".section .rodata.a,\\"a\\"\\n.byte 1\\n.section .note.GNU-stack,\\"\\",%progbits\\n")\n'

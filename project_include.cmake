@@ -69,6 +69,8 @@ endfunction()
 # <PREFIX>_TCL_COMMANDS: the firmware has those and no others. The path from the CMakeLists that calls it, after its
 # idf_component_register:
 #     dgx_ge_params_of_pack(assets/game_pack.h)
+# One pack of a build has scripts in Tcl. Packs of the same scripts, one for each language of the texts, have the same
+# header: one call for them all.
 # ESP-IDF hands build definitions to every component when the build is generated, so one set here reaches the engine
 # as well, though the engine's CMakeLists may have been read before.
 function(dgx_ge_params_of_pack header)
@@ -78,6 +80,15 @@ function(dgx_ge_params_of_pack header)
         message(FATAL_ERROR "${path}: no _ANIM_PARAMS (made by dgx_ge_pack.py with animations?)")
     endif()
     string(REGEX REPLACE "^.* ([0-9]+)$" "\\1" params "${line}")
+    string(REGEX REPLACE "^#define ([A-Z0-9_]+)_ANIM_PARAMS .*$" "\\1" prefix "${line}")
+    file(STRINGS "${path}" cells REGEX "^#define ${prefix}_ACTOR_CELLS [0-9]+$")
+    file(STRINGS "${path}" commands REGEX "^#define ${prefix}_TCL_COMMANDS \"[^\"]*\"$")
+    # ESP-IDF gives every setting, one turned off as an empty word: one that is not there is of a configuration not read yet.
+    # (Its early reading of the components, which has none either, ends at idf_component_register.)
+    if(commands AND NOT DEFINED CONFIG_DGX_GE_TCL)
+        message(FATAL_ERROR "dgx_ge_params_of_pack(${header}): the pack has scripts in Tcl, and the configuration, which says whether the build "
+                            "runs them, is not read before project(); call it from main/CMakeLists.txt, after idf_component_register()")
+    endif()
     idf_build_set_property(COMPILE_DEFINITIONS "DGX_GE_ANIM_PARAMS=${params}" APPEND)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${path}")
     if(NOT CONFIG_DGX_GE_TCL)
@@ -86,15 +97,18 @@ function(dgx_ge_params_of_pack header)
 
     idf_build_set_property(COMPILE_DEFINITIONS "DGX_GE_TCL_OWNER_PARAMS=${params}" APPEND)
     set_property(GLOBAL PROPERTY DGX_GE_TCL_OWNER_PARAMS "${params}")
-    string(REGEX REPLACE "^#define ([A-Z0-9_]+)_ANIM_PARAMS .*$" "\\1" prefix "${line}")
-    file(STRINGS "${path}" cells REGEX "^#define ${prefix}_ACTOR_CELLS [0-9]+$")
-    file(STRINGS "${path}" commands REGEX "^#define ${prefix}_TCL_COMMANDS \"[^\"]*\"$")
     if(NOT cells OR NOT commands)
         return() # no scripts in Tcl in this pack
     endif()
     if(NOT COMPONENT_LIB)
         message(FATAL_ERROR "dgx_ge_params_of_pack(${header}): the pack has scripts in Tcl; call it after idf_component_register()")
     endif()
+    get_property(told GLOBAL PROPERTY DGX_GE_TCL_PACK)
+    if(told)
+        message(FATAL_ERROR "dgx_ge_params_of_pack(${header}): ${told} is told already, and a build has one pack with scripts in Tcl; packs of the "
+                            "same scripts, in several languages, have the same header: one call for them all")
+    endif()
+    set_property(GLOBAL PROPERTY DGX_GE_TCL_PACK "${path}")
     string(REGEX REPLACE "^.* ([0-9]+)$" "\\1" cells "${cells}")
     idf_build_set_property(COMPILE_DEFINITIONS "DGX_GE_ACTOR_CELLS=${cells}" APPEND)
     # DGX keeps in the firmware the commands of the modules it compiles itself, and the module of the pack is none of them:

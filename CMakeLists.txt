@@ -40,8 +40,9 @@ endif()
 # gives them to the interpreter of its scripts itself (src/dgx_ge_scripts.c). Those of an actor by the description of this
 # build, with its params, which project_include.cmake writes; here before the game has told them, for DGX to find a file.
 if(CONFIG_DGX_GE_TCL)
-	if(NOT COMMAND dgx_tcl_commands)
-		message(FATAL_ERROR "CONFIG_DGX_GE_TCL: scripts in Tcl need a newer DGX than this build has (jef-sure/dgx, its dgx_tcl_commands)")
+	# DGX 0.12.21 has dgx_tcl_commands already, but not all that the descriptions say; the packs of files came with 0.12.24
+	if(NOT COMMAND dgx_tcl_commands OR NOT COMMAND dgx_romfs_create_partition_image)
+		message(FATAL_ERROR "CONFIG_DGX_GE_TCL: scripts in Tcl need DGX 0.12.24 or newer (jef-sure/dgx), and this build has an older one")
 	endif()
 	if(NOT EXISTS ${CMAKE_BINARY_DIR}/dgx_ge/dgx_ge_actor.tcmd)
 		_dgx_ge_actor_tcmd()
