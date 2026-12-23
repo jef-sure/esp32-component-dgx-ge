@@ -5,7 +5,7 @@ by numbers which methods of the module are its scripts and what its declarations
 of the scripts are described in src/tcl/*.tcmd.
 
 The compiler is built once for each DGX, from its sources, into $XDG_CACHE_HOME/dgx-ge (~/.cache/dgx-ge), by the C
-compiler of the computer; DGX_TCLC names one made otherwise, DGX_DIR the DGX to take.
+compiler of the computer; DGX_TCLC names one made otherwise, DGX_DIR the DGX to take, 0.12.24 or newer.
 """
 
 import difflib
@@ -48,15 +48,23 @@ def dgx_dir():
                      f"no DGX beside the engine ({', '.join(os.path.normpath(p) for p in beside)}): DGX_DIR says where it is")
 
 
+def _cache():
+    """The folder the compiler is kept in, from the root: the compiler is run in the folder of the scripts, not here."""
+    return os.path.abspath(os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache"), "dgx-ge"))
+
+
 def compiler(dgx=None):
     """The path of dgx_tclc: DGX_TCLC, else the one of this DGX (dgx_dir()), built into the cache when it is not there."""
     if os.environ.get("DGX_TCLC"):
-        return os.environ["DGX_TCLC"]
+        named = os.path.abspath(os.environ["DGX_TCLC"])
+        if not os.path.isfile(named):
+            raise ValueError(f"DGX_TCLC: no compiler {named}")
+        return named
     dgx = dgx or dgx_dir()
     tcl, include, builder = os.path.join(dgx, "src", "tcl"), os.path.join(dgx, "include"), os.path.join(dgx, "tools", "dgx_tclc_build.py")
     if not os.path.isfile(builder):
         raise ValueError(f"the DGX in {dgx} has no compiler of Tcl ({os.path.join('tools', os.path.basename(builder))}): the scripts of kinds in Tcl "
-                         "need a newer one")
+                         "need DGX 0.12.24 or newer")
     sources = [builder, os.path.join(dgx, "tools", "dgx_tclc.c")]
     for folder, names in ((tcl, r".*\.[ch]"), (include, r"dgx_tcl.*\.h")):
         sources += [os.path.join(folder, n) for n in sorted(os.listdir(folder)) if re.fullmatch(names, n)]
@@ -65,9 +73,11 @@ def compiler(dgx=None):
         with open(path, "rb") as f:
             text = f.read()
         digest.update(f"{os.path.basename(path)} {len(text)}\n".encode() + text)
-    cache = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache"), "dgx-ge")
+    cache = _cache()
     made = os.path.join(cache, f"dgx_tclc-{digest.hexdigest()[:16]}{EXE}")
-    if not os.path.isfile(made):
+    if os.path.isfile(made):
+        return made
+    try:
         os.makedirs(cache, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=cache) as tmp:  # made beside its place, then put there: two builds may run at once
             path = os.path.join(tmp, "dgx_tclc" + EXE)
@@ -79,7 +89,19 @@ def compiler(dgx=None):
             except OSError:
                 if not os.path.isfile(made):  # another build has put its own there, and runs it (Windows)
                     raise
+    except OSError as e:
+        raise ValueError(f"the compiler of the scripts in Tcl cannot be kept in {cache} ({e.strerror or e}): XDG_CACHE_HOME names another folder "
+                         "for it") from e
     return made
+
+
+def _run(command, folder):
+    """The compiler run in the folder of the scripts: what it answers; one that does not run is told of, with the variable to set."""
+    try:
+        return subprocess.run(command, capture_output=True, text=True, encoding="utf-8", cwd=folder)
+    except OSError as e:
+        cure = "DGX_TCLC names it" if os.environ.get("DGX_TCLC") else f"XDG_CACHE_HOME names another folder for it than {_cache()}"
+        raise ValueError(f"the compiler of the scripts in Tcl, {command[0]}, does not run ({e.strerror or e}): {cure}") from e
 
 
 # what the compiler lists of a module (dgx_tclc -p). procs: (name, number, local variables); classes: by name; declared:
@@ -147,8 +169,14 @@ def read_procs(text):
     return got
 
 
-def _names_text(names):
-    """The names of the pack as a file of descriptions of dgx_tclc: those a script can write as a name."""
+NO_VARIABLES = "no_variables"  # the field of ::game in a pack that declares none: no variable, so that every name is a mistake
+
+
+def _names_text(names, own_game=False):
+    """
+    The names of the pack as a file of descriptions of dgx_tclc: those a script can write as a name. own_game: a file of
+    the game's own describes ::game (struct game), whose variables the game links itself.
+    """
     def ok(name):
         return re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name)
 
@@ -157,8 +185,8 @@ def _names_text(names):
         if enum not in ("const", "game", "why") and any(ok(n) for n in members):
             lines.append(f"enum {enum} " + " ".join(f"{{{n} {v}}}" for n, v in members.items() if ok(n)))
     lines += [f"const {n} {v}" for n, v in names.get("const", {}).items()]
-    if names.get("game"):
-        lines.append("struct game dgx_ge_game_vars_t " + " ".join(f"{{{n} int32}}" for n in names["game"]))
+    if names.get("game") or not own_game:
+        lines.append("struct game dgx_ge_game_vars_t " + " ".join(f"{{{n} int32}}" for n in names.get("game") or [NO_VARIABLES]))
     return "\n".join(lines) + "\n"
 
 
@@ -174,6 +202,8 @@ def _mistake(text, names):
             text += f"; {why}"
         elif alike and not m.group("list"):
             text += f"; names alike: {', '.join(alike)}"
+    text = re.sub(rf'(: bad field "([^"]*)" of game: )must be {NO_VARIABLES}$', r"\1the pack declares no variables of the game: "
+                  r'add_variable("\2", <its first value>), or "variables" of a document, before the scripts that name it', text, flags=re.M)
     return text or "dgx_tclc failed, and says nothing"
 
 
@@ -182,15 +212,20 @@ def compile_kinds(files, names, commands=(), lines=None):
     The module of these files of scripts: Module. files: [(name, path)], the name errors show, the path from one folder
     for all of them, in which the compiler runs: no path of the computer gets into the module. names: the names of the
     pack: by enum of src/tcl/*.tcmd (image, talk, ...) names to their numbers; "const": the constants of the game; "game":
-    the names of its variables; "why": (enum, name) -> why the pack has no such name, for its error. commands: files of
-    descriptions (.tcmd) of commands of the game in C. lines: true, the tables of lines are left out of the module and given
-    beside it (dgx_tclc -l). A mistake is a ValueError that begins with the file and the line.
+    the names of its variables, with none of which a script that names one is refused; "why": (enum, name) -> why the pack
+    has no such name, for its error. commands: files of descriptions (.tcmd) of commands of the game in C. lines: true, the
+    tables of lines are left out of the module and given beside it (dgx_tclc -l). A mistake is a ValueError that begins with
+    the file and the line.
     """
     folder = next(os.path.abspath(path)[:-len(name)] for name, path in files if not name.startswith(".."))
     texts = {}
     for name, path in files:
         with open(path, encoding="utf-8") as f:
             texts[name] = f.read()
+    own_game = False
+    for path in filter(os.path.isfile, commands):  # one that is not there is told of by the compiler
+        with open(path, encoding="utf-8") as f:
+            own_game = own_game or bool(re.search(r"^\s*struct\s+game\s", f.read(), flags=re.M))
     engine = os.path.join(ENGINE, "src", "tcl")
     with tempfile.TemporaryDirectory() as tmp:
         def at(name):
@@ -199,7 +234,7 @@ def compile_kinds(files, names, commands=(), lines=None):
         # the params of an actor are counted by the packer, for the header: here a class has as many as it likes
         with open(os.path.join(engine, "dgx_ge_actor.tcmd"), encoding="utf-8") as f:
             actor = re.sub(r"^(owner .* params )\d+", r"\g<1>255", f.read(), flags=re.M)
-        for name, text in (("dgx_ge_actor.tcmd", actor), ("names.tcmd", _names_text(names))):
+        for name, text in (("dgx_ge_actor.tcmd", actor), ("names.tcmd", _names_text(names, own_game))):
             with open(at(name), "w", encoding="utf-8") as f:
                 f.write(text)
         described = [at("dgx_ge_actor.tcmd"), os.path.join(engine, "dgx_ge_music.tcmd"), os.path.join(engine, "dgx_ge_timer.tcmd"),
@@ -207,11 +242,11 @@ def compile_kinds(files, names, commands=(), lines=None):
         command = [compiler()] + [w for path in described for w in ("-c", path)] + ["-p", at("procs"), "-u", at("used"), "-o", at("module")]
         if lines:
             command += ["-l", at("lines")]
-        run = subprocess.run(command + [name for name, _ in files], capture_output=True, text=True, encoding="utf-8", cwd=folder)
+        run = _run(command + [name for name, _ in files], folder)
         said = run.stderr.replace(tmp + os.sep, "").strip()
         if run.returncode:
             if re.match(r"(\S.*[/\\])?dgx_ge_(actor|music|timer)\.tcmd:\d+: ", said):  # the engine's own, right by the DGX it is made for
-                raise ValueError(f"the scripts in Tcl need a newer DGX than {os.environ.get('DGX_TCLC') or dgx_dir()}: {said}")
+                raise ValueError(f"the scripts in Tcl need DGX 0.12.24 or newer, and {os.environ.get('DGX_TCLC') or dgx_dir()} is older: {said}")
             raise ValueError(_mistake(said, names))
         with open(at("module"), "rb") as f:
             module = f.read()

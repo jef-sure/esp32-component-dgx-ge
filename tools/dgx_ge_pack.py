@@ -1965,7 +1965,8 @@ class Pack:
         """
         Kinds whose scripts are Tcl: [(name, path)], the class <name> in each file; bases: files of classes and procedures
         they share, compiled before them; commands: .tcmd files of the game's own commands in C; later: names the scripts
-        use of what is added after them, {"talk": [...], "exit": [...], "timer": [...], "music": [...]}. Returns their numbers.
+        use of what is added after them, {"talk": [...], "exit": [...], "timer": [...], "music": [...]}. The variables of the
+        game they name, ::game(<name>), are declared before them (add_variable). Returns their numbers.
 
         They are kinds as those of add_anims are, for all that names one, and the header gets the same names of them; kinds
         of the two languages that name one another are added together (add_both). The pictures they name are those added

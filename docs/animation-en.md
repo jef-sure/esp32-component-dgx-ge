@@ -14,7 +14,7 @@ explained here. When you want more of the language, DGX has a course of it,
 [Tcl basics](https://github.com/jef-sure/esp32-component-dgx/blob/main/docs/tcl-basics-en.md).
 
 This document tells how to write scripts. How a script gets into the pack, what
-the build needs (a DGX newer than 0.12.23 among it) and what the C of a game does
+the build needs (DGX 0.12.24 or newer among it) and what the C of a game does
 with it is in [workflow-en.md](workflow-en.md); the whole engine is in
 [overview-en.md](overview-en.md). The smallest whole game with a script is
 [examples/hello](../examples/hello/README.md): its robot is one file,
@@ -1204,8 +1204,7 @@ A **variable of the game** belongs to the game and not to an actor: the score,
 the time left, a setting. The pack declares it with its first value. A script
 reads it as `$::game(score)` and writes it by `set ::game(score) 0` or
 `incr ::game(score) 10`. All scripts and dialogs see the same one. The name must
-be written out: a variable the pack has not stops the build. (In a pack that
-declares no variables at all the build does not notice, and the log says it.)
+be written out: a variable the pack has not stops the build.
 
 A **question** is something only the game knows. `enum game danger` names it, and
 `[game danger]` asks: a function in the C of the game answers with a number, whole
@@ -1274,7 +1273,7 @@ CAT.tcl:1: missing close-brace
 ```
 
 So a misspelt command, picture, script, event, kind or variable of the game never
-reaches the board. (Section 14 has a reservation about variables.)
+reaches the board.
 
 **A misspelt `$name` does.** For Tcl a name with no value is no mistake until the
 script comes to it. Then the log of the game has a line like this:

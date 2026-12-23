@@ -392,6 +392,27 @@ def refusals():
     p.add_variable("near")
     refused("a question named as a variable", lambda: p.add_kinds(files("refused", DOOR="enum game near\n" + ONE % "hold")),
             ("DOOR.tcl:", "near", "variable"))
+    # a variable of the game the pack has not, whether it has others or none at all
+    for word in ("incr ::game(score)", "set x $::game(score)", "frame A 1; set ::game(score) 0"):
+        text = (ONE % "\n        %s; hold\n    ") % word
+        said = refused("a variable of the game, and the pack has none", lambda: new_pack().add_kinds(files("refused", DOOR=text)),
+                       ("no variables of the game", 'add_variable("score"', "before"))
+        check(said.startswith('DOOR.tcl:3: bad field "score" of game: '), f"where the variable is named: {said}")
+        p = new_pack()
+        p.add_variable("lives")
+        refused("a variable of the game the pack has not", lambda: p.add_kinds(files("refused", DOOR=text)), ('DOOR.tcl:3: bad field "score" of game: must be lives',))
+    # told of nowhere but where it is named; a game that links variables of its own describes them itself
+    p = new_pack()
+    p.add_kinds(files("refused", DOOR=ONE % "frame A 1; # ::game(score)"))
+    written(p)
+    own = os.path.join(out, "own_game.tcmd")
+    with open(own, "w") as f:
+        f.write("struct game my_game_t {score int32}\n")
+    p = new_pack()
+    p.add_kinds(files("refused", DOOR=ONE % "incr ::game(score); hold"), commands=[own])
+    written(p)
+    refused("a variable the description of the game has not", lambda: new_pack().add_kinds(files("refused", DOOR=ONE % "incr ::game(lives); hold"), commands=[own]),
+            ("DOOR.tcl:2:", "lives", "score"))
 
 
 CAT = """event hit, purr
@@ -902,6 +923,19 @@ def names():
     check(more != was, f"a new script: other names, {more}")
     _, _, command = built("names_command", "frame A 100; flip")
     check(command != was, f"a command the firmware did not keep: other names, {command}")
+    # the same scripts and dialogs in another language: another pack, one header for both
+    po = os.path.join(out, "names.po")
+    with open(po, "w", encoding="utf-8") as f:
+        f.write('msgid ""\nmsgstr "Content-Type: text/plain; charset=UTF-8\\n"\n\nmsgctxt "HELLO"\nmsgid "Hi."\nmsgstr "Привет, привет!"\n')
+    got = []
+    for language in (None, po):
+        p = new_pack()
+        if language:
+            p.translate(language)
+        p.add_kinds(files("names", DOOR=ONE % "frame A 100"))
+        p.add_dialog('dialog HELLO\n    say game "Hi." 1s\n')
+        got.append((written(p, "language")["STRINGS"], p.header("K")))
+    check(got[0][0] != got[1][0] and got[0][1] == got[1][1], "a pack in two languages: other strings, the same header")
 
 
 def compiler():
@@ -912,14 +946,51 @@ def compiler():
     check(path.startswith(os.path.join(os.environ["XDG_CACHE_HOME"], "dgx-ge")), f"in the cache: {path}")
     made = os.stat(path).st_mtime_ns
     equal((compiler_of(), os.stat(path).st_mtime_ns), (path, made), "built once")
-    os.environ["DGX_TCLC"] = "/somewhere/dgx_tclc"
-    equal(compiler_of(), "/somewhere/dgx_tclc", "the one named")
+    door = files("compiler", DOOR=ONE % "frame A 1")
+
+    def pack():
+        p = new_pack()
+        p.add_kinds(door)
+
+    # the one named, by a path from where the packer runs as well; one that is not there, or does not run
+    os.environ["DGX_TCLC"] = os.path.relpath(path)
+    equal(compiler_of(), path, "the one named, from here")
+    pack()
+    os.environ["DGX_TCLC"] = os.path.join("somewhere", "dgx_tclc")
+    refused("one named that is not there", pack, ("DGX_TCLC", os.path.abspath(os.path.join("somewhere", "dgx_tclc"))))
+    os.environ["DGX_TCLC"] = own = os.path.join(out, "no_program")
+    with open(own, "w") as f:
+        f.write("no program\n")
+    refused("one named that does not run", pack, ("DGX_TCLC", own))
     del os.environ["DGX_TCLC"]
+    # the cache: by a path from here as well; one that cannot be written, or whose compiler does not run
+    cache = os.environ["XDG_CACHE_HOME"]
+    os.environ["XDG_CACHE_HOME"] = os.path.relpath(cache)
+    equal(compiler_of(), path, "a cache named from here")
+    pack()
+    os.environ["XDG_CACHE_HOME"] = shut = os.path.join(out, "shut")
+    with open(shut, "w") as f:
+        f.write("a file, and no folder\n")
+    refused("a cache that is no folder", pack, ("XDG_CACHE_HOME", os.path.join(shut, "dgx-ge")))
+    if os.name != "nt" and os.geteuid():
+        for name, locked in (("read_only", ""), ("read_only_inside", "dgx-ge")):
+            os.environ["XDG_CACHE_HOME"] = shut = os.path.join(out, name)
+            locked = os.path.join(shut, locked)
+            os.makedirs(locked)
+            os.chmod(locked, 0o555)
+            refused(f"a cache that cannot be written: {name}", pack, ("XDG_CACHE_HOME", os.path.join(shut, "dgx-ge")))
+            os.chmod(locked, 0o755)
+        os.environ["XDG_CACHE_HOME"] = idle = os.path.join(out, "idle")
+        os.makedirs(os.path.join(idle, "dgx-ge"))
+        with open(os.path.join(idle, "dgx-ge", os.path.basename(path)), "w") as f:
+            f.write("no program\n")
+        refused("a cache whose compiler does not run", pack, ("XDG_CACHE_HOME", os.path.join(idle, "dgx-ge")))
+    os.environ["XDG_CACHE_HOME"] = cache
     was = os.environ["DGX_DIR"]
     os.environ["DGX_DIR"] = os.path.join(out, "nothing")
     refused("a DGX that is not there", dgx_dir, ("DGX_DIR", "nothing"))
     os.makedirs(os.path.join(out, "old", "src"))
-    refused("a DGX of no Tcl", lambda: compiler_of(os.path.join(out, "old")), ("old", "Tcl"))
+    refused("a DGX of no Tcl", lambda: compiler_of(os.path.join(out, "old")), ("old", "Tcl", "0.12.24 or newer"))
     os.environ["DGX_DIR"] = was
 
     # a DGX older than the engine's own descriptions: said so, before the words of its compiler (which one stands in for here)
@@ -929,7 +1000,7 @@ def compiler():
         f.write(f"#!/bin/sh\necho '{line}' >&2\nexit 1\n")
     os.chmod(old, 0o755)
     os.environ["DGX_TCLC"] = old
-    said = refused("a DGX older than the engine", lambda: new_pack().add_kinds(files("old", DOOR=ONE % "frame A 1")), ("need a newer DGX", old))
+    said = refused("a DGX older than the engine", lambda: new_pack().add_kinds(files("old", DOOR=ONE % "frame A 1")), ("need DGX 0.12.24 or newer", old))
     check(said.endswith(line), f"a DGX older than the engine: {said}")
     del os.environ["DGX_TCLC"]
 
