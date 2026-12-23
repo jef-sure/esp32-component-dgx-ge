@@ -20,8 +20,12 @@ sources has more to do now (below).
 The other components as in 0.7.7.
 
 - **Changed: the mixer, the synthesizers and their tools moved to
-  fm-synthesizer** 0.1.0. The same C and the same samples under new names; the
-  fields of the structures, the arguments and their meaning are as they were.
+  fm-synthesizer** 0.1.0. The names are new; the fields of the structures, the
+  arguments and their meaning are as they were, and so are the samples, now made
+  in blocks: a quarter fewer instructions for `fm`, 0.5 KB more of the stack of the
+  task that sends them. Two faults of the music's fades are mended: a click at the
+  end of a fade to silence, and a music that never began when it was asked for
+  just as another was about to fade in.
 
   | Was | Is |
   | --- | --- |
