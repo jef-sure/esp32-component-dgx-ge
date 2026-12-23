@@ -510,13 +510,13 @@ distance 16.7 (CIE76)`).
 ```c
 /* Made by dgx_ge_pack.py: the numbers of mygame.pack. Do not edit. */
 #pragma once
-#define MYGAME_PACK_NAMES 0xbd58ced5u
+#define MYGAME_PACK_NAMES 0x4b0be1bfu
 
 #define MYGAME_SET_HERO 0
 #define MYGAME_SET_GROUND 1
 #define MYGAME_SET_UI 2
 #define MYGAME_SET_COUNT 3
-#define MYGAME_SET_COLOR_COUNT 7
+#define MYGAME_SET_COLOR_COUNT 22
 
 #define MYGAME_IMG_HERO_STAND 0
 #define MYGAME_IMG_HERO_STEP 1
@@ -569,7 +569,7 @@ distance 16.7 (CIE76)`).
 | --- | --- |
 | `<P>_SET_*`, `<P>_IMG_*`, `<P>_BLOB_*` и их `_COUNT` | наборы цветов, картинки, блобы (виды, диалоги, сцены, плитки, графы, свои байты и то, что упаковщик пишет сам: `STRINGS`, `GAME`, `TIMERS`, `STYLES`, `CHASE`, `SOUNDS`, `VARIABLES`, `SCRIPTS`) |
 | `<P>_PACK_NAMES` | отпечаток имён (выше) |
-| `<P>_SET_COLOR_COUNT` | сколько цветов во всех наборах вместе: столько байт занимают их таблицы (`dgx_ge_frame_pack_colors`) |
+| `<P>_SET_COLOR_COUNT` | сколько байт нужно под таблицы всех наборов (`dgx_ge_frame_pack_colors`): все их цвета вместе и место под одну целую таблицу, которую читает рисование: 15, а с картинкой в 8 бит в пакете 255 |
 | `<P>_<ВИД>_SCRIPT_*`, `_EVENT_*`, `_PARAM_*`, `_GAME_*` | скрипты, события, параметры вида и вопросы его скриптов к игре (`[game <имя>]`) |
 | `<P>_EVENT_*` | события пакета: одно имя — один номер для всех видов |
 | `<P>_ANIM_PARAMS` | сколько параметров должен хранить каждый актёр (ниже) |

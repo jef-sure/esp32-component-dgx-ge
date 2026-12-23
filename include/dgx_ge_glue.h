@@ -21,12 +21,18 @@ extern "C" {
 
 /*
  * The colors of every set of a pack given indices of the frame at once, set by set from the first
- * (dgx_ge_frame_add_colors): their maps one after another in maps, a byte a color, size bytes (as many as the sets
- * have colors: <PREFIX>_SET_COLOR_COUNT of the pack's header), and map_of[set] where the map of each begins
- * (pack->sets of them, <PREFIX>_SET_COUNT): what the parts of the engine take as maps; map_of[set][v - 1] is the
- * frame's index of the value v of that set. False when maps is too small (the sets from the first that does not fit
- * on get NULL, and nothing of theirs is given) or the frame's indices are not enough (those sets get the nearest
- * colors, as dgx_ge_frame_add_colors gives them).
+ * (dgx_ge_frame_add_colors): their maps one after another in maps, a byte a color, size bytes
+ * (<PREFIX>_SET_COLOR_COUNT of the pack's header), and map_of[set] where the map of each begins (pack->sets of them,
+ * <PREFIX>_SET_COUNT): what the parts of the engine take as maps; map_of[set][v - 1] is the frame's index of the value
+ * v of that set. False when maps is too small (the sets from the first that does not fit on get NULL, and nothing of
+ * theirs is given) or the frame's indices are not enough (those sets get the nearest colors, as
+ * dgx_ge_frame_add_colors gives them).
+ *
+ * Drawing a picture reads 15 bytes of its map at 4 bits and 255 at 8, however few colors the set has
+ * (dgx_image_blit), so the header's number is the colors of all the sets and room for a whole map after them: 255 bytes
+ * when the pack has a picture of 8 bits, else 15. Maps with no such room (a header made by a packer older than 0.8.0)
+ * are filled and given as they are, with a warning in the log: past their end is read, though what is read there is not
+ * drawn.
  */
 bool dgx_ge_frame_pack_colors(dgx_ge_frame_t *frame, const dgx_ge_pack_t *pack, uint8_t *maps, size_t size, const uint8_t **map_of);
 

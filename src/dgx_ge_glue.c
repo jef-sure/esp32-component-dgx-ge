@@ -1,9 +1,20 @@
+#include "esp_log.h"
+
 #include "dgx_ge_glue.h"
+
+/* The bytes dgx_image_blit reads of a map, however few colors its set has: 255 when the pack has a picture of 8 bits (any may be drawn by any map), else 15. */
+static size_t map_read(const dgx_ge_pack_t *pack)
+{
+    dgx_image_t image;
+    for (int id = 0; id < pack->images; ++id)
+        if (dgx_ge_pack_image(pack, id, &image) && image.format == 8) return 255;
+    return 15;
+}
 
 bool dgx_ge_frame_pack_colors(dgx_ge_frame_t *frame, const dgx_ge_pack_t *pack, uint8_t *maps, size_t size, const uint8_t **map_of)
 {
     bool   ok = true, room = true;
-    size_t at = 0;
+    size_t at = 0, last = 0; /* where the next map goes, where the last one began */
     for (int set = 0; set < pack->sets; ++set) {
         const uint8_t (*rgb)[3];
         const int n = dgx_ge_pack_set_colors(pack, set, &rgb);
@@ -14,7 +25,13 @@ bool dgx_ge_frame_pack_colors(dgx_ge_frame_t *frame, const dgx_ge_pack_t *pack, 
         }
         if (n && !dgx_ge_frame_add_colors(frame, rgb, n, maps + at)) ok = false;
         map_of[set] = maps ? maps + at : NULL;
+        last        = at;
         at += (size_t)n;
+    }
+    if (room && maps && pack->sets && size < last + 255) {
+        const size_t need = last + map_read(pack);
+        if (size < need)
+            ESP_LOGW("dgx-ge", "maps of colors: %u bytes, %u are read; make the pack and its header anew", (unsigned)size, (unsigned)need);
     }
     return ok;
 }

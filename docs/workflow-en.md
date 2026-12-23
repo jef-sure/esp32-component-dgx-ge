@@ -511,7 +511,7 @@ begins so:
 ```c
 /* Made by dgx_ge_pack.py: the numbers of mygame.pack. Do not edit. */
 #pragma once
-#define MYGAME_PACK_NAMES 0x33820f58u
+#define MYGAME_PACK_NAMES 0xb5c001c5u
 
 #define MYGAME_SET_HERO 0
 #define MYGAME_SET_LAND 1
@@ -536,14 +536,14 @@ begins so:
 
 (`MYGAME_PACK_NAMES` is the fingerprint of the names, above. After
 `MYGAME_SET_COUNT` the header also gives `MYGAME_SET_COLOR_COUNT`:
-the colors of all the sets together, the bytes their maps take; section 5.)
+the bytes for the maps of all the sets; section 5.)
 
 The kinds of names:
 
 | Name | What |
 | --- | --- |
 | `<P>_SET_<NAME>`, `<P>_IMG_<NAME>`, `<P>_BLOB_<NAME>`, each with `_COUNT` | sets, pictures, blobs (a kind's script, a dialog, a scene, a tileset are blobs) |
-| `<P>_SET_COLOR_COUNT` | the colors of all the sets together: the bytes of their maps (`dgx_ge_frame_pack_colors`) |
+| `<P>_SET_COLOR_COUNT` | the bytes for the maps of all the sets (`dgx_ge_frame_pack_colors`): their colors together and room for one whole map, which drawing reads: 15, or 255 with a picture of 8 bits in the pack |
 | `<P>_<KIND>_SCRIPT_<s>`, `_EVENT_<e>`, `_PARAM_<p>`, `_GAME_<q>` | a kind's scripts, events, params, questions to the game |
 | `<P>_EVENT_<e>` | the pack's events, one number for every kind |
 | `<P>_GAME_<NAME>`, `<P>_TIMER_<NAME>`, `<P>_SOUND_<NAME>` | the game's constants, timers, sounds |

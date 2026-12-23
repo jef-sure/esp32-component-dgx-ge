@@ -2,7 +2,8 @@
  * What every game wrote alike between its pack and the screen, now the engine's: the frame made for the display
  * (dgx_ge_frame_fit) against the games' own lines, at every display and frame size; the colors of all the sets at once
  * (dgx_ge_frame_pack_colors) against the colors of the pack, too small a room, too few indices of the frame; a
- * picture and an actor as items (dgx_ge_item_picture, _actor, dgx_ge_scene_show_actor) against the games' show_actor.
+ * picture and an actor as items (dgx_ge_item_picture, _actor, dgx_ge_scene_show_actor) against the games' show_actor;
+ * every picture drawn by the map of every set from maps as large as the header says, and not a byte read past them.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -10,6 +11,8 @@
 
 #include "check.h"
 #include "dgx_ge_glue.h"
+#include "dgx_vscreen.h"
+#include "few_pack.h"
 #include "test_pack.h"
 
 static uint8_t *read_file(const char *path, size_t *size)
@@ -113,20 +116,20 @@ static void test_colors(const dgx_ge_pack_t *pack)
     CHECK(frame && pack->sets == TEST_SET_COUNT);
     if (!frame) return;
 
-    /* the header's count is the colors of all the sets, and the maps take that many bytes */
+    /* the maps take a byte a color of every set; the header's count has room for a whole map after them, 255 bytes (WIDE is of 8 bits) */
     size_t total = 0;
     for (int set = 0; set < pack->sets; ++set) {
         const uint8_t (*rgb)[3];
         total += (size_t)dgx_ge_pack_set_colors(pack, set, &rgb);
     }
-    CHECK(total == TEST_SET_COLOR_COUNT && total > 16); /* a set wider than 16 colors among them */
+    CHECK(total > 16 && total + 255 == TEST_SET_COLOR_COUNT); /* a set wider than 16 colors among them */
 
     static uint8_t        maps[TEST_SET_COLOR_COUNT + 8];
     static const uint8_t *map_of[TEST_SET_COUNT];
     memset(maps, 0xEE, sizeof maps);
     CHECK(dgx_ge_frame_pack_colors(frame, pack, maps, TEST_SET_COLOR_COUNT, map_of));
     check_maps(pack, frame, maps, map_of, TEST_SET_COUNT);
-    CHECK(maps[TEST_SET_COLOR_COUNT] == 0xEE); /* nothing past its size */
+    for (size_t i = total; i < sizeof maps; ++i) CHECK(maps[i] == 0xEE); /* nothing past the colors */
     /* as dgx_ge_frame_add_colors set by set gives them (equal colors one index): the same maps, the same palette */
     dgx_ge_frame_t *by_hand = dgx_ge_frame_fit(&lcd, 64, 48, 0, 0);
     uint8_t         one[TEST_SET_COLOR_COUNT];
@@ -137,14 +140,20 @@ static void test_colors(const dgx_ge_pack_t *pack)
         if (n) dgx_ge_frame_add_colors(by_hand, rgb, n, one + at);
         at += (size_t)n;
     }
-    CHECK(by_hand && !memcmp(one, maps, sizeof one) && by_hand->colors_used == frame->colors_used &&
+    CHECK(by_hand && !memcmp(one, maps, total) && by_hand->colors_used == frame->colors_used &&
           !memcmp(by_hand->rgb, frame->rgb, sizeof frame->rgb));
     dgx_ge_frame_destroy(&by_hand);
 
     /* again (a new level after dgx_ge_frame_forget_colors): the same indices */
     dgx_ge_frame_forget_colors(frame);
     uint8_t again[TEST_SET_COLOR_COUNT];
-    CHECK(dgx_ge_frame_pack_colors(frame, pack, again, sizeof again, map_of) && !memcmp(again, maps, sizeof again));
+    CHECK(dgx_ge_frame_pack_colors(frame, pack, again, sizeof again, map_of) && !memcmp(again, maps, total));
+
+    /* an array of the colors alone, as a header of an older packer says it: every set given as before (a warning is in the log) */
+    dgx_ge_frame_forget_colors(frame);
+    memset(maps, 0xEE, sizeof maps);
+    CHECK(dgx_ge_frame_pack_colors(frame, pack, maps, total, map_of) && maps[total] == 0xEE);
+    check_maps(pack, frame, maps, map_of, TEST_SET_COUNT);
 
     /* a byte short: the last set with colors does not fit, it and those after it NULL, nothing of theirs given */
     int last = -1;
@@ -154,10 +163,10 @@ static void test_colors(const dgx_ge_pack_t *pack)
     }
     dgx_ge_frame_forget_colors(frame);
     memset(maps, 0xEE, sizeof maps);
-    CHECK(last >= 0 && !dgx_ge_frame_pack_colors(frame, pack, maps, TEST_SET_COLOR_COUNT - 1, map_of));
+    CHECK(last >= 0 && !dgx_ge_frame_pack_colors(frame, pack, maps, total - 1, map_of));
     check_maps(pack, frame, maps, map_of, last);
     for (int set = last; set < TEST_SET_COUNT; ++set) CHECK(!map_of[set]);
-    CHECK(maps[TEST_SET_COLOR_COUNT - 1] == 0xEE);
+    CHECK(maps[total - 1] == 0xEE);
     /* room for the first and the last but not the wide one between: the last is not taken past it */
     dgx_ge_frame_forget_colors(frame);
     memset(maps, 0xEE, sizeof maps);
@@ -280,6 +289,53 @@ static void test_items(const dgx_ge_pack_t *pack)
     dgx_ge_frame_destroy(&frame);
 }
 
+/* ---- the maps as DGX reads them ---- */
+
+/*
+ * The maps in memory of their own, of the bytes the header of the pack says and not one more, and every picture drawn by
+ * the map of every set (the same picture in other colors is the same data by another map): the address sanitizer stops at
+ * a byte read past them. In the colors of its own set a picture is drawn right.
+ */
+static void test_drawn(const dgx_ge_pack_t *pack, size_t bytes)
+{
+    dgx_screen_t    lcd    = display_of(320, 240);
+    dgx_ge_frame_t *frame  = dgx_ge_frame_fit(&lcd, 64, 48, 0, 0);
+    uint8_t        *maps   = malloc(bytes);
+    const uint8_t **map_of = calloc((size_t)pack->sets, sizeof *map_of);
+    CHECK(frame && maps && map_of);
+    if (!frame || !maps || !map_of) return;
+    CHECK(dgx_ge_frame_pack_colors(frame, pack, maps, bytes, map_of));
+    uint8_t *const      pixels = ((dgx_vscreen_t *)frame->buffer)->v_array;
+    const dgx_ge_rect_t all    = dgx_ge_rect(0, 0, 64, 48);
+    int                 right  = 0;
+    for (int id = 0; id < pack->images; ++id) {
+        dgx_image_t image;
+        CHECK(dgx_ge_pack_image(pack, id, &image));
+        if (image.format == 1) continue;
+        for (int set = 0; set < pack->sets; ++set) {
+            const dgx_ge_item_t item = {.image = &image, .map = map_of[set]};
+            memset(pixels, 0, 64 * 48);
+            dgx_ge_item_draw(frame->buffer, &item, 20, 20, all, all);
+            if (set != dgx_ge_pack_image_set(pack, id)) continue;
+            const uint8_t(*rgb)[3];
+            const int n = dgx_ge_pack_set_colors(pack, set, &rgb);
+            for (int y = 0; y < image.height; ++y)
+                for (int x = 0; x < image.width; ++x) {
+                    const int      at_x = 20 - image.origin_x + x, at_y = 20 - image.origin_y + y;
+                    const uint8_t *row  = image.data + (size_t)y * (((size_t)image.width * image.format + 7) / 8);
+                    const int      v    = image.format == 8 ? row[x] : (row[x / 2] >> (x % 2 ? 0 : 4)) & 15;
+                    if (at_x < 0 || at_x >= 64 || at_y < 0 || at_y >= 48 || !v) continue;
+                    CHECK(v <= n && !memcmp(frame->rgb[pixels[at_y * 64 + at_x]], rgb[v - 1], 3));
+                    ++right;
+                }
+        }
+    }
+    CHECK(right > 0);
+    free(map_of);
+    free(maps);
+    dgx_ge_frame_destroy(&frame);
+}
+
 int main(int argc, char **argv)
 {
     size_t        size = 0;
@@ -290,6 +346,13 @@ int main(int argc, char **argv)
     test_fit();
     test_colors(&pack);
     test_items(&pack);
+    test_drawn(&pack, TEST_SET_COLOR_COUNT);
+    free(data);
+    /* a small game: pictures of 4 bits, sets of 3 and 2 colors */
+    data = read_file(argc > 2 ? argv[2] : "build/few.pack", &size);
+    CHECK(data && dgx_ge_pack_open(&pack, data, size) && pack.sets == FEW_SET_COUNT);
+    if (!data) CHECK_DONE();
+    test_drawn(&pack, FEW_SET_COLOR_COUNT);
     free(data);
     CHECK_DONE();
 }

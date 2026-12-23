@@ -180,8 +180,8 @@ run-test_mask: $(BUILD)/test_mask $(BUILD)/test.pack
 run-test_tiles: $(BUILD)/test_tiles $(BUILD)/test.pack
 	./$(BUILD)/test_tiles
 
-run-test_glue: $(BUILD)/test_glue $(BUILD)/test.pack
-	./$(BUILD)/test_glue $(BUILD)/test.pack
+run-test_glue: $(BUILD)/test_glue $(BUILD)/test.pack $(BUILD)/few.pack
+	./$(BUILD)/test_glue $(BUILD)/test.pack $(BUILD)/few.pack
 
 run-test_freertos: $(BUILD)/test_freertos $(BUILD)/test.pack
 	./$(BUILD)/test_freertos $(BUILD)/test.pack
@@ -198,8 +198,12 @@ $(BUILD)/test.pack $(BUILD)/test_pack.h $(BUILD)/test_sounds.h &: make_test_pack
 $(BUILD)/test_pack: test_pack.c $(ROOT)/src/dgx_ge_pack.c $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) test_pack.c $(ROOT)/src/dgx_ge_pack.c -o $@
 
+# a pack of sets of a few colors and pictures of 4 bits only, for the room the maps of colors take
+$(BUILD)/few.pack $(BUILD)/few_pack.h &: make_few_pack.py $(ROOT)/tools/dgx_ge_pack.py | $(BUILD)
+	$(PYTHON) -I make_few_pack.py $(BUILD)/few.pack $(BUILD)/few_pack.h
+
 # what every game wrote alike between its pack and the screen: the frame for the display, the colors of the sets, actors as items
-$(BUILD)/test_glue: test_glue.c $(ROOT)/src/dgx_ge_glue.c $(ROOT)/src/dgx_ge_pack.c $(ENGINE_SRCS) $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
+$(BUILD)/test_glue: test_glue.c $(ROOT)/src/dgx_ge_glue.c $(ROOT)/src/dgx_ge_pack.c $(ENGINE_SRCS) $(BUILD)/test_pack.h $(BUILD)/few_pack.h $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) test_glue.c $(ROOT)/src/dgx_ge_glue.c $(ROOT)/src/dgx_ge_pack.c $(ENGINE_SRCS) $(DGX_SRCS) -lm -o $@
 
 # the engine on FreeRTOS (dgx_ge_freertos.h), over a board of the test's own (its sound, its clock, its pause): the

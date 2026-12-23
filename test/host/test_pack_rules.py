@@ -73,13 +73,24 @@ p = Pack("T")
 p.add_anim("hero-one", SCRIPT)
 check("#define T_HERO_ONE_SCRIPT_STAND 0" in p.header("T"), "an animation's name cleaned in the header")
 
-# the colors of all the sets, the bytes of their maps (dgx_ge_frame_pack_colors): none without sets; a set named so is
-# refused as the header's own
+
+def map_bytes(pack):
+    return int(re.search(r"^#define T_SET_COLOR_COUNT (\d+)$", pack.header("T"), re.M).group(1))
+
+
+# the bytes for the maps of all the sets (dgx_ge_frame_pack_colors), a byte a color and room for a whole map after them, as
+# DGX reads one: 15 bytes, 255 with a picture of 8 bits in the pack; none without sets; a set named so is refused as the
+# header's own
 check("#define T_SET_COLOR_COUNT 0\n" in p.header("T"), "no sets: no colors")
 p.add_set("hero", [(255, 0, 0), (0, 255, 0), (0, 0, 255)])
 p.add_set("wide", [(i, i, i) for i in range(200)])
 p.add_set("one", [(9, 9, 9)])
-check("#define T_SET_COUNT 3\n#define T_SET_COLOR_COUNT 204\n" in p.header("T"), f"the colors of the sets: {p.header('T')[:200]}")
+check("#define T_SET_COUNT 3\n#define T_SET_COLOR_COUNT 219\n" in p.header("T"), f"the maps of the sets: {p.header('T')[:200]}")
+p.add_image("one", 2, 1, 1, [1], 1)
+p.add_image("four", 0, 1, 1, [1], 4)
+check(map_bytes(p) == 204 + 15, f"the maps with pictures of 4 bits: {map_bytes(p)}")
+p.add_image("eight", 1, 1, 1, [200], 8)
+check(map_bytes(p) == 204 + 255, f"the maps with a picture of 8 bits: {map_bytes(p)}")
 p = Pack("T")
 p.add_set("color-count", [(1, 2, 3)])
 refused("a set named COLOR_COUNT", lambda: p.header("T"), ("T_SET_COLOR_COUNT",))

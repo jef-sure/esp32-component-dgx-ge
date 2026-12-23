@@ -217,7 +217,9 @@ static inline int dgx_ge_frame_height(const dgx_ge_frame_t *f)
  * frame has already shares its index, a new one takes the next free index.
  * map gets the index of every color, as dgx_image_blit() takes it. False
  * when the 255 indices are not enough; then no index is taken and map gets,
- * for every color, the nearest the frame has (0 when it has none).
+ * for every color, the nearest the frame has (0 when it has none). Only count
+ * bytes of map are written, but dgx_image_blit() reads 15 of them for a picture
+ * of 4 bits and 255 for one of 8: a map to draw by is as long.
  */
 bool dgx_ge_frame_add_colors(dgx_ge_frame_t *frame, const uint8_t (*rgb)[3], int count, uint8_t *map);
 

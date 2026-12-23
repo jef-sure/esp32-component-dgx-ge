@@ -424,10 +424,13 @@ brings its own (section 2.5).
 A game usually gives the colors of all its sets at once, at the start.
 `dgx_ge_frame_pack_colors` (`dgx_ge_glue.h`) goes through the sets in order
 and lays their tables one after another in a single array, a byte a color.
-The pack's header says how large the array must be (`<P>_SET_COLOR_COUNT`,
-the colors of all the sets together), and `map_of[set]` gets the place where
-each set's table begins. That array of pointers is what the parts of the
-engine take as `maps`: a scene from the editor, tiles, shows, dialogs.
+The pack's header says how large the array must be (`<P>_SET_COLOR_COUNT`:
+the colors of all the sets together and room for one whole table after them,
+15 bytes, or 255 when the pack has a picture of 8 bits, because drawing reads
+a whole table however few colors the set has), and `map_of[set]` gets the
+place where each set's table begins. That array of pointers is what the
+parts of the engine take as `maps`: a scene from the editor, tiles, shows,
+dialogs.
 
 ```c
 static uint8_t        maps[MYGAME_SET_COLOR_COUNT];

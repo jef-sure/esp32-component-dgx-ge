@@ -2248,6 +2248,17 @@ class Pack:
         own = f"#define {self.prefix}_PACK_NAMES "
         return zlib.crc32("".join(line for line in lines if line.startswith("#define ") and not line.startswith(own)).encode())
 
+    def _map_bytes(self):
+        """
+        The bytes for the maps of all the sets one after another (dgx_ge_frame_pack_colors): a byte a color, and room for a
+        whole map after them. DGX reads 15 bytes of a map for a picture of 4 bits and 255 for one of 8, however few colors
+        the set has. The room is by the pictures of the whole pack, since one may be drawn by the map of another set. A
+        color more is a byte more always, so the fingerprint of the names (names) changes with it.
+        """
+        if not self.sets:
+            return 0
+        return sum(len(colors) for _, colors in self.sets) + (255 if any(image[6] == 8 for image in self.images) else 15)
+
     def header(self, guard, names=None):
         """The C header of the pack; names: what it says their fingerprint is, self.names() when not given."""
         if names is None:
@@ -2258,8 +2269,8 @@ class Pack:
             for i, item in enumerate(items):
                 lines.append(f"#define {self.prefix}_{kind}_{name_of(item[0])} {i}")
             lines.append(f"#define {self.prefix}_{kind}_COUNT {len(items)}")
-            if kind == "SET":  # the colors of all the sets: the bytes of their maps (dgx_ge_frame_pack_colors)
-                lines.append(f"#define {self.prefix}_SET_COLOR_COUNT {sum(len(colors) for _, colors in self.sets)}")
+            if kind == "SET":
+                lines.append(f"#define {self.prefix}_SET_COLOR_COUNT {self._map_bytes()}")
             lines.append("")
         for name, tiles, slots in self.tilesets:
             for i, t in enumerate(tiles):

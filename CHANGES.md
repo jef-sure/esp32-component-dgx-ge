@@ -50,6 +50,15 @@ need 8 KB of stack for `app_main` too, `CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192`
   before, no repack.
 - **Changed:** `docs/anim-en.md` and `docs/anim-ru.md` are the documents of `.anim`
   that were `docs/animation-*.md`.
+- **Fixed: drawing read past the end of the maps of colors** that
+  `dgx_ge_frame_pack_colors()` fills. DGX reads 15 bytes of a map for a picture of
+  4 bits and 255 for one of 8, however few colors the set has, and the maps of the
+  last sets had fewer after them. What was read there was never drawn.
+  `<P>_SET_COLOR_COUNT` in the header of a pack now counts that room too, 15 bytes
+  more, or 255 when the pack has a picture of 8 bits. A game that sizes its array
+  by it needs no change of its source, only its pack and header made anew, which
+  a build like that of `examples/hello` does by itself. With a header made before,
+  the colors are given as they were and the log warns that the array is short.
 - **Fixed: a show stopped, or begun anew, by what its own actor says** gave back
   the memory of that actor in the middle of its step. It does so as the play
   ends (`dgx_ge_show_stop`, `dgx_ge_show_start` from the `say` of

@@ -91,7 +91,7 @@ void dgx_ge_canvas_fill(const dgx_ge_canvas_t *canvas, dgx_ge_rect_t r, uint8_t 
 
 typedef struct {
     const dgx_image_t *image; /* NULL: nothing is drawn, unless it is a fill */
-    const uint8_t        *map;   /* the values 1.. to indices of the frame, see dgx_ge_image.h */
+    const uint8_t        *map;   /* the values 1.. to indices of the frame: 15 bytes are read at 4 bits, 255 at 8 */
     int16_t               x, y;  /* of the origin, in the scene (an overlay: pixels of the display) */
     int16_t               key;   /* in a layer ordered by key */
     dgx_ge_rect_t         clip;  /* in the scene (an overlay of the frame: in pixels of the display); empty: no clip of its own */
