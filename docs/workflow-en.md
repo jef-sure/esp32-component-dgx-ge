@@ -1122,10 +1122,21 @@ little. An ESP32 at 240 MHz, flash at 80 MHz and four lines, `-O2`, medians:
 | a larger game, code in IRAM | 52 695 bytes | 65 279 bytes | 110 159 bytes |
 
 An ESP32 has 128 KB of IRAM apart from the heap, so the heap stays as it was; when
-it is not enough, beside Wi-Fi for one, the build stops with `IRAM0 segment data does
-not fit`. On an ESP32-S3, S31 or P4 the memory is taken from the heap. The engine's
-part is up to 18 KB, when the scripts call every command. Scripts in `.anim` gain
-nothing.
+it is not enough, the build stops with `IRAM0 segment data does not fit`. On an
+ESP32-S3, S31 or P4 the memory is taken from the heap. The engine's part is up to
+18 KB, when the scripts call every command. Scripts in `.anim` gain nothing.
+
+With Wi-Fi both do not fit on an ESP32 as ESP-IDF sets it: `hello` with a station
+is 17 KB over. Wi-Fi keeps code of its own in IRAM, for the speed of the network.
+Without that `hello` fits, with 8 KB left, and the network is slower:
+
+```text
+CONFIG_ESP_WIFI_IRAM_OPT=n
+CONFIG_ESP_WIFI_RX_IRAM_OPT=n
+```
+
+A larger game may not fit even so, and has to choose between Wi-Fi and the faster
+steps. On an ESP32-S3 `hello` with Wi-Fi and both settings fits as it is.
 
 Look at the flash first. For an ESP32 ESP-IDF sets it to 40 MHz and two lines, about
 as slow as it gets. Most boards work at 80 MHz and four lines, and everything that
