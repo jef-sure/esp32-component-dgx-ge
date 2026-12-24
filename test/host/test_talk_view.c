@@ -492,6 +492,99 @@ int main(int argc, char **argv)
         dgx_screen_destroy(&big);
     }
 
+    /*
+     * A frame half again as large: a point of the style a pixel and a half, the root from pixel to pixel of the frame
+     * under it; a font made for the display as it is; a handwritten one as high as its points, its pen too; the whole
+     * talk as large a part of the frame as at a whole scale
+     */
+    {
+        dgx_screen_t     *lcd    = dgx_vscreen_init(480, 320, 16, DgxScreenRGB);
+        dgx_ge_frame_t   *frame3 = dgx_ge_frame_fit(lcd, 320, 200, 1.5f, 0);
+        CHECK(lcd && frame3);
+        dgx_ge_scene_t    *scene3 = dgx_ge_scene_create(frame3, 2, 8, 16);
+        dgx_ge_talk_view_t v3;
+        dgx_ge_talk_view_init(&v3, styles, styles_size, frame3, fonts, 2);
+        dgx_ge_talk_view_fonts(&v3, made);
+        dgx_ge_talk_start(&t, &post, &(dgx_ge_cast_t){.roles = cast}, TEST_STYLE_TALK, 0, 0, NULL, NULL);
+        tick(&v3, &t, &strings, scene3, 0);
+        /* the style: 10, 147, 200 x 43 points; 147 begins in the middle of a pixel, 190 ends at one */
+        CHECK(dgx_ui_unit16(&v3.ui) == 24 && dgx_ge_rect_equal(rect_of(dgx_ui_node(&v3.ui, 0)), dgx_ge_rect(15, 10 + 220, 300, 65)));
+        CHECK(!v3.variants[0].points && dgx_ui_variant_line(&v3.ui, &v3.variants[0]) == TerminusTTFMedium12.y_advance);
+        CHECK(pixel_is(lcd, 15, 10 + 220, frame3, v3.colors[1]) && pixel_is(lcd, 17, 10 + 222, frame3, v3.colors[1])); /* a border of 2 points: 3 pixels */
+        const int number = v3.style_number;
+        dgx_ge_dialog_t tale;
+        blob = dgx_ge_pack_blob(&pack, TEST_BLOB_TALE, &n);
+        CHECK(blob && dgx_ge_dialog_open(&tale, blob, n));
+        dgx_ge_frame_scale(frame3, 1); /* the scale changed: the style laid anew */
+        tick(&v3, &t, &strings, scene3, 10);
+        CHECK(v3.style_number == number && dgx_ui_unit16(&v3.ui) == 16 && dgx_ui_node(&v3.ui, 0)->w == 200);
+        CHECK(dgx_ge_frame_scale(frame3, 1.5f));
+        dgx_ge_talk_start(&t, &tale, &(dgx_ge_cast_t){.game = &settings}, TEST_STYLE_INKED, 3000, 3000, NULL, NULL);
+        tick(&v3, &t, &strings, scene3, 3000);
+        CHECK(dgx_ui_unit16(&v3.ui) == 24 && v3.variant_count == 9 && v3.variants[0].height == 20 && dgx_ui_variant_line(&v3.ui, &v3.variants[0]) == 30);
+        CHECK(v3.variants[0].pen == (1u | DGX_PEN_SOFT)); /* 30 pixels high: a pen of 2, the nearest point 1 */
+        /*
+         * The portrait, the frame of nine pictures and a font of pixels as it is: a pixel of each a pixel and a half. In
+         * strips and in one band as large as the frame the same to the pixel, wherever a strip cuts them
+         */
+        dgx_screen_t *strips = dgx_vscreen_init(480, 320, 16, DgxScreenRGB);
+        CHECK(strips);
+        dgx_ge_talk_view_fonts(&v3, NULL);
+        dgx_ge_talk_view_pictures(&v3, &pack, maps);
+        dgx_ge_dialog_t boxed;
+        blob = dgx_ge_pack_blob(&pack, TEST_BLOB_OTHER, &n);
+        CHECK(blob && dgx_ge_dialog_open(&boxed, blob, n));
+        dgx_ge_dialog_t faced;
+        blob = dgx_ge_pack_blob(&pack, TEST_BLOB_FACES, &n);
+        CHECK(blob && dgx_ge_dialog_open(&faced, blob, n));
+        /* a line, a frame of nine, handwriting, a portrait, a page of controls of pictures */
+        const struct {
+            const dgx_ge_dialog_t *dialog;
+            dgx_ge_cast_t          cast;
+            int                    style;
+        } plays[] = {{&post, {.roles = cast}, TEST_STYLE_TALK},
+                     {&boxed, {.roles = cast}, TEST_STYLE_BOXED},
+                     {&boxed, {.roles = cast}, TEST_STYLE_INKED},
+                     {&faced, {0}, 0},
+                     {&page, {.game = &settings, .kinds = &kinds}, 0}};
+        for (int k = 0; k < 5; ++k) {
+            const uint32_t at = 4000 + 1000 * (uint32_t)k;
+            dgx_ge_talk_start(&t, plays[k].dialog, &plays[k].cast, plays[k].style, at, at, NULL, NULL);
+            tick(&v3, &t, &strings, scene3, at);
+            CHECK(v3.shown);
+            if (k == 0) {
+                CHECK(v3.variants[0].points && dgx_ui_variant_line(&v3.ui, &v3.variants[0]) == (3 * TerminusTTFMedium12.y_advance + 1) / 2);
+            }
+            if (k == 3) {
+                CHECK(v3.face_id == TEST_IMG_FACE && dgx_ui_picture_span(&v3.ui, &v3.face_picture, v3.face_image.width) == (3 * v3.face_image.width + 1) / 2);
+                CHECK(dgx_ui_node(&v3.ui, 1)->h == (3 * v3.face_image.height + 1) / 2);
+            }
+            /* as the settings were left above: loud shown, the sound off */
+            if (k == 4) CHECK(v3.row_count == 5 && v3.rows[0].image_id == TEST_IMG_ONE && dgx_ui_picture_scale16(&v3.ui, &v3.rows[0].picture) == 24);
+            if (k == 1) CHECK(v3.root_look.draw == dgx_ui_draw_nine && dgx_ui_picture_scale16(&v3.ui, &v3.pieces[0]) == 24);
+            for (int whole = 0; whole < 2; ++whole) {
+                /* the band made anew at the next frame: of the rows a tree asks for, then of all of them */
+                CHECK(dgx_ge_frame_band(frame3, whole ? 1u << 20 : 0));
+                if (frame3->ui_band) dgx_screen_destroy(&frame3->ui_band);
+                CHECK(dgx_ge_frame_scale(frame3, 1.5f));
+                frame3->ui_band = dgx_vscreen_init(480, whole ? 300 : 3, 16, DgxScreenRGB);
+                dgx_ge_frame_invalidate_all(frame3);
+                dgx_ge_frame_present(frame3);
+                CHECK(frame3->ui_band->height == (whole ? 300 : 3));
+                if (!whole) memcpy(((dgx_vscreen_t *)strips)->v_array, ((dgx_vscreen_t *)lcd)->v_array, 480 * 320 * 2);
+            }
+            CHECK(memcmp(((dgx_vscreen_t *)strips)->v_array, ((dgx_vscreen_t *)lcd)->v_array, 480 * 320 * 2) == 0);
+            CHECK(dgx_ge_frame_band(frame3, 0));
+        }
+        dgx_screen_destroy(&strips);
+        t.state = DGX_GE_TALK_OVER;
+        tick(&v3, &t, &strings, scene3, 9500);
+        dgx_ge_talk_view_free(&v3);
+        dgx_ge_scene_destroy(&scene3);
+        dgx_ge_frame_destroy(&frame3);
+        dgx_screen_destroy(&lcd);
+    }
+
     /* a line of a number longer than 95 bytes: whole */
     {
         dgx_ge_dialog_t tale;

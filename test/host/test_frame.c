@@ -1,7 +1,7 @@
 /*
  * The frame's marks against a full redraw: random series of changes of the set, actors, overlays and moves of the
  * window, drawn by the marks into one display and drawn whole every time into another; the two displays, and the two
- * frames, the same after every frame of the series. At every scale, blocks, smoothed and SFX. A tree of dgx-ui over
+ * frames, the same after every frame of the series. At every scale, 1.5 among them, blocks, smoothed and SFX. A tree of dgx-ui over
  * the frame too (dgx_ge_frame_ui): its changes told by its painter and composed into the bands they meet.
  */
 #include <stdio.h>
@@ -59,7 +59,7 @@ static dgx_ge_item_t a_change(void)
 }
 
 /* the tree: a frame of a border (its default look: fill 2, border 3) and a line of text in it */
-static const dgx_ui_font_variant_t glcd[]   = {{.font = &GLCD5x7}};
+static const dgx_ui_font_variant_t glcd[]   = {{.font = &GLCD5x7, .points = true}};
 static const dgx_ui_text_style_t   in_glcd  = {.fonts = glcd, .count = 1};
 static const char *const           words[] = {"A", "Hi", "On", "Go!", ""};
 
@@ -76,20 +76,26 @@ typedef struct {
     bool              shown;
 } side_t;
 
+/* the scales gone through, in sixteenths, and pixels of the display so many points take at one */
+static const int scales[] = {16, 24, 32, 48, 64};
+#define SCALES ((int)(sizeof scales / sizeof scales[0]))
+#define PX(points) ((points) * n / 16)
+
 static bool side_make(side_t *s, int n, int how)
 {
     /* the frame a little in from the corner of the display: its edges are not the display's */
-    s->display = dgx_vscreen_init(n * W + 3, n * H + 2, 16, DgxScreenRGB);
+    s->display = dgx_vscreen_init(PX(W) + 3, PX(H) + 2, 16, DgxScreenRGB);
     s->frame   = s->display ? dgx_ge_frame_create(s->display, 2, 1, W, H) : NULL;
     s->scene   = s->frame ? dgx_ge_scene_create(s->frame, 3, 1 + CHANGES, 4) : NULL;
-    if (!s->scene || !dgx_ge_frame_scale(s->frame, n) || !dgx_ge_frame_smooth(s->frame, how)) return false;
+    if (!s->scene || !dgx_ge_frame_scale(s->frame, (float)n / 16) || !dgx_ge_frame_smooth(s->frame, how)) return false;
     dgx_ge_frame_set_palette(s->frame, 0, 6, (const uint8_t[][3]){{0, 0, 0}, {255, 255, 255}, {255, 0, 0}, {0, 0, 255}, {0, 255, 0}, {255, 255, 0}});
     dgx_ge_scene_layer_pixels(s->scene, 2, true);
     dgx_ge_scene_add(s->scene, &(dgx_ge_item_t){.image = &noise, .map = map3});
     for (int i = 0; i < CHANGES; ++i) dgx_ge_scene_add(s->scene, &(dgx_ge_item_t){.layer = 0});
-    /* the tree, a point of it n pixels as the frame's: given to the frame when a series shows it */
+    /* the tree, a point of it as many pixels as the frame's: given to the frame when a series shows it */
     memset(&s->paint, 0, sizeof s->paint);
-    dgx_ui_init(&s->ui, s->nodes, 4, n);
+    dgx_ui_init16(&s->ui, s->nodes, 4, n);
+    CHECK(dgx_ui_pixels_half(&s->ui) == (n == 24));
     dgx_ui_textbox_init(&s->box, s->text, sizeof s->text, 1, &in_glcd);
     s->root  = (dgx_ui_widget_t){.kind = DGX_UI_FRAME, .pad = 1};
     s->label = (dgx_ui_widget_t){.kind = DGX_UI_LABEL, .flags = DGX_UI_STRETCH, .text = &s->box};
@@ -147,12 +153,12 @@ static int series(int n, int how, int kinds, uint32_t seed, uint32_t *sent, uint
         }
         if ((kinds & OVERLAY) && (step == 0 || roll(4) == 0)) { /* the overlays mostly stand still */
             overlay_count = roll(3);
-            for (int i = 0; i < overlay_count; ++i) overlays[i] = fill(roll(n * W), roll(n * H), 1 + roll(3 * n), 1 + roll(3 * n), 2, 1 + roll(5));
+            for (int i = 0; i < overlay_count; ++i) overlays[i] = fill(roll(PX(W)), roll(PX(H)), 1 + roll(PX(3)), 1 + roll(PX(3)), 2, 1 + roll(5));
         }
         /* the tree: shown or not, now and then elsewhere (partly off the frame too), its text another */
         const bool give = (kinds & TREE) && (step == 0 || roll(6) == 0), move = (kinds & TREE) && roll(5) == 0;
         if (give) tree = roll(4) != 0;
-        if (give || move) root = dgx_ui_rect(roll(n * W) - 2, roll(n * H) - 2, n * 6 + roll(n * 14), n * 9 + roll(n * 6));
+        if (give || move) root = dgx_ui_rect(roll(PX(W)) - 2, roll(PX(H)) - 2, PX(6) + roll(PX(14)), PX(9) + roll(PX(6)));
         const char *word = (kinds & TREE) && roll(3) == 0 ? words[roll(5)] : NULL;
         for (side_t *s = &marks; s; s = s == &marks ? &whole : NULL) {
             if (give && tree != s->shown) {
@@ -193,18 +199,18 @@ static void upside_down(int n, int how, bool over)
     dgx_ge_frame_upside_down(down.frame, true);
     if (over) {
         /* on the frame's part of the display (it begins at 2, 1), and where that is mirrored */
-        const dgx_ge_rect_t box = dgx_ge_rect(n * 3 + 1, n * 2 + 1, n * 4, n + 1);
-        dgx_ge_item_t       a = fill(box.x, box.y, box.w, box.h, 2, 4), b = fill(box.x, 2 * 1 + n * H - box.y - box.h, box.w, box.h, 2, 4);
+        const dgx_ge_rect_t box = dgx_ge_rect(PX(3) + 1, PX(2) + 1, PX(4), PX(1) + 1);
+        dgx_ge_item_t       a = fill(box.x, box.y, box.w, box.h, 2, 4), b = fill(box.x, 2 * 1 + PX(H) - box.y - box.h, box.w, box.h, 2, 4);
         dgx_ge_frame_overlays_begin(up.frame), dgx_ge_frame_overlays_begin(down.frame);
         CHECK(dgx_ge_frame_overlay(up.frame, &a) && dgx_ge_frame_overlay(down.frame, &b));
         dgx_ge_frame_overlays_end(up.frame), dgx_ge_frame_overlays_end(down.frame);
     }
     dgx_ge_frame_present(up.frame), dgx_ge_frame_present(down.frame);
     int differ = 0;
-    for (int y = 0; y < n * H; ++y)
-        for (int x = 0; x < n * W; ++x) differ += dgx_get_pixel(up.display, 2 + x, 1 + y) != dgx_get_pixel(down.display, 2 + x, 1 + n * H - 1 - y);
+    for (int y = 0; y < PX(H); ++y)
+        for (int x = 0; x < PX(W); ++x) differ += dgx_get_pixel(up.display, 2 + x, 1 + y) != dgx_get_pixel(down.display, 2 + x, 1 + PX(H) - 1 - y);
     CHECK(differ == 0);
-    if (differ) printf("upside down, x%d, smoothing %d%s: %d pixels not mirrored\n", n, how, over ? ", under an overlay" : "", differ);
+    if (differ) printf("upside down, x%g, smoothing %d%s: %d pixels not mirrored\n", n / 16.0, how, over ? ", under an overlay" : "", differ);
     side_free(&up), side_free(&down);
 }
 
@@ -230,18 +236,18 @@ int main(void)
         {CHANGE | SCROLL | OVERLAY | EARLY | UPSIDE | TREE, "all of it with a tree, turned over now and then"},
     };
     for (int p = 0; p < (int)(sizeof plans / sizeof plans[0]); ++p)
-        for (int n = 1; n <= 4; ++n)
-            for (int how = DGX_GE_SMOOTH_NONE; how <= (n == 1 ? DGX_GE_SMOOTH_NONE : DGX_GE_SMOOTH_SFX); ++how) {
+        for (int k16 = 0; k16 < SCALES; ++k16)
+            for (int how = DGX_GE_SMOOTH_NONE; how <= (scales[k16] == 16 ? DGX_GE_SMOOTH_NONE : DGX_GE_SMOOTH_SFX); ++how) {
                 int      wrong_series = 0;
                 uint32_t sent = 0, sent_whole = 0;
-                for (int k = 0; k < SERIES; ++k) wrong_series += series(n, how, plans[p].kinds, 1000u * (uint32_t)p + (uint32_t)k, &sent, &sent_whole) != 0;
+                for (int k = 0; k < SERIES; ++k) wrong_series += series(scales[k16], how, plans[p].kinds, 1000u * (uint32_t)p + (uint32_t)k, &sent, &sent_whole) != 0;
                 CHECK(wrong_series == 0);
-                if (wrong_series) printf("%s, x%d, smoothing %d: %d of %d series differ from a full redraw\n", plans[p].name, n, how, wrong_series, SERIES);
+                if (wrong_series) printf("%s, x%g, smoothing %d: %d of %d series differ from a full redraw\n", plans[p].name, scales[k16] / 16.0, how, wrong_series, SERIES);
                 /* the marks send less than all of it, smoothed too */
                 CHECK(sent < sent_whole);
             }
     dice = 4242;
-    for (int n = 1; n <= 4; ++n)
-        for (int how = DGX_GE_SMOOTH_NONE; how <= DGX_GE_SMOOTH_SFX; ++how) upside_down(n, how, false), upside_down(n, how, true);
+    for (int k16 = 0; k16 < SCALES; ++k16)
+        for (int how = DGX_GE_SMOOTH_NONE; how <= DGX_GE_SMOOTH_SFX; ++how) upside_down(scales[k16], how, false), upside_down(scales[k16], how, true);
     CHECK_DONE();
 }

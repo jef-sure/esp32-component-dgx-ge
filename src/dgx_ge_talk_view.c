@@ -114,10 +114,10 @@ static bool take_picture(const dgx_ge_talk_view_t *v, int id, dgx_image_t *image
     return true;
 }
 
-/* As thick as the line is high, a sixteenth of it (1 below 24 pixels, 2 at least from 24), in points of a unit. */
-static uint32_t pen_of(int height_px, int unit)
+/* As thick as the line is high, a sixteenth of it (1 below 24 pixels, 2 at least from 24), in points of so many sixteenths of a pixel. */
+static uint32_t pen_of(int height_px, int unit16)
 {
-    const int px = height_px < 24 ? 1 : height_px / 16 > 2 ? height_px / 16 : 2, pts = (px + unit / 2) / unit;
+    const int px = height_px < 24 ? 1 : height_px / 16 > 2 ? height_px / 16 : 2, pts = (px * 16 + unit16 / 2) / unit16;
     return (uint32_t)(pts < 1 ? 1 : pts);
 }
 
@@ -130,7 +130,7 @@ static bool take_font(dgx_ge_talk_view_t *v, const dgx_font_t *font, bool made)
 {
     const dgx_ge_style_t *s  = &v->style;
     const bool            hw = font->f_type == DGX_FONT_HW;
-    const int             lo = s->scale_min ? s->scale_min : 1, hi = s->scale_max > lo ? s->scale_max : lo, u = v->ui.unit;
+    const int             lo = s->scale_min ? s->scale_min : 1, hi = s->scale_max > lo ? s->scale_max : lo;
     const int             n  = hw ? hi - lo + 1 : 1;
     free(v->variants), v->variants = calloc((size_t)n, sizeof *v->variants), v->variant_count = 0;
     if (!v->variants) return false;
@@ -139,7 +139,7 @@ static bool take_font(dgx_ge_talk_view_t *v, const dgx_font_t *font, bool made)
         f->font                  = font;
         if (hw) {
             f->height = (int16_t)(hi - i), f->joined = true;
-            f->pen  = pen_of((hi - i) * u, u) | (s->soft ? DGX_PEN_SOFT : 0);
+            f->pen  = pen_of(dgx_ui_points(&v->ui, hi - i), dgx_ui_unit16(&v->ui)) | (s->soft ? DGX_PEN_SOFT : 0);
             f->hand = s->soft ? &dgx_ui_handwriting_canvas : &dgx_ui_handwriting;
         } else {
             f->points = !made;
@@ -155,8 +155,8 @@ static bool take_font(dgx_ge_talk_view_t *v, const dgx_font_t *font, bool made)
 /* The height of a line of the least size, in points (the name's, an answer's), rounded up. */
 static int small_line_points(const dgx_ge_talk_view_t *v)
 {
-    const int px = dgx_ui_variant_line(&v->ui, &v->variants[v->variant_count - 1]), u = v->ui.unit;
-    return (px + u - 1) / u;
+    const int px = dgx_ui_variant_line(&v->ui, &v->variants[v->variant_count - 1]), u = dgx_ui_unit16(&v->ui);
+    return (px * 16 + u - 1) / u;
 }
 
 /* A widget of the view told what a finger did: below. */
@@ -175,8 +175,8 @@ static bool take_style(dgx_ge_talk_view_t *v, int number)
     v->style_number = -1, v->w_name = v->w_line = v->w_answers = -1, v->face_id = -1, v->name_string = -1;
     dgx_ge_style_of(v->styles, v->styles_size, number, &v->style);
     const dgx_ge_style_t *s = &v->style;
-    const int             u = v->frame->scale;
-    dgx_ui_init(&v->ui, v->nodes, DGX_GE_TALK_VIEW_NODES, u);
+    dgx_ui_init16(&v->ui, v->nodes, DGX_GE_TALK_VIEW_NODES, v->frame->scale16);
+    if (v->frame->scale16 == 24) dgx_ui_pixels_half(&v->ui); /* the pictures and the fonts of pixels as large as the frame under them */
     /* the colors: those of the style, and the track of the scroll bar (the paper of a field) halfway between the fill and the border */
     const uint8_t rgb[6][3] = {{s->fill[0], s->fill[1], s->fill[2]}, {s->border[0], s->border[1], s->border[2]}, {s->text[0], s->text[1], s->text[2]},
                                {s->bar[0], s->bar[1], s->bar[2]}, {s->name[0], s->name[1], s->name[2]},
@@ -233,7 +233,7 @@ static bool take_style(dgx_ge_talk_view_t *v, int number)
     v->name = (dgx_ui_widget_t){.kind = DGX_UI_LABEL, .at_x = (int16_t)tx, .at_y = (int16_t)ty, .want_w = (int16_t)tw, .want_h = (int16_t)nh,
                                 .text = &v->name_box, .look = &v->name_look, .flags = soft ? DGX_UI_CANVAS : 0, .state = {DGX_UI_HIDDEN}};
     /* the line: as many lines of its largest size as its place holds; a tap on it is activate */
-    const int lp = dgx_ui_variant_line(&v->ui, &v->variants[0]), lines = lp > 0 ? th * u / lp : 1;
+    const int lp = dgx_ui_variant_line(&v->ui, &v->variants[0]), lines = lp > 0 ? dgx_ui_points(&v->ui, th) / lp : 1;
     dgx_ui_textbox_init(&v->line_box, NULL, 0, lines < 1 ? 1 : lines > 255 ? 255 : lines, &v->line_style);
     v->line = (dgx_ui_widget_t){.kind = DGX_UI_BUTTON, .at_x = (int16_t)tx, .at_y = (int16_t)(ty + nh), .want_w = (int16_t)tw, .want_h = (int16_t)th,
                                 .text = &v->line_box, .look = &v->line_look, .flags = soft ? DGX_UI_CANVAS : 0, .tag = TAG(ROLE_LINE, 0),
@@ -251,7 +251,9 @@ static bool take_style(dgx_ge_talk_view_t *v, int number)
     if (dgx_ui_add(&v->ui, -1, &v->root) != 0 || dgx_ui_add(&v->ui, 0, &v->face) < 0 || (v->w_name = (int16_t)dgx_ui_add(&v->ui, 0, &v->name)) < 0 ||
         (v->w_line = (int16_t)dgx_ui_add(&v->ui, 0, &v->line)) < 0 || (v->w_answers = (int16_t)dgx_ui_add(&v->ui, 0, &v->answers)) < 0)
         return false;
-    dgx_ui_set_root(&v->ui, v->frame->display_x + x * u, v->frame->display_y + y * u, w * u, h * u);
+    /* from pixel to pixel of the frame: at 1.5 a side of an odd number of points ends where the frame's point does */
+    const int px = dgx_ge_frame_pixels(v->frame, x), py = dgx_ge_frame_pixels(v->frame, y);
+    dgx_ui_set_root(&v->ui, v->frame->display_x + px, v->frame->display_y + py, dgx_ge_frame_pixels(v->frame, x + w) - px, dgx_ge_frame_pixels(v->frame, y + h) - py);
     v->style_number = number;
     v->state        = 0xFF; /* laid anew whatever is shown */
     return true;
@@ -300,7 +302,7 @@ static bool lay_answers(dgx_ge_talk_view_t *v, const dgx_ge_talk_t *t, const dgx
     while (dgx_ge_talk_answer(t, n, &id)) ++n;
     if (n && !(v->rows = calloc((size_t)n, sizeof *v->rows))) return false;
     v->row_count = n;
-    const int u = v->ui.unit, lh = small_line_points(v);
+    const int lh = small_line_points(v);
     /* a row as wide as the box less the scroll bar and the room beside it; the text as the row less what stands at its right, in points */
     const int inside = v->answers.want_w - SCROLL_W - BAR_ROOM, held = inside - (SCROLL_ROOM - BAR_ROOM); /* the row, what it holds */
     for (int a = 0; a < n; ++a) {
@@ -331,7 +333,7 @@ static bool lay_answers(dgx_ge_talk_view_t *v, const dgx_ge_talk_t *t, const dgx
                                            .look = &v->control_look, .tag = TAG(ROLE_CONTROL, a), .on_event = told, .ctx = v};
         }
         const int tw    = held - v->indent - cw;
-        const int lines = lines_of(v, text, (tw > 1 ? tw : 1) * u);
+        const int lines = lines_of(v, text, dgx_ui_points(&v->ui, tw > 1 ? tw : 1));
         r->box          = (dgx_ui_textbox_t)DGX_UI_TEXT_CONST(text, lines, &v->small_style);
         const int rh    = lines * lh > ch ? lines * lh : ch;
         r->row  = (dgx_ui_widget_t){.kind = DGX_UI_BOX, .flags = DGX_UI_ROW, .want_w = (int16_t)inside, .want_h = (int16_t)rh, .look = a == t->pick ? &v->chosen_look : &v->row_look};
@@ -509,7 +511,7 @@ bool dgx_ge_talk_view_play(dgx_ge_talk_view_t *v, dgx_ge_talk_t *t, const dgx_ge
         v->state = DGX_GE_TALK_OVER;
         return true;
     }
-    if ((t->style != v->style_number || v->ui.unit != v->frame->scale) && !take_style(v, t->style)) return false;
+    if ((t->style != v->style_number || dgx_ui_unit16(&v->ui) != v->frame->scale16) && !take_style(v, t->style)) return false;
     /* the numbers of a line, as one (the same line said again with others is laid anew) */
     uint32_t said = (uint32_t)t->number;
     for (int i = 1; i < t->count; ++i) said = said * 31 + (uint32_t)t->more[i - 1];

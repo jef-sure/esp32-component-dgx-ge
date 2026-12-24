@@ -10,6 +10,7 @@
 #include "check.h"
 #include "dgx_ge_scene.h"
 #include "dgx_draw.h"
+#include "dgx_lut.h"
 #include "dgx_vscreen.h"
 
 #define W 32
@@ -29,6 +30,13 @@ static dgx_ge_rect_t left_of_12(const void *space, dgx_ge_rect_t body, int feet_
 static uint8_t at(dgx_ge_frame_t *f, int x, int y)
 {
     return f->canvas.pixels[y * W + x];
+}
+
+static uint32_t item_dice;
+static int item_roll(int n)
+{
+    item_dice = item_dice * 1103515245u + 12345u;
+    return (int)((item_dice >> 16) % (uint32_t)n);
 }
 
 int main(void)
@@ -433,28 +441,31 @@ int main(void)
         uint8_t  dots[W * H];
         uint32_t dice = 12345;
         for (int i = 0; i < W * H; ++i) dice = dice * 1103515245u + 12345u, dots[i] = (uint8_t)((dice >> 16) % 3);
-        for (int n = 2; n <= 4; ++n)
+        for (int h2 = 3; h2 <= 8; h2 += h2 == 3 ? 1 : 2) /* 1.5, 2, 3, 4: in halves */
             for (int how = DGX_GE_SMOOTH_NONE; how <= DGX_GE_SMOOTH_SFX; ++how) {
-                dgx_screen_t   *straight = dgx_vscreen_init(n * W, n * H, 16, DgxScreenRGB), *banded = dgx_vscreen_init(n * W, n * H, 16, DgxScreenRGB);
+                /* smoothed by Scale2x and its kin in the other order of colors; the fill of the paper's index, 0, as any other */
+                const dgx_color_order_t order = how == DGX_GE_SMOOTH_ON ? DgxScreenBGR : DgxScreenRGB;
+                const uint8_t           ink   = how == DGX_GE_SMOOTH_SFX ? 0 : 2;
+                dgx_screen_t   *straight = dgx_vscreen_init(h2 * W / 2, h2 * H / 2, 16, order), *banded = dgx_vscreen_init(h2 * W / 2, h2 * H / 2, 16, order);
                 dgx_ge_frame_t *fs = dgx_ge_frame_create(straight, 0, 0, W, H), *fb = dgx_ge_frame_create(banded, 0, 0, W, H);
-                CHECK(fs && fb && dgx_ge_frame_scale(fs, n) && dgx_ge_frame_scale(fb, n) && dgx_ge_frame_smooth(fs, how) && dgx_ge_frame_smooth(fb, how));
+                CHECK(fs && fb && dgx_ge_frame_scale(fs, h2 / 2.0f) && dgx_ge_frame_scale(fb, h2 / 2.0f) && dgx_ge_frame_smooth(fs, how) && dgx_ge_frame_smooth(fb, how));
                 for (dgx_ge_frame_t *f = fs; f; f = f == fs ? fb : NULL) {
                     dgx_ge_frame_set_palette(f, 0, 3, (const uint8_t[][3]){{0, 0, 0}, {255, 255, 255}, {255, 0, 0}});
                     memcpy(f->canvas.pixels, dots, sizeof dots);
                 }
-                const dgx_ge_rect_t over = dgx_ge_rect(n * 5, n * 3, 3, 2); /* a fill of 3 x 2 pixels of the display */
+                const dgx_ge_rect_t over = dgx_ge_rect(h2 * 5 / 2, h2 * 3 / 2, 3, 2); /* a fill of 3 x 2 pixels of the display */
                 dgx_ge_frame_overlays_begin(fb);
-                CHECK(dgx_ge_frame_overlay(fb, &(dgx_ge_item_t){.flags = DGX_GE_ITEM_FILL, .clip = over, .color = 2}));
+                CHECK(dgx_ge_frame_overlay(fb, &(dgx_ge_item_t){.flags = DGX_GE_ITEM_FILL, .clip = over, .color = ink}));
                 dgx_ge_frame_overlays_end(fb);
                 dgx_ge_frame_present(fs), dgx_ge_frame_present(fb);
                 int differ = 0;
-                for (int y = 0; y < n * H; ++y)
-                    for (int x = 0; x < n * W; ++x)
+                for (int y = 0; y < h2 * H / 2; ++y)
+                    for (int x = 0; x < h2 * W / 2; ++x)
                         if (!(x >= over.x && x < over.x + over.w && y >= over.y && y < over.y + over.h) &&
                             dgx_get_pixel(straight, x, y) != dgx_get_pixel(banded, x, y))
                             ++differ;
-                CHECK(differ == 0 && dgx_get_pixel(banded, n * 5, n * 3) == fb->lut[2]);
-                if (differ) printf("x%d, smoothing %d: %d pixels differ\n", n, how, differ);
+                CHECK(differ == 0 && dgx_get_pixel(banded, h2 * 5 / 2, h2 * 3 / 2) == fb->lut[ink]);
+                if (differ) printf("x%.1f, smoothing %d: %d pixels differ\n", h2 / 2.0, how, differ);
                 dgx_ge_frame_destroy(&fs), dgx_ge_frame_destroy(&fb);
                 dgx_screen_destroy(&straight), dgx_screen_destroy(&banded);
             }
@@ -463,11 +474,11 @@ int main(void)
          * pixel, at every scale, straight and through the band (an overlay elsewhere), smoothed or not, upside down
          * too; the rest as without it. Uncovered, it is drawn anew as the frame has it.
          */
-        for (int n = 1; n <= 4; ++n)
+        for (int h2 = 2; h2 <= 8; h2 += h2 < 4 ? 1 : 2)
             for (int way = 0; way < 4; ++way) {
-                dgx_screen_t   *plain = dgx_vscreen_init(n * W, n * H, 16, DgxScreenRGB), *hidden = dgx_vscreen_init(n * W, n * H, 16, DgxScreenRGB);
+                dgx_screen_t   *plain = dgx_vscreen_init(h2 * W / 2, h2 * H / 2, 16, DgxScreenRGB), *hidden = dgx_vscreen_init(h2 * W / 2, h2 * H / 2, 16, DgxScreenRGB);
                 dgx_ge_frame_t *fp = dgx_ge_frame_create(plain, 0, 0, W, H), *fh = dgx_ge_frame_create(hidden, 0, 0, W, H);
-                CHECK(fp && fh && dgx_ge_frame_scale(fp, n) && dgx_ge_frame_scale(fh, n));
+                CHECK(fp && fh && dgx_ge_frame_scale(fp, h2 / 2.0f) && dgx_ge_frame_scale(fh, h2 / 2.0f));
                 for (dgx_ge_frame_t *f = fp; f; f = f == fp ? fh : NULL) {
                     dgx_ge_frame_set_palette(f, 0, 3, (const uint8_t[][3]){{0, 0, 0}, {255, 255, 255}, {255, 0, 0}});
                     memcpy(f->canvas.pixels, dots, sizeof dots);
@@ -475,33 +486,33 @@ int main(void)
                     if (way == 2) { /* an overlay beside the cover and one across its edge: through the band */
                         dgx_ge_frame_overlays_begin(f);
                         CHECK(dgx_ge_frame_overlay(f, &(dgx_ge_item_t){.flags = DGX_GE_ITEM_FILL, .clip = dgx_ge_rect(1, 1, 3, 2), .color = 2}));
-                        CHECK(dgx_ge_frame_overlay(f, &(dgx_ge_item_t){.flags = DGX_GE_ITEM_FILL, .clip = dgx_ge_rect(n * W / 2 - 1, n * H / 2, 4, 3), .color = 2}));
+                        CHECK(dgx_ge_frame_overlay(f, &(dgx_ge_item_t){.flags = DGX_GE_ITEM_FILL, .clip = dgx_ge_rect(h2 * W / 4 - 1, h2 * H / 4, 4, 3), .color = 2}));
                         dgx_ge_frame_overlays_end(f);
                     }
                     if (way == 3) dgx_ge_frame_upside_down(f, true); /* no orient of the display's: rows one by one */
                 }
                 /* odd edges: not on the points of the frame */
-                const dgx_ge_rect_t cover = dgx_ge_rect(n * W / 2 - 3, n * H / 2 - 1, n * 3 + 2, n * 2 + 1);
+                const dgx_ge_rect_t cover = dgx_ge_rect(h2 * W / 4 - 3, h2 * H / 4 - 1, h2 * 3 / 2 + 2, h2 * 2 / 2 + 1);
                 dgx_fill_rectangle(hidden, cover.x, cover.y, cover.w, cover.h, 0x1234);
                 dgx_ge_frame_cover(fh, cover);
                 dgx_ge_frame_present(fp), dgx_ge_frame_present(fh);
                 int differ = 0, sent_in = 0;
-                for (int y = 0; y < n * H; ++y)
-                    for (int x = 0; x < n * W; ++x) {
+                for (int y = 0; y < h2 * H / 2; ++y)
+                    for (int x = 0; x < h2 * W / 2; ++x) {
                         const bool in = x >= cover.x && x < cover.x + cover.w && y >= cover.y && y < cover.y + cover.h;
                         if (in && dgx_get_pixel(hidden, x, y) != 0x1234) ++sent_in;
                         if (!in && dgx_get_pixel(plain, x, y) != dgx_get_pixel(hidden, x, y)) ++differ;
                     }
                 CHECK(sent_in == 0 && differ == 0);
-                if (sent_in || differ) printf("covered, x%d, way %d: %d pixels sent into it, %d differ round it\n", n, way, sent_in, differ);
+                if (sent_in || differ) printf("covered, x%.1f, way %d: %d pixels sent into it, %d differ round it\n", h2 / 2.0, way, sent_in, differ);
                 CHECK(!dgx_ge_frame_scroll(fh, 1, 0)); /* the display does not move its picture: all drawn again */
                 memcpy(fh->canvas.pixels, dots, sizeof dots), fh->dirty_count = 0;
                 dgx_ge_frame_cover(fh, dgx_ge_rect(0, 0, 0, 0)); /* uncovered: what was under it drawn as the frame has it */
                 CHECK(fh->dirty_count == 1);
                 dgx_ge_frame_present(fh);
                 differ = 0;
-                for (int y = 0; y < n * H; ++y)
-                    for (int x = 0; x < n * W; ++x) differ += dgx_get_pixel(plain, x, y) != dgx_get_pixel(hidden, x, y);
+                for (int y = 0; y < h2 * H / 2; ++y)
+                    for (int x = 0; x < h2 * W / 2; ++x) differ += dgx_get_pixel(plain, x, y) != dgx_get_pixel(hidden, x, y);
                 CHECK(differ == 0);
                 dgx_ge_frame_destroy(&fp), dgx_ge_frame_destroy(&fh);
                 dgx_screen_destroy(&plain), dgx_screen_destroy(&hidden);
@@ -598,6 +609,115 @@ int main(void)
     dgx_ge_scene_destroy(&scene);
     dgx_ge_frame_destroy(&frame);
     dgx_screen_destroy(&display);
+    /*
+     * A scale of 1.5: every 2 x 2 points are 3 x 3 pixels, mixed by DGX. What is no scale is refused and the frame stays
+     * as it was; a frame of 320 x 200 stands in the middle of a display of 480 x 320; 0 takes a whole scale still
+     */
+    {
+        dgx_screen_t   *lcd = dgx_vscreen_init(480, 320, 16, DgxScreenRGB);
+        dgx_ge_frame_t *f   = dgx_ge_frame_fit(lcd, 320, 200, 1.5f, 0);
+        CHECK(lcd && f && f->scale16 == 24 && f->scale == 1 && f->display_x == 0 && f->display_y == 10);
+        CHECK(dgx_ge_frame_pixels(f, 320) == 480 && dgx_ge_frame_pixels(f, 200) == 300 && dgx_ge_frame_pixels(f, 3) == 4 && dgx_ge_frame_pixels(f, -1) == -2);
+        CHECK(!dgx_ge_frame_scale(f, 1.25f) && !dgx_ge_frame_scale(f, 2.5f) && !dgx_ge_frame_scale(f, 0.5f) && !dgx_ge_frame_scale(f, 9) && !dgx_ge_frame_scale(f, 0));
+        CHECK(!dgx_ge_frame_scale(f, __builtin_nanf("")) && f->scale16 == 24);
+        /* all of it sent, straight: what DGX makes of the whole frame; the pixels sent are those of the display */
+        dgx_ge_frame_set_palette(f, 0, 4, (const uint8_t[][3]){{0, 0, 0}, {255, 255, 255}, {255, 0, 0}, {0, 128, 255}});
+        for (int i = 0; i < 320 * 200; ++i) f->canvas.pixels[i] = (uint8_t)((i * 7 + i / 320 * 3) % 4);
+        f->pixels_sent = 0;
+        dgx_ge_frame_present(f);
+        CHECK(f->pixels_sent == 480 * 300);
+        dgx_screen_t *same = dgx_vscreen_init(480, 320, 16, DgxScreenRGB);
+        CHECK(dgx_vscreen8_to_screen16(same, 0, 10, f->buffer, f->lut, DGX_VSCREEN_EXACT | DGX_VSCREEN_SCALE(1.5)) == ESP_OK);
+        CHECK(memcmp(((dgx_vscreen_t *)lcd)->v_array, ((dgx_vscreen_t *)same)->v_array, 480 * 320 * 2) == 0);
+        /* points and pixels of the display: a pixel two points share is the first one's */
+        dgx_ge_scene_t *sc = dgx_ge_scene_create(f, 1, 2, 2);
+        int             x, y, dx, dy;
+        CHECK(dgx_ge_scene_point_at(sc, 0, 0, 10, &x, &y) && x == 0 && y == 0);
+        CHECK(dgx_ge_scene_point_at(sc, 0, 479, 309, &x, &y) && x == 319 && y == 199);
+        CHECK(!dgx_ge_scene_point_at(sc, 0, 100, 310, &x, &y) && y == 200);
+        CHECK(!dgx_ge_scene_point_at(sc, 0, 100, 9, &x, &y) && y == -1);
+        dgx_ge_scene_pixel_at(sc, 0, 100, 100, &dx, &dy);
+        CHECK(dx == 150 && dy == 160);
+        dgx_ge_scene_pixel_at(sc, 0, 101, 199, &dx, &dy);
+        CHECK(dx == 151 && dy == 308 && dgx_ge_scene_point_at(sc, 0, dx + 1, dy + 1, &x, &y) && x == 101 && y == 199);
+        dgx_ge_scene_destroy(&sc);
+        /* a wipe with its edge at an odd point, the scale set in the middle of it: nothing old stays */
+        for (int from = 0; from < 2; ++from) {
+            CHECK(dgx_ge_frame_scale(f, from ? 1 : 1.5f));
+            dgx_fill_rectangle(lcd, 0, 0, 480, 320, 0);
+            dgx_ge_frame_invalidate_all(f);
+            dgx_ge_frame_wipe(f, 101), dgx_ge_frame_present(f);
+            if (!from) { /* the pixels the point 100 has a part in wait: nothing right of the edge is seen ahead of it */
+                int ahead = 0, there = 0;
+                for (int py = 10; py < 310; ++py)
+                    for (int c = 0; c < 480; ++c) *(c < 150 ? &there : &ahead) += dgx_get_pixel(lcd, c, py) != 0;
+                CHECK(ahead == 0 && there > 0);
+            }
+            CHECK(dgx_ge_frame_scale(f, 1.5f));
+            dgx_ge_frame_present(f), dgx_ge_frame_wipe(f, 207), dgx_ge_frame_present(f), dgx_ge_frame_wipe(f, -1), dgx_ge_frame_present(f);
+            CHECK(memcmp(((dgx_vscreen_t *)lcd)->v_array, ((dgx_vscreen_t *)same)->v_array, 480 * 320 * 2) == 0);
+        }
+        /* bands of so many bytes, 16 bits a pixel: whole threes of rows, no more bytes than asked, a strip of three when even that is more */
+        CHECK(dgx_ge_frame_band(f, 10000) && f->scaled->color_bits == 16 && f->scaled->width == 480 && f->scaled->height == 9);
+        CHECK(dgx_ge_frame_band(f, 100) && f->scaled->height == 3 && dgx_ge_frame_band(f, 1u << 20) && f->scaled->height == 300);
+        CHECK(dgx_ge_frame_scale(f, 1) && !f->scaled && f->scale16 == 16 && dgx_ge_frame_scale(f, 2) && f->scale16 == 32 && f->scaled->color_bits == 8);
+        dgx_ge_frame_destroy(&f);
+        /* the largest whole one for 0; a fraction refused; a side of an odd number of points has no 1.5 */
+        f = dgx_ge_frame_fit(lcd, 320, 200, 0, 0);
+        CHECK(f && f->scale16 == 16 && f->display_x == 80 && f->display_y == 60);
+        dgx_ge_frame_destroy(&f);
+        CHECK(!dgx_ge_frame_fit(lcd, 320, 200, 1.75f, 0) && !dgx_ge_frame_fit(lcd, 321, 200, 1.5f, 0) && !dgx_ge_frame_fit(lcd, 320, 199, 1.5f, 0));
+        dgx_screen_destroy(&lcd), dgx_screen_destroy(&same);
+    }
+    /*
+     * An item drawn in colors on a screen of 16 bits (a band of the frame at a scale of 1.5) is the one drawn in
+     * indices on a screen of 8 and put through the table: pictures of 1, 4 and 8 bits, by a map or by values,
+     * silhouettes, mirrored and turned, larger, repeated, on a card, fills, cut by a clip; index 0 a color as any
+     * other where a fill or a map gives it; in either order of colors
+     */
+    {
+        enum { IW = 40, IH = 30, ROUNDS = 4000 };
+        static uint8_t data[9 * 9], map[255];
+        static uint32_t table[256];
+        uint16_t lut[256];
+        uint8_t  rgb[256][3];
+        item_dice = 99;
+        for (int i = 0; i < 256; ++i) rgb[i][0] = (uint8_t)(i * 7), rgb[i][1] = (uint8_t)(255 - i), rgb[i][2] = (uint8_t)(i * 31 + 8);
+        dgx_lut_from_rgb(lut, 0, 256, (const uint8_t (*)[3])rgb);
+        int wrong = 0;
+        for (int order = 0; order < 2; ++order) {
+            const dgx_color_order_t of = order ? DgxScreenBGR : DgxScreenRGB;
+            dgx_screen_t *indices = dgx_vscreen_init(IW, IH, 8, DgxScreenRGB), *through = dgx_vscreen_init(IW, IH, 16, of), *colors = dgx_vscreen_init(IW, IH, 16, of);
+            CHECK(indices && through && colors);
+            for (int k = 0; k < ROUNDS; ++k) {
+                static const uint8_t formats[] = {1, 4, 8};
+                for (int i = 0; i < (int)sizeof data; ++i) data[i] = (uint8_t)(item_roll(3) ? item_roll(256) : 0);
+                for (int i = 0; i < 255; ++i) map[i] = (uint8_t)(item_roll(8) ? item_roll(256) : 0);
+                const dgx_image_t im = {.width = (uint16_t)(1 + item_roll(9)), .height = (uint16_t)(1 + item_roll(9)), .origin_x = (int16_t)(item_roll(12) - 2),
+                                        .origin_y = (int16_t)(item_roll(12) - 2), .format = formats[item_roll(3)], .data = data};
+                dgx_ge_item_t item;
+                memset(&item, 0, sizeof item);
+                item.image = item_roll(8) ? &im : NULL, item.map = item_roll(2) ? map : NULL, item.color = (uint8_t)(item_roll(4) ? item_roll(256) : 0);
+                item.scale = (uint8_t)item_roll(4), item.turn = (uint8_t)item_roll(4);
+                item.flags = (uint8_t)((item_roll(2) ? DGX_GE_BLIT_FLIP_X : 0) | (item_roll(4) ? 0 : DGX_GE_BLIT_SILHOUETTE) | (item_roll(4) ? 0 : DGX_GE_ITEM_CARD) |
+                                       (item_roll(4) ? 0 : DGX_GE_ITEM_REPEAT) | (item.image ? 0 : DGX_GE_ITEM_FILL));
+                const int           x = item_roll(IW + 20) - 10, y = item_roll(IH + 20) - 10;
+                /* the clip inside the screen, as the frame gives it */
+                const dgx_ge_rect_t clip = dgx_ge_rect_intersect(dgx_ge_rect(item_roll(IW), item_roll(IH), 1 + item_roll(IW), 1 + item_roll(IH)), dgx_ge_rect(0, 0, IW, IH));
+                const dgx_ge_rect_t box  = item.image ? dgx_ge_image_box_scaled(&im, x, y, dgx_ge_item_orient(&item), item.scale) : dgx_ge_rect(x, y, 1 + item_roll(20), 1 + item_roll(20));
+                const uint8_t under = (uint8_t)item_roll(256);
+                memset(((dgx_vscreen_t *)indices)->v_array, under, IW * IH);
+                dgx_fill_rectangle(colors, 0, 0, IW, IH, lut[under]);
+                dgx_ge_item_draw(indices, &item, x, y, box, clip);
+                dgx_ge_item_draw_colors(colors, &item, x, y, box, clip, lut, table);
+                dgx_vscreen8_to_screen16(through, 0, 0, indices, lut, DGX_VSCREEN_EXACT);
+                wrong += memcmp(((dgx_vscreen_t *)through)->v_array, ((dgx_vscreen_t *)colors)->v_array, IW * IH * 2) != 0;
+            }
+            dgx_screen_destroy(&indices), dgx_screen_destroy(&through), dgx_screen_destroy(&colors);
+        }
+        CHECK(wrong == 0);
+        if (wrong) printf("items in colors: %d of %d differ from the same in indices\n", wrong, 2 * ROUNDS);
+    }
     /*
      * A picture larger (an item's scale: a picture in display pixels at the frame's scale): each pixel a square of the
      * scale, its origin where it is put, mirrored round the origin, cut by the clip, 0 transparent; 1 bit: the color, 4

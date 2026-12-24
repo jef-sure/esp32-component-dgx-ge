@@ -1,5 +1,6 @@
 #include <string.h>
 
+#include "dgx_draw.h"
 #include "dgx_ge_image.h"
 #include "dgx_vscreen.h"
 
@@ -50,15 +51,27 @@ static void blit_scaled(dgx_screen_t *into, int x, int y, const dgx_image_t *im,
     }
 }
 
-void dgx_ge_item_draw(dgx_screen_t *into, const dgx_ge_item_t *item, int x, int y, dgx_ge_rect_t box, dgx_ge_rect_t clip)
+/*
+ * An item into a screen of 8 bits (lut NULL), or in colors into one of 16 through lut; table: 256 places for the colors
+ * of a picture of 8 bits.
+ */
+static void item_draw(dgx_screen_t *into, const dgx_ge_item_t *item, int x, int y, dgx_ge_rect_t box, dgx_ge_rect_t clip, const uint16_t *lut,
+                      uint32_t *table)
 {
     if (dgx_ge_rect_empty(clip)) return;
     if (item->flags & (DGX_GE_ITEM_FILL | DGX_GE_ITEM_CARD)) {
-        const dgx_ge_canvas_t canvas = {((dgx_vscreen_t *)into)->v_array, into->width, clip};
-        dgx_ge_canvas_fill(&canvas, box, item->color);
+        if (lut) {
+            const dgx_ge_rect_t r = dgx_ge_rect_intersect(box, clip);
+            if (!dgx_ge_rect_empty(r)) dgx_fill_rectangle(into, r.x, r.y, r.w, r.h, lut[item->color]);
+        } else {
+            const dgx_ge_canvas_t canvas = {((dgx_vscreen_t *)into)->v_array, into->width, clip};
+            dgx_ge_canvas_fill(&canvas, box, item->color);
+        }
     }
-    if (!item->image || (item->flags & DGX_GE_ITEM_FILL)) return;
-    const dgx_image_blit_t how = {
+    const dgx_image_t *im = item->image;
+    if (!im || (item->flags & DGX_GE_ITEM_FILL)) return;
+    const int        n   = item->scale > 1 ? item->scale : 1;
+    dgx_image_blit_t how = {
         .flags       = DGX_IMAGE_CLIP | (item->flags & DGX_GE_BLIT_SILHOUETTE ? DGX_IMAGE_SILHOUETTE : 0u),
         .map         = item->map,
         .color       = item->color,
@@ -68,20 +81,44 @@ void dgx_ge_item_draw(dgx_screen_t *into, const dgx_ge_item_t *item, int x, int 
         .clip_w      = clip.w,
         .clip_h      = clip.h,
     };
-    const int n = item->scale > 1 ? item->scale : 1; /* larger: drawn by the engine (DGX does not scale pictures) */
+    uint32_t few[16];
+    if (lut) {
+        how.map = NULL, how.color = lut[item->color], how.scale = (uint8_t)n;
+        if (!(how.flags & DGX_IMAGE_SILHOUETTE) && im->format != 1) {
+            /* the color of every value; the value 0 stays a hole */
+            const int       count  = im->format == 4 ? 16 : 256;
+            uint32_t *const colors = count == 16 ? few : table;
+            colors[0]              = 0;
+            for (int v = 1; v < count; ++v) colors[v] = lut[item->map ? item->map[v - 1] : v];
+            how.colors = colors;
+        }
+    }
+    /* in indices a larger one is drawn by the engine */
+    const bool own = !lut && n > 1;
     if (!(item->flags & DGX_GE_ITEM_REPEAT)) {
-        if (n > 1) blit_scaled(into, x, y, item->image, item, clip, n);
-        else dgx_image_blit(into, x, y, item->image, &how);
+        if (own) blit_scaled(into, x, y, im, item, clip, n);
+        else dgx_image_blit(into, x, y, im, &how);
         return;
     }
     /* repeated: from the first picture that reaches into what is drawn, a step its size; a picture lies off its origin by the box of one there */
-    const dgx_ge_rect_t one = dgx_ge_image_box_scaled(item->image, 0, 0, dgx_ge_item_orient(item), n);
+    const dgx_ge_rect_t one = dgx_ge_image_box_scaled(im, 0, 0, dgx_ge_item_orient(item), n);
     const int           w = one.w, h = one.h;
     if (w < 1 || h < 1) return;
     const int x0 = x + floor_div(clip.x - x - one.x, w) * w, y0 = y + floor_div(clip.y - y - one.y, h) * h;
     for (int ty = y0 > y ? y0 : y; ty + one.y < clip.y + clip.h; ty += h)
         for (int tx = x0 > x ? x0 : x; tx + one.x < clip.x + clip.w; tx += w) {
-            if (n > 1) blit_scaled(into, tx, ty, item->image, item, clip, n);
-            else dgx_image_blit(into, tx, ty, item->image, &how);
+            if (own) blit_scaled(into, tx, ty, im, item, clip, n);
+            else dgx_image_blit(into, tx, ty, im, &how);
         }
+}
+
+void dgx_ge_item_draw(dgx_screen_t *into, const dgx_ge_item_t *item, int x, int y, dgx_ge_rect_t box, dgx_ge_rect_t clip)
+{
+    item_draw(into, item, x, y, box, clip, NULL, NULL);
+}
+
+void dgx_ge_item_draw_colors(dgx_screen_t *into, const dgx_ge_item_t *item, int x, int y, dgx_ge_rect_t box, dgx_ge_rect_t clip, const uint16_t lut[256],
+                             uint32_t table[256])
+{
+    item_draw(into, item, x, y, box, clip, lut, table);
 }

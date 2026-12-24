@@ -866,7 +866,7 @@ void app_main(void)
     /* диалог: строки, стили, шрифты игры по именам заголовка */
     static const dgx_font_t *fonts[MYGAME_FONT_COUNT];
     static bool              made[MYGAME_FONT_COUNT];
-#define FONT_OF(N, n) fonts[MYGAME_FONT_##N] = &dgx_font_##n, made[MYGAME_FONT_##N] = DGX_FONT_##N##_MADE && frame->scale == DGX_FONTS_SCALE;
+#define FONT_OF(N, n) fonts[MYGAME_FONT_##N] = &dgx_font_##n, made[MYGAME_FONT_##N] = DGX_FONT_##N##_MADE && frame->scale16 == DGX_FONTS_SCALE16;
     MYGAME_FONTS(FONT_OF)
 #undef FONT_OF
     blob = dgx_ge_pack_blob(&pack, MYGAME_BLOB_STRINGS, &size);
@@ -1338,10 +1338,9 @@ SDL. `board_select.py` пишет его в файл платы, но `sdkconfig
 остановится и скажет `scripts in Tcl need DGX 0.12.24 or newer`. То же скажет и
 упаковщик и назовёт каталог DGX, а если в том DGX и компилятора Tcl ещё нет, то
 `the DGX in … has no compiler of Tcl (tools/dgx_tclc_build.py): the scripts of
-kinds in Tcl need DGX 0.12.24 or newer`. Сам движок согласен и на более старый,
-поэтому игра с такими скриптами называет версию в своём
-`main/idf_component.yml`. Игра, у которой все скрипты на `.anim`, собирается с
-тем DGX, какой у неё был.
+kinds in Tcl need DGX 0.12.24 or newer`. Из реестра движок просит DGX 0.12.25
+или новее, поэтому более старый встретится, только если DGX лежит копией
+своего репозитория в `components/` проекта или игра собирается без ESP-IDF.
 
 ### 6.4. Пакет в своём разделе flash
 

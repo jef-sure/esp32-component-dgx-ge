@@ -1,7 +1,34 @@
 # Changes
 
-## Unreleased
+## 0.8.1 - 2026-12-24
 
+A frame at a scale of 1.5, 320×200 on a display of 480×320, tested on the computer
+and not yet on a board; and the engine's code of the steps of actors in Tcl in IRAM,
+by request. It takes DGX 0.12.25 and dgx-ui 0.1.23 or newer; fm-synthesizer as in
+0.8.0. The C, the CMake and the data of a game made for 0.8.0 stay as they are.
+
+DGX 0.12.25 has a new format of compiled scripts. The build of a game makes its pack
+again by itself; a pack with scripts in Tcl that was made apart from the build, or is
+flashed into a partition of its own, has to be made and flashed again, else its
+scripts are refused with "unknown version". Scripts in `.anim` are not touched by it.
+
+- **Added: a scale of 1.5.** A frame of 320×200 takes 480×300 of a display of
+  480×320: `dgx_ge_frame_scale(frame, 1.5)`, or 1.5 given to `dgx_ge_frame_fit()`.
+  Every 2×2 points are 3×3 pixels, the colors between two points mixed; smoothing,
+  overlays, talks, wipes, a cover and the picture upside down work as at a whole
+  scale. A program with a Makefile of its own over an older DGX than 0.12.25 gets
+  `false` for it. The frame's sides are even, and a move of the window by an odd
+  number of points sends the whole frame. The pictures and the fonts of pixels of a
+  talk grow by 1.5 too. See the overview, section 2.4.
+- **Added: `frame->scale16`**, the scale in sixteenths of a pixel a point, 24 at 1.5,
+  where `frame->scale` is its whole part, 1; and `dgx_ge_frame_pixels()`, points of
+  the frame in pixels of the display. A game that asks whether its fonts were made for
+  the frame's scale compares `frame->scale16` with `DGX_FONTS_SCALE16`.
+- **Added: `dgx_ge_item_draw_colors()`**, an item drawn in colors on a screen of 16
+  bits.
+- **Changed**: `dgx_ge_frame_scale()` and `dgx_ge_frame_fit()` take the scale as a
+  `float`; calls with a whole number stay as they are, and so does what they show.
+- **Changed**: DGX from 0.12.25 on, jef-sure/dgx-ui from 0.1.23 on.
 - **Added: `CONFIG_DGX_GE_TCL_IN_IRAM`**, off unless said, keeps the engine's code
   of the steps of actors in Tcl in IRAM, past the instruction cache, which the
   drawing between two ticks fills with its own. The interpreter's part is

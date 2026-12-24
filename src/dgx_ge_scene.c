@@ -363,13 +363,13 @@ static void layer_window(const dgx_ge_scene_t *scene, int layer, int *wx, int *w
 bool dgx_ge_scene_point_at(const dgx_ge_scene_t *scene, int layer, int display_x, int display_y, int *x, int *y)
 {
     const dgx_ge_frame_t *frame = scene->frame;
-    const int             fx = display_x - frame->display_x, fy = display_y - frame->display_y, n = frame->scale;
-    const int             w = dgx_ge_frame_width(frame) * n, h = dgx_ge_frame_height(frame) * n;
+    const int             fx = display_x - frame->display_x, fy = display_y - frame->display_y, n = frame->scale16;
+    const int             w = dgx_ge_frame_pixels(frame, dgx_ge_frame_width(frame)), h = dgx_ge_frame_pixels(frame, dgx_ge_frame_height(frame));
     int                   wx, wy;
     layer_window(scene, layer, &wx, &wy);
-    /* pixels of the display to points: a point is n pixels */
-    *x = wx + floor_div(fx, n);
-    *y = wy + floor_div(fy, n);
+    /* pixels of the display to points: a point is n sixteenths of a pixel */
+    *x = wx + floor_div(fx * 16, n);
+    *y = wy + floor_div(fy * 16, n);
     return fx >= 0 && fy >= 0 && fx < w && fy < h;
 }
 
@@ -377,6 +377,6 @@ void dgx_ge_scene_pixel_at(const dgx_ge_scene_t *scene, int layer, int x, int y,
 {
     int wx, wy;
     layer_window(scene, layer, &wx, &wy);
-    *display_x = scene->frame->display_x + (x - wx) * scene->frame->scale;
-    *display_y = scene->frame->display_y + (y - wy) * scene->frame->scale;
+    *display_x = scene->frame->display_x + dgx_ge_frame_pixels(scene->frame, x - wx);
+    *display_y = scene->frame->display_y + dgx_ge_frame_pixels(scene->frame, y - wy);
 }

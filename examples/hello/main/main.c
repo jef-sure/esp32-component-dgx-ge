@@ -183,7 +183,7 @@ void app_main(void)
     pointing = board_touch_start(&display, &touch) && dgx_ge_di_start(board_dgx_di_pointer(&touch), display.mm_w, display.mm_h);
     padded   = pointing && !arrows && dgx_ge_pad_show(lcd, dgx_di_pad_layout_classic, dgx_di_pad_layout_classic_size, 160);
 #endif
-    ESP_LOGI(TAG, "a frame of %dx%d, x%d, on a display of %dx%d of %s; %s%s%s", FRAME_W, FRAME_H, frame->scale, lcd->width, lcd->height,
+    ESP_LOGI(TAG, "a frame of %dx%d, x%g, on a display of %dx%d of %s; %s%s%s", FRAME_W, FRAME_H, frame->scale16 / 16.0, lcd->width, lcd->height,
              board_info()->name, sound.play ? "sound, " : "", pointing ? "a pointer, " : "", padded ? "a pad" : arrows ? "buttons" : "no pad");
 
     ESP_LOGI(TAG, "%u bytes of RAM free, %u in one piece", (unsigned)heap_caps_get_free_size(MALLOC_CAP_8BIT),

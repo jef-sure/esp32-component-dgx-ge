@@ -4,7 +4,7 @@ dependencies:
   # its place
   jef-sure/dgx-ge:
     version: "*"
-  # the graphics, and the interpreter of the robot's scripts in Tcl, which need 0.12.24; the engine alone takes older ones
+  # the graphics, and the interpreter of the robot's scripts in Tcl, which need 0.12.24
   jef-sure/dgx: "^0.12.24"
   # the hardware: the display, the touch, the sound of the board the build chose (sdkconfig.defaults.<board>); it
   # brings what that board needs (DGX-DI for a touch, the drivers of its sound) and nothing else

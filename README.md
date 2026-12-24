@@ -21,7 +21,7 @@ Its interfaces will still change.
 ## What is in it
 
 - **A frame of palette indices** that finds what changed and sends only
-  that to the display, as it is or scaled up by an integer factor, in
+  that to the display, as it is or scaled up by an integer factor or by 1.5, in
   blocks or smoothed (Scale2x, Scale3x or their SFX variants), through DGX;
   text and dialogs over it at the display's own resolution.
 - **A pack in flash**: pictures of 1, 4 and 8 bits, read where they lie;

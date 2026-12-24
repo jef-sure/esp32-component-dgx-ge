@@ -67,9 +67,14 @@ typedef struct {
      * The scale: pixels of the display a point of the frame, each way (dgx_ge_frame_scale). The frame stays the
      * size of the scene in RAM; a point becomes a square of scale x scale pixels as it is sent, through scaled, a
      * strip of scale rows the width of the display part (8-bit, NULL at 1), or a band of more rows of the frame at
-     * once, as many as band bytes hold (dgx_ge_frame_band: the board's choice).
+     * once, as many as band bytes hold (dgx_ge_frame_band: the board's choice). At a scale of 1.5 scale is 1, its
+     * whole part, and scale16 24: a point in sixteenths of a pixel, at every scale (dgx_ge_frame_pixels), as
+     * dgx_ui_init16() and DGX_FONTS_SCALE16 count; every 2 x 2 points are 3 x 3 pixels of mixed colors, so scaled is
+     * of 16 bits then, its rows threes, and the overlays are drawn into it in colors (item_colors: room for those of
+     * a picture of 8 bits, 1 KB; NULL at a whole scale).
      */
-    uint8_t       scale;
+    uint8_t       scale, scale16;
+    uint32_t     *item_colors;
     dgx_screen_t *scaled;
     uint32_t      band;
     /*
@@ -81,7 +86,7 @@ typedef struct {
     dgx_ge_item_t *overlays, *shown_overlays;
     dgx_ge_rect_t *shown_boxes;
     uint8_t        overlay_count, shown_overlay_count, overlay_capacity;
-    uint8_t        smooth; /* at a scale of 2, 3 or 4: how the points are scaled, DGX_GE_SMOOTH_* (dgx_ge_frame_smooth) */
+    uint8_t        smooth; /* at a scale of 1.5, 2, 3 or 4: how the points are scaled, DGX_GE_SMOOTH_* (dgx_ge_frame_smooth) */
     dgx_ge_rect_t  cover;  /* pixels of the display something else draws on (dgx_ge_frame_cover): not sent; w 0 none */
     /*
      * A tree of dgx-ui over it all (dgx_ge_frame_ui): the tree and its paint, the palette packed for it (256 colors,
@@ -98,7 +103,7 @@ typedef struct {
 /*
  * Rows of the frame a band holds at a scale of 1 when a tree of dgx-ui lies over it (dgx_ge_frame_ui): the tree is
  * composed into a band at a time, so a band of more rows walks the tree fewer times. Two bands' worth of RAM: 8 bits
- * and 16 a point of the display.
+ * and 16 a point of the display. At 1.5 as many rows of the frame too, in one band of 16 bits.
  */
 #ifndef DGX_GE_FRAME_UI_ROWS
 #define DGX_GE_FRAME_UI_ROWS 16
@@ -119,11 +124,11 @@ bool dgx_ge_frame_overlay(dgx_ge_frame_t *frame, const dgx_ge_item_t *item);
 void dgx_ge_frame_overlays_end(dgx_ge_frame_t *frame);
 
 /*
- * At a scale of 2, 3 or 4, the points scaled smooth instead of as blocks, on the indices of the palette, by DGX
+ * At a scale of 1.5, 2, 3 or 4, the points scaled smooth instead of as blocks, on the indices of the palette, by DGX
  * (DGX_VSCREEN_SMOOTH, _SMOOTH_SFX), the same with overlays and without: DGX_GE_SMOOTH_ON, Scale2x (EPX) at 2,
- * Scale3x at 3, Scale2x twice at 4 — a corner of points that lie like a step is filled in, so a slanted edge loses its
+ * Scale3x at 3 (and at 1.5, two pixels of it then mixed into one each way), Scale2x twice at 4 — a corner of points that lie like a step is filled in, so a slanted edge loses its
  * stairs; DGX_GE_SMOOTH_SFX, their SFX variants (Scale2xSFX, Scale3xSFX), which keep thin slanted lines whole and cost
- * more. No new colors, no blur. The look of the game changes (it is the smoothing of the emulators), so it is a
+ * more. No new colors, no blur, at a whole scale. The look of the game changes (it is the smoothing of the emulators), so it is a
  * choice of the game or the player, off by default (true is DGX_GE_SMOOTH_ON). At other scales it does nothing.
  * Smoothed, a square looks at the points around its own: a changed place is sent with one point more around it, two
  * with SFX or at 4 (dgx_ge_frame_invalidate); a place under an overlay, as it is.
@@ -137,7 +142,7 @@ bool dgx_ge_frame_smooth(dgx_ge_frame_t *frame, int how);
  * read back; else all of the frame is sent again), what was marked moves with it, and the strips that came in at
  * the edges are marked for the scene to draw. The overlays stay where they are: the frame under them is marked, and
  * where the display moved them along.
- * Upside down, wiping, or a move as large as the frame: all of it is drawn again. True when the display moved it.
+ * Upside down, wiping, a move as large as the frame, or at a scale of 1.5 one by an odd number of points: all of it is drawn again. True when the display moved it.
  */
 bool dgx_ge_frame_scroll(dgx_ge_frame_t *frame, int dx, int dy);
 
@@ -180,9 +185,14 @@ void        dgx_ge_frame_destroy(dgx_ge_frame_t **frame);
  * Shown scale times larger: every point of the frame a square of scale x scale pixels of the display, from the
  * frame's place on it (a frame of 320x200 at 4 fills 1280x800). Nothing of the frame or the scene changes: the
  * pictures stay as they are, the motion goes in steps of scale pixels, as the games of the time went on larger
- * screens. 1 to 8; the whole frame is sent again. False when there is no memory for the strip (the scale stays).
+ * screens. 1 to 8, whole, or 1.5; the whole frame is sent again. False for another scale, or when there is no memory
+ * for the strip (the scale stays).
+ *
+ * At 1.5 a frame of 320x200 is 480x300 of a display of 480x320. Every 2 x 2 points are 3 x 3 pixels, a pixel between
+ * two points a mix of their colors (DGX_VSCREEN_SCALE(1.5), in DGX since 0.12.25; false with one before it): the
+ * frame's width and height are even, else false. Write 1.5: 3 / 2 is 1 in C.
  */
-bool dgx_ge_frame_scale(dgx_ge_frame_t *frame, int scale);
+bool dgx_ge_frame_scale(dgx_ge_frame_t *frame, float scale);
 
 /*
  * The scaled frame sent in bands of up to so many bytes (of 8-bit points of the display) rather than a strip of a
@@ -194,13 +204,13 @@ bool dgx_ge_frame_band(dgx_ge_frame_t *frame, uint32_t bytes);
 
 /*
  * A frame of width x height points made for the display, as a game makes one: scale times larger (dgx_ge_frame_scale),
- * 0 the largest whole scale at which all of it is seen (1 when even that is too large, 8 at most), in the middle of the
- * display; then sent in bands of band bytes (dgx_ge_frame_band; the board's choice: 128 KB to a panel of MIPI-DSI, whose
- * bus_type is DGX_BUS_DSI, 0 a strip to a panel on a bus). The scale it took is frame->scale; a band there was no room
+ * 0 the largest whole scale at which all of it is seen (1 when even that is too large, 8 at most; never 1.5, which a game
+ * asks for itself), in the middle of the display; then sent in bands of band bytes (dgx_ge_frame_band; the board's choice: 128 KB to a panel of MIPI-DSI, whose
+ * bus_type is DGX_BUS_DSI, 0 a strip to a panel on a bus). The scale it took is frame->scale (frame->scale16); a band there was no room
  * for leaves a strip, frame->band 0. NULL when there is no memory for the frame or for its strip (nothing is kept), or
- * a scale above 8.
+ * for a scale dgx_ge_frame_scale does not take.
  */
-dgx_ge_frame_t *dgx_ge_frame_fit(dgx_screen_t *display, int width, int height, int scale, uint32_t band);
+dgx_ge_frame_t *dgx_ge_frame_fit(dgx_screen_t *display, int width, int height, float scale, uint32_t band);
 
 static inline int dgx_ge_frame_width(const dgx_ge_frame_t *f)
 {
@@ -210,6 +220,12 @@ static inline int dgx_ge_frame_width(const dgx_ge_frame_t *f)
 static inline int dgx_ge_frame_height(const dgx_ge_frame_t *f)
 {
     return f->buffer->height;
+}
+
+/* So many points of the frame in pixels of the display at its scale, rounded down (at 1.5 an odd number of points ends in the middle of a pixel). */
+static inline int dgx_ge_frame_pixels(const dgx_ge_frame_t *f, int points)
+{
+    return points * f->scale16 >> 4;
 }
 
 /*

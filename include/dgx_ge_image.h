@@ -122,6 +122,14 @@ static inline bool dgx_ge_item_same(const dgx_ge_item_t *a, const dgx_ge_item_t 
  */
 void dgx_ge_item_draw(dgx_screen_t *into, const dgx_ge_item_t *item, int x, int y, dgx_ge_rect_t box, dgx_ge_rect_t clip);
 
+/*
+ * The same item in colors into a screen of 16 bits, every index through lut (the frame's palette): a band of the frame
+ * at a scale of 1.5, where the points are mixed and have no indices. table is room for the 256 colors of a picture of 8
+ * bits (written here, nothing of it kept), too large for a small stack.
+ */
+void dgx_ge_item_draw_colors(dgx_screen_t *into, const dgx_ge_item_t *item, int x, int y, dgx_ge_rect_t box, dgx_ge_rect_t clip, const uint16_t lut[256],
+                             uint32_t table[256]);
+
 #ifdef __cplusplus
 }
 #endif

@@ -785,7 +785,7 @@ void app_main(void)
     /* the dialog: the game's fonts by the names the pack gives them, the styles, the strings, the talk */
     static const dgx_font_t *fonts[MYGAME_FONT_COUNT];
     static bool              made[MYGAME_FONT_COUNT]; /* made for this board's scale: drawn as they are */
-#define FONT_OF(N, n) fonts[MYGAME_FONT_##N] = &dgx_font_##n, made[MYGAME_FONT_##N] = DGX_FONT_##N##_MADE && frame->scale == DGX_FONTS_SCALE;
+#define FONT_OF(N, n) fonts[MYGAME_FONT_##N] = &dgx_font_##n, made[MYGAME_FONT_##N] = DGX_FONT_##N##_MADE && frame->scale16 == DGX_FONTS_SCALE16;
     MYGAME_FONTS(FONT_OF)
 #undef FONT_OF
     const uint8_t *styles = dgx_ge_pack_blob(&pack, MYGAME_BLOB_STYLES, &size);
@@ -1170,9 +1170,9 @@ stands once more in `sdkconfig.defaults.linux`, which ESP-IDF reads last. An
 stops and says `scripts in Tcl need DGX 0.12.24 or newer`. The packer says it too,
 with the folder of that DGX, or, of one that has no Tcl compiler to build at all,
 `the DGX in … has no compiler of Tcl (tools/dgx_tclc_build.py): the scripts of
-kinds in Tcl need DGX 0.12.24 or newer`. The engine itself takes older ones, so a
-game with such scripts asks for the version in its `main/idf_component.yml`. A game
-with `.anim` alone builds with the DGX it had.
+kinds in Tcl need DGX 0.12.24 or newer`. The engine asks the registry for 0.12.25 or
+newer, so an older one is met only where DGX is a copy of a checkout in the
+project's `components/`, or the build is not of ESP-IDF.
 
 ### The pack in a partition of its own
 

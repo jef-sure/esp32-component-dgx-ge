@@ -469,7 +469,9 @@ is seen (8 at most; 1 when even that is too large) and stands in the middle
 of the display: on 320×240 it is ×1 with 20 pixels above and below, on
 1280×800 ×4, on 1024×600 ×3 with 32 pixels at each side. The scale it took
 is `frame->scale`. A game whose fonts are made for a known scale gives that
-scale instead of 0. The last number is the band the frame is sent in: 128
+scale instead of 0. A display of 480×320 takes such a frame at 1.5, 480×300
+with 10 pixels above and below; the game asks for it itself, 0 never gives it
+(**A scale of 1.5**, below). The last number is the band the frame is sent in: 128
 KB to a panel of MIPI-DSI, 0, a strip, to a panel on a bus (section 2.17);
 if there is no room for the band, the frame is sent in strips, and
 `frame->band` is 0. `NULL` means there is no memory
@@ -493,12 +495,29 @@ for the frame.
 - **Scale** (`dgx_ge_frame_scale(frame, n)`). The frame is shown n times
   larger: on the 10-inch display 320×200 ×4 is exactly 1280×800. It costs
   almost no memory, since the enlarging is done on the way out, row by row.
-  The game and the scripts notice nothing.
-- **Smoothing** (`dgx_ge_frame_smooth`). When the frame is enlarged 2, 3 or
-  4 times, the steps of slanted edges are filled in, as in emulators of old
-  consoles: `DGX_GE_SMOOTH_ON` is Scale2x (Scale3x at ×3, Scale2x twice at
-  ×4), `DGX_GE_SMOOTH_SFX` their SFX variants, which keep thin slanted lines
-  whole but cost more. The colors stay the same. DGX does the work, the
+  The game and the scripts notice nothing. n is a whole number from 1 to 8,
+  or 1.5.
+- **A scale of 1.5** (`dgx_ge_frame_scale(frame, 1.5)`, DGX from 0.12.25;
+  with an older one the call returns `false`). Every 2×2 points become 3×3
+  pixels, and a pixel between two points is a mix of their colors, so lines
+  of one point stay equally thick. With smoothing the slanted edges come out
+  even and soft. `frame->scale` is 1 then, the whole part; the scale itself
+  is `frame->scale16`, in sixteenths of a pixel a point: 24 at 1.5, 16 at 1.
+  What it asks for: a width and a height of an even number of points; 3 KB
+  for the strip and 1 KB for colors, and while a talk is shown one more band
+  of 16 bits, 23 KB on a display 480 pixels wide. A window that moves by an
+  odd number of points sends the whole frame, as the display cannot move its
+  picture by half a pixel: move it by even steps. A talk grows with
+  the scale whole: its places, its handwriting, its pictures and its fonts of
+  pixels, their colors mixed as the frame's; a font made for the display at
+  1.5 (`dgx_fonts_scale(1.5)`) is drawn as it is. A picture of an overlay
+  grows by a whole number only, its item's `scale`. Write 1.5, not 3 / 2,
+  which is 1 in C.
+- **Smoothing** (`dgx_ge_frame_smooth`). When the frame is enlarged 1.5, 2,
+  3 or 4 times, the steps of slanted edges are filled in, as in emulators of old
+  consoles: `DGX_GE_SMOOTH_ON` is Scale2x (Scale3x at ×3 and ×1.5, Scale2x twice
+  at ×4), `DGX_GE_SMOOTH_SFX` their SFX variants, which keep thin slanted lines
+  whole but cost more. At a whole scale the colors stay the same. DGX does the work, the
   same way with overlays and without. A smoothed point looks at its
   neighbours, so a changed place goes to the display with a margin of one
   point around it (two with SFX or at ×4); unsmoothed, nothing extra is
