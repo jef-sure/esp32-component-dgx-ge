@@ -1,11 +1,11 @@
 """
 The scripts of kinds in Tcl for the packer of DGX-GE (Pack.add_kinds of dgx_ge_pack.py): the compiler of DGX, dgx_tclc,
 makes one module of all of them, the blob SCRIPTS of the pack, and each kind gets a blob of its own, DGAN 14, which says
-by numbers which methods of the module are its scripts and what its declarations say (on, keys, take, ...). The commands
-of the scripts are described in src/tcl/*.tcmd.
+by numbers which methods of the module are its scripts and what its declarations say (on, keys, take, ...). The dialogs of
+the pack are classes of the same module (dgx_ge_talk.py). The commands of the scripts are described in src/tcl/*.tcmd.
 
 The compiler is built once for each DGX, from its sources, into $XDG_CACHE_HOME/dgx-ge (~/.cache/dgx-ge), by the C
-compiler of the computer; DGX_TCLC names one made otherwise, DGX_DIR the DGX to take, 0.12.24 or newer.
+compiler of the computer; DGX_TCLC names one made otherwise, DGX_DIR the DGX to take, 0.13 or newer.
 """
 
 import difflib
@@ -70,7 +70,7 @@ def compiler(dgx=None):
     tcl, include, builder = os.path.join(dgx, "src", "tcl"), os.path.join(dgx, "include"), os.path.join(dgx, "tools", "dgx_tclc_build.py")
     if not os.path.isfile(builder):
         raise ValueError(f"the DGX in {dgx} has no compiler of Tcl ({os.path.join('tools', os.path.basename(builder))}): the scripts of kinds in Tcl "
-                         "need DGX 0.12.24 or newer")
+                         "need DGX 0.13 or newer")
     sources = [builder, os.path.join(dgx, "tools", "dgx_tclc.c")]
     for folder, names in ((tcl, r".*\.[ch]"), (include, r"dgx_tcl.*\.h")):
         sources += [os.path.join(folder, n) for n in sorted(os.listdir(folder)) if re.fullmatch(names, n)]
@@ -242,8 +242,9 @@ Procs = namedtuple("Procs", "procs classes declared enums")
 Class = namedtuple("Class", "number base methods variables fields")
 # a module: its bytes, its list (Procs), what it uses (the lines of dgx_tclc -u), the warnings, the texts of its files by
 # the names errors show, the file of each class, the one with its line oo::class create <name>, the tables of lines when
-# they are not in it, else None
-Module = namedtuple("Module", "bytes procs used warnings texts homes lines")
+# they are not in it, else None; phrases: (class, text, where) of the texts of dialogs, by their numbers; calls: (class,
+# command, where, {word: phrase, -1 an empty text}, {word: value} of those written as they are) of the commands that have one
+Module = namedtuple("Module", "bytes procs used warnings texts homes lines phrases calls")
 
 
 def _words(line):
@@ -267,7 +268,7 @@ def _words(line):
             while i < len(line) and line[i] != " ":
                 if line[i] == "\\":
                     i += 1
-                    word += {"n": "\n", "t": "\t"}.get(line[i], line[i])
+                    word += {"n": "\n", "t": "\t", "r": "\r", "f": "\f", "v": "\v"}.get(line[i], line[i])
                 else:
                     word += line[i]
                 i += 1
@@ -280,7 +281,7 @@ def read_procs(text):
     got = Procs([], {}, [], {})
     for line in text.splitlines():
         w = _words(line)
-        if len(w) == 3:  # a procedure, whatever its name: every other line has more words
+        if len(w) == 3 and w[1].isdigit() and w[2].isdigit():  # a procedure, whatever its name: no other line is of a name and two numbers
             got.procs.append((w[0], int(w[1]), int(w[2])))
         elif not w:
             continue
@@ -297,6 +298,19 @@ def read_procs(text):
         elif w[0] == "enum":
             got.enums.setdefault((w[1], w[2]), []).append(w[3])
     return got
+
+
+def read_phrases(text):
+    """The phrases of a module and the calls that have them, as dgx_tclc -P writes them: Module.phrases and Module.calls."""
+    phrases, calls = [], []
+    for line in text.split("\n")[:-1]:
+        w = _words(line)
+        if w[0] != "call":
+            phrases.append((w[1], w[2], f"{w[3]}:{w[4]}"))
+            continue
+        texts, words = _words(w[5]), _words(w[6])
+        calls.append((w[1], w[2], f"{w[3]}:{w[4]}", {n: int(v) for n, v in zip(texts[::2], texts[1::2])}, dict(zip(words[::2], words[1::2]))))
+    return phrases, calls
 
 
 NO_VARIABLES = "no_variables"  # the field of ::game in a pack that declares none: no variable, so that every name is a mistake
@@ -369,14 +383,17 @@ def compile_kinds(files, names, commands=(), lines=None):
                 f.write(text)
         described = [at("dgx_ge_actor.tcmd"), os.path.join(engine, "dgx_ge_music.tcmd"), os.path.join(engine, "dgx_ge_timer.tcmd"),
                      at("names.tcmd")] + [os.path.relpath(c, folder) for c in commands]
-        command = [compiler()] + [w for path in described for w in ("-c", path)] + ["-p", at("procs"), "-u", at("used"), "-o", at("module")]
+        command = [compiler()] + [w for path in described for w in ("-c", path)] + ["-p", at("procs"), "-P", at("phrases"), "-u", at("used"), "-o",
+                                                                                          at("module")]
         if lines:
             command += ["-l", at("lines")]
         run = _run(command + [name for name, _ in files], folder)
         said = run.stderr.replace(tmp + os.sep, "").strip()
         if run.returncode:
-            if re.match(r"(\S.*[/\\])?dgx_ge_(actor|music|timer)\.tcmd:\d+: ", said):  # the engine's own, right by the DGX it is made for
-                raise ValueError(f"the scripts in Tcl need DGX 0.12.24 or newer, and {os.environ.get('DGX_TCLC') or dgx_dir()} is older: {said}")
+            # one that knows not the words of its command line, or the engine's own descriptions, right by the DGX they are for
+            if said.startswith("usage:") or re.match(r"(\S.*[/\\])?dgx_ge_(actor|music|timer)\.tcmd:\d+: ", said):
+                said = said.split("\n")[0]
+                raise ValueError(f"the scripts in Tcl need DGX 0.13 or newer, and {os.environ.get('DGX_TCLC') or dgx_dir()} is older: {said}")
             raise ValueError(_mistake(said, names))
         with open(at("module"), "rb") as f:
             module = f.read()
@@ -384,6 +401,8 @@ def compile_kinds(files, names, commands=(), lines=None):
             procs = read_procs(f.read())
         with open(at("used"), encoding="utf-8") as f:
             used = f.read().split("\n")
+        with open(at("phrases"), encoding="utf-8", newline="") as f:
+            phrases, calls = read_phrases(f.read())
         tables = None
         if lines:
             with open(at("lines"), encoding="utf-8") as f:
@@ -396,7 +415,7 @@ def compile_kinds(files, names, commands=(), lines=None):
     for cls in procs.classes:
         if cls not in homes:
             raise ValueError(f"class {cls}: its line oo::class create {cls} is to begin at the start of a line, in {', '.join(texts)}")
-    return Module(module, procs, [u for u in used if u], [w for w in said.splitlines() if ": warning: " in w], texts, homes, tables)
+    return Module(module, procs, [u for u in used if u], [w for w in said.splitlines() if ": warning: " in w], texts, homes, tables, phrases, calls)
 
 
 def _bases_first(files, module):
@@ -484,15 +503,17 @@ def _goes_to(texts, commands):
     return names
 
 
-def cells_of(kinds, module, commands=()):
+def cells_of(kinds, dialogs, module, commands=()):
     """
     The most local variables of what an actor is in as time goes by: a script, or what a script goes on in, a label (a
-    method a goto leads to) or a procedure a tailcall calls. commands: the .tcmd files of the game.
+    method a goto leads to) or a procedure a tailcall calls; and of what a dialog is in, any method of it, since an answer
+    leads to one. commands: the .tcmd files of the game.
     """
     names = _goes_to(module.texts.values(), commands)
     cells = {number: count for _, number, count in module.procs.procs}
     entered = {proc for kind in kinds for _, proc in scripts_of(kind, module)}
     entered |= {number for name, number, _ in module.procs.procs if names is None or name in names}
+    entered |= {proc for dialog in dialogs for _, proc, _ in module.procs.classes[dialog].methods}
     return max(1, *(cells[proc] for proc in entered))
 
 
@@ -623,7 +644,9 @@ def later_of(doc, folder):
     """What a document adds to its pack after its scripts, by name (Pack.add_kinds): its dialogs, exits, timers, musics."""
     talks, dialogs = [], os.path.join(folder, "dialogs")
     for name in sorted(os.listdir(dialogs)) if os.path.isdir(dialogs) else []:
-        if name.endswith(".dlg"):
+        if name.endswith(".tcl"):
+            talks.append(name[:-4])
+        elif name.endswith(".dlg"):
             with open(os.path.join(dialogs, name), encoding="utf-8") as f:
                 talks += re.findall(r"^\s*dialog\s+(\w+)", f.read(), flags=re.M)[:1]
     scenes = doc.get("scenes", [])
@@ -641,23 +664,26 @@ def named_in(texts):
 
 class Scripts:
     """
-    The kinds of a pack whose scripts are Tcl, all of them one module. They are compiled as they are added, for the names
-    of their scripts, params and events, which the pack needs at once, and again as the pack is written, when the numbers
-    of all it holds are known.
+    The kinds of a pack whose scripts are Tcl and its dialogs in Tcl, all of them one module. They are compiled as they are
+    added, for the names of their scripts, params and events and for the strings, which the pack needs at once, and again as
+    the pack is written, when the numbers of all it holds are known.
     """
 
     def __init__(self):
-        self.kinds, self.bases, self.commands = [], [], []  # (name, path); paths; paths
+        self.kinds, self.dialogs, self.bases, self.commands = [], [], [], []  # (name, path); (name, path); paths; paths
+        self.roles = {}  # of each dialog: the names of its roles but game
+        self.strings = {}  # the strings of numbers the dialogs have in the pack (talk_blob)
         self.later = {word: [] for word in LATER}
         self.images = 0  # the pictures the scripts know: those of the pack as the last kinds were added
         self.module = None
 
-    def add(self, kinds, bases, commands, later, images):
+    def add(self, kinds, dialogs, bases, commands, later, images):
         for word in later or {}:
             if word not in LATER:
                 raise ValueError(f"later {word}: {', '.join(LATER)}")
             self.later[word] += later[word]
         self.kinds += [tuple(k) for k in kinds]
+        self.dialogs += [tuple(d) for d in dialogs]
         for had, more in ((self.bases, bases), (self.commands, commands)):
             had += [path for path in more if path not in had]
         self.images = images
@@ -673,7 +699,9 @@ class Scripts:
         names = {"image": {**series, **{n: i for i, n in enumerate(images)}, "none": -1}, "mask": pack.script_masks(), "point": pack.script_points(),
                  "kind": {**blobs, "any": -1, "cell": -2},
                  "talk": {n: blobs[name_of(d)] for d, _ in pack.dialogs for n in (d, name_of(d))}, "exit": {},
-                 "timer": {n: i for i, n in enumerate(pack.timers)}, "music": {n: i for i, n in enumerate(pack.musics)}}
+                 "timer": {n: i for i, n in enumerate(pack.timers)}, "music": {n: i for i, n in enumerate(pack.musics)},
+                 "style": {n: i for i, n in enumerate(pack.styles)}, "text_field": {n: i for i, (n, _) in enumerate(pack.fields)},
+                 "variable": {n: i for i, (n, _) in enumerate(pack.variables)}}
         for g in pack.graphs:
             for i, name in enumerate(g.exit_names):
                 if names["exit"].setdefault(name, i) != i:
@@ -702,32 +730,48 @@ class Scripts:
         return {kind: [n for n, _ in module.procs.classes[kind].variables] for kind, _ in self.kinds}
 
     def _module(self, pack, names, lines=None):
-        """The scripts compiled with these names, each kind a class of its file."""
+        """The scripts compiled with these names, each kind and each dialog a class of its file."""
+        from dgx_ge_talk import misplaced
+
         if len(pack.variables) > VARS_MAX:
             raise ValueError(f"{len(pack.variables)} variables of the game: scripts of Tcl know {VARS_MAX} at most")
-        folder = os.path.commonpath([os.path.dirname(os.path.abspath(path)) for _, path in self.kinds])
-        files = [(os.path.relpath(path, folder).replace(os.sep, "/"), path) for path in self.bases + [path for _, path in self.kinds]]
+        classes = self.kinds + self.dialogs
+        folder = os.path.commonpath([os.path.dirname(os.path.abspath(path)) for _, path in classes])
+        files = [(os.path.relpath(path, folder).replace(os.sep, "/"), path) for path in self.bases + [path for _, path in classes]]
         self._promised(names, files)
         module = compile_kinds(files, names, self.commands, lines)
         ordered = _bases_first(files, module)
         if ordered != files:
             module = compile_kinds(ordered, names, self.commands, lines)
-        for (kind, _), (file, _) in zip(self.kinds, files[len(self.bases):]):
-            if module.homes.get(kind) != file:
-                raise ValueError(f"{file}: no line oo::class create {kind}: the scripts of the kind {kind} are the class of that name")
+        for i, ((name, _), (file, _)) in enumerate(zip(classes, files[len(self.bases):])):
+            if module.homes.get(name) != file:
+                what = f"the scripts of the kind {name} are" if i < len(self.kinds) else f"the dialog {name} is"
+                raise ValueError(f"{file}: no line oo::class create {name}: {what} the class of that name")
+        misplaced([name for name, _ in self.kinds], [name for name, _ in self.dialogs], module)
         return module
 
     def compile(self, pack, final=False, lines=None):
-        """The module, and the blob of every kind in the pack; final: every name of it has its number now."""
+        """The module, and the blob of every kind and dialog in the pack; final: every name of it has its number now."""
+        from dgx_ge_pack import name_of
+        from dgx_ge_talk import styles_in, talk_blob
+
+        texts = []
+        for path in self.bases + [path for _, path in self.dialogs]:
+            with open(path, encoding="utf-8") as f:
+                texts.append(f.read())
+        pack.styles += [n for n in styles_in(texts) if n not in pack.styles]
         names = self._names(pack, final, self.later)
         module = self._module(pack, names, lines)
         if final and {n: c.methods for n, c in module.procs.classes.items()} != {n: c.methods for n, c in self.module.procs.classes.items()}:
             raise ValueError("the scripts have changed since they were added to the pack")
+        for name, _ in self.kinds + self.dialogs:
+            pack.events += [e for e in names_of(name, module, "event") if e not in pack.events]
+        blobs, talks = [n for n, _ in pack.blobs], self._talks(names, pack)
+        for name, _ in self.dialogs:  # first: a page of settings adds the events of the interface
+            blob, self.roles[name] = talk_blob(name, module, pack, talks, names["point"], self.strings)
+            pack.blobs[blobs.index(name_of(name))] = (name_of(name), blob)
         for kind, _ in self.kinds:
-            pack.events += [e for e in names_of(kind, module, "event") if e not in pack.events]
-        blobs = [n for n, _ in pack.blobs]
-        for kind, _ in self.kinds:
-            pack.blobs[blobs.index(kind)] = (kind, kind_blob(kind, module, pack.events, self._talks(names, pack), names["point"]))
+            pack.blobs[blobs.index(kind)] = (kind, kind_blob(kind, module, pack.events, talks, names["point"]))
         self.module = module
 
     @staticmethod
@@ -750,6 +794,10 @@ class Scripts:
         cls = self.module.procs.classes[kind]
         return [n for n, _ in scripts_of(kind, self.module)], [n for n, _ in cls.variables], names_of(kind, self.module, "game")
 
+    def dialog_params(self):
+        """How many variables of its own each dialog has: its params, kept as an actor's."""
+        return [len(self.module.procs.classes[name].variables) for name, _ in self.dialogs]
+
     def param_names(self, pack):
         """
         The blob PARAM_NAMES: the names of the params of the kinds of .anim, whose own blobs do not have them, for its and
@@ -770,7 +818,7 @@ class Scripts:
 
     def header(self, prefix):
         """The lines of the header for the build of the game: the cells of a script, the commands the firmware keeps."""
-        cells = cells_of([kind for kind, _ in self.kinds], self.module, self.commands)
+        cells = cells_of([kind for kind, _ in self.kinds], [name for name, _ in self.dialogs], self.module, self.commands)
         commands = sorted(u.split(" ", 1)[1] for u in self.module.used if u.startswith(("command ", "core ")))
         return [f"#define {prefix}_ACTOR_CELLS {cells}", f'#define {prefix}_TCL_COMMANDS "{",".join(commands)}"', "#if !DGX_GE_TCL",
                 '#error "the scripts of this pack are in Tcl, the build runs none: CONFIG_DGX_GE_TCL=y"',

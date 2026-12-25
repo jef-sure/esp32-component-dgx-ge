@@ -1,4 +1,5 @@
-# The commands of the scripts of an actor of DGX-GE, and how such a script runs.
+# The commands of the scripts of an actor of DGX-GE, and how such a script runs. Those of dialogs are at the end, with
+# how a dialog runs.
 #
 # A kind of actors is a class of Tcl. A script is a method of it that takes no words and that the class exports, as it
 # does any method whose name begins with a small letter. An actor is in one script at a time, and what the script says
@@ -326,3 +327,101 @@ declare take {event event} args
 # how many places the pockets of the kind have, and how many things of the kind go into one place
 declare pockets {n int}
 declare stack {n int}
+
+# --- dialogs --------------------------------------------------------------------------------------------------------
+# A dialog is a class of Tcl in a file of its name, guard_post.tcl. It begins with its method start and is over when a
+# method ends with nothing to go on to. What lies between two lines, an if, a loop, a variable, is done at one moment.
+# An example, a guard who asks who goes there:
+#
+#     enum role game guard kid
+#     enum event calm
+#     oo::class create guard_post {
+#         method start {} {
+#             style talk
+#             say guard "Halt! Who goes there?"
+#             answer "A friend." Friend
+#             if {[role has kid WINE]} {answer "Have a drink." Drink}
+#             silence 8000 Silent
+#             choose kid
+#         }
+#         method Friend {} {
+#             tell role guard calm
+#             say guard "Pass, then." -ms 2000
+#         }
+#         method Drink {} {
+#             role give kid WINE 1 guard
+#             goto Friend
+#         }
+#         method Silent {} {say guard "Well? Speak!" -ms 2000; goto start}
+#     }
+#     cast guard GUARD -name "Guard" -face GUARD_FACE
+#     cast kid KID -name "Prince" -face KID_FACE
+#
+# Roles. The line enum role at the top of the file names who takes part. The first name is game, the game itself, which
+# is no actor; up to 8 more follow, and a line cast after the class says of what kind each is. Who plays them the game
+# says as a talk begins. A role that nobody plays is told nothing, gives and has nothing, and its params are 0.
+#
+# Texts. A text is written in the command itself, in quotes or braces, not in a variable and not put together: the pack
+# keeps the texts of all dialogs in the language it is made for. The name of the class is their context (msgctxt); a
+# method taken over from a superclass has its texts in the context of that one. A number in a line is a name in braces:
+# "{hp} left", a param of the one who says it; "Level {game_var.level}", a variable of the game. What the role game says
+# has the variables of the dialog itself, or, with a line cast game KIND, the params of the actor of the game. The
+# numbers are those of the moment the line is said. Up to 4 of them in a line.
+#
+# What a dialog remembers. The names in the line variable of the class are its own whole numbers, set in the constructor,
+# as the params of an actor are; they last while the talk does. Other names are local to a method, as in a script of an
+# actor: a line said keeps numbers and words written in the script, and an answer leads to a method from its start.
+#
+# say and choose wait, so they stand in the method itself, as frame does in a script of an actor: not in one called by
+# my. Of the commands of actors a dialog has signal, sound, music, timer, goto and the questions; those that move an
+# actor, or show it, are errors in it. In a script of an actor the commands here are errors. An error that is not caught
+# ends the dialog, and the program is told of it. So do 4096 steps of Tcl with no line and no choice.
+
+# the one who takes part, by the names of the file, game first
+enum role file
+# the styles of the pack, its text fields and the variables of the game: their numbers come from the pack
+enum style
+enum text_field
+enum variable
+
+# A line said. It waits for a button; with -ms, 1..65535, it goes on by itself so long after it is seen whole.
+# -important: shown whole, scrolled when it is long, and never cut. more, with a number in the text, is the text for
+# many: the translation gives as many forms as the language has, and the first number of the line picks one.
+command say {r role} {text phrase} {more phrase {}} {-ms int 0} {-important}
+# the lines from here on are shown in this style of the pack
+command style {s style}
+
+# --- choices ---------------------------------------------------------------------------------------------------------
+# The answers are given one by one, in any if or loop, and choose shows them; 16 at most (DGX_GE_TALK_ANSWERS).
+
+# an answer that leads to a method, from its start
+command answer {text phrase} {to method}
+# a line of a page of settings: a variable of the game, shown and changed by a kind of actors, a switch or a slider
+command setting {text phrase} {k kind} {v variable}
+# a line with a text field of the game, typed into on the spot
+command field {text phrase} {f text_field}
+# where the next choose leads when nobody has answered for so many ms, 1..65535
+command silence {ms int} {to method}
+# The answers given shown to the one who chooses. With none given the method goes on.
+#
+# The method of a choice with a setting or a field is run again, up to its choose, when one of them has changed, so
+# what is asked before the answers is asked anew. In it nothing but questions, answers and style may stand before the
+# choose, from the start of the method: a line, a role told, a variable written there is an error.
+command choose {r role}
+
+# --- those who take part -----------------------------------------------------------------------------------------------
+
+# an event sent to the one who plays the role, at once
+command tell role {r role} {e event}
+# so many of a kind, 1..255, out of the pockets of one into those of another, as many as there are and go in
+command role give {from role} {k kind} {n int} {to role}
+# a question: how many of a kind the pockets of the one have
+command role has {r role} {k kind}
+# a question: a param of the one, by the name its kind gives it; an error when it has none of that name
+command role param {r role} {name any}
+
+# Of what kind the one who plays a role is, the name it is shown by, and its portrait, a picture of the pack:
+# cast guard GUARD -name "Guard" -face GUARD_FACE. Every role but game has such a line.
+declare cast {r role} {k kind} args
+# the game stands while the dialog is open
+declare pause

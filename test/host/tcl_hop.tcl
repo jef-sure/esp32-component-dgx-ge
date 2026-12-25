@@ -1,3 +1,6 @@
+# who takes part in a dialog: for the lines of dialogs, which no actor may say
+enum role game kid
+
 # a kind of the test: two methods, a frame each
 oo::class create HOP {
     method stand {} {frame 1 100}
@@ -313,6 +316,9 @@ oo::class create PATHS {
     method endless {t} {expr {1 / 0.0}}
     method sends {t} {send hit}
     method uses {t} {key use a}
+    method converses {t} {say kid "Hello."}
+    method offers {t} {answer "Yes." far; return 1}
+    method trusts {t} {role param kid hp}
     method hidden {t} {return 1}
     unexport hidden
 }

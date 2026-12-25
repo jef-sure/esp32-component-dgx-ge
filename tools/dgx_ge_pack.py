@@ -156,7 +156,7 @@ def write_files(files):
 
 # the blobs the packer adds itself as it writes the pack (write): no other may take their names
 OWN_BLOBS = ("STRINGS", "GAME", "CHASE", "TIMERS", "STYLES", "SOUNDS", "VARIABLES")
-TCL_BLOBS = ("PARAM_NAMES", "SCRIPTS")  # more such blobs, only of a pack with kinds of Tcl: any other may have blobs of these names
+TCL_BLOBS = ("PARAM_NAMES", "SCRIPTS")  # more such blobs, only of a pack with scripts of Tcl: any other may have blobs of these names
 VARS_MAGIC = 0x52564744  # "DGVR": the game's variables (dgx_ge_game.h)
 VARS_MAX = 256  # a variable's number is a byte in the steps of scripts and dialogs
 
@@ -578,12 +578,10 @@ class Pack:
                     raise ValueError(f"{path}: the rules {name}: they are in {name}.anim and in {name}.tcl: keep one of them")
                 kinds.append((name_of(name), tcl))
         # the animations of the sets together, in their order: each knows the others (sense, appear) and every picture
-        bases, later = [], None
-        if kinds:
-            from dgx_ge_tcl import later_of
-            shared = os.path.join(here, "scripts")
-            bases = [os.path.join(shared, f) for f in sorted(os.listdir(shared)) if f.endswith(".tcl")] if os.path.isdir(shared) else []
-            later = later_of(doc, here)
+        from dgx_ge_tcl import later_of
+        shared = os.path.join(here, "scripts")
+        bases = [os.path.join(shared, f) for f in sorted(os.listdir(shared)) if f.endswith(".tcl")] if os.path.isdir(shared) else []
+        later = later_of(doc, here)
         if anims or kinds:
             self.add_both(anims, kinds, bases, commands, later)
         # palettes: sets of colors of no pictures (the 16 of the EGA, the colors of guards), named as sets: a piece's color
@@ -666,11 +664,16 @@ class Pack:
                 if colors.get(c) is not None:
                     f["name_color" if c == "name" else c] = tuple(colors[c])
             self.add_style(st["name"], **f)
-        # dialogs: dialogs/*.dlg next to the file, in the language given (po/<language>.po), if any
+        # dialogs: dialogs/*.tcl and *.dlg next to the file, in the language given (po/<language>.po), if any
         if self.language and os.path.exists(os.path.join(here, "po", f"{self.language}.po")):
             self.translate(os.path.join(here, "po", f"{self.language}.po"))
         folder = os.path.join(here, "dialogs")
-        for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+        named = sorted(os.listdir(folder)) if os.path.isdir(folder) else []
+        for name in named:
+            if name.endswith(".dlg") and name[:-4] + ".tcl" in named:
+                raise ValueError(f"{folder}: a dialog in {name} and in {name[:-4]}.tcl: keep one of them")
+        self.add_dialogs([os.path.join(folder, name) for name in named if name.endswith(".tcl")], bases, commands, later)
+        for name in named:
             if name.endswith(".dlg"):
                 with open(os.path.join(folder, name), encoding="utf-8") as f:
                     self.add_dialog(f.read(), os.path.join(folder, name))
@@ -1854,11 +1857,8 @@ class Pack:
         names = [n for n, _, _ in anims]
         if len(set(names)) != len(names) or any(n == b for n in names for b, _ in self.blobs):
             raise ValueError(f"animations {names}: a name twice")
-        if kinds and not self.tcl:
-            from dgx_ge_tcl import Scripts
-            for name in (n for n, _ in self.blobs if name_of(n) in TCL_BLOBS):
-                raise ValueError(f"a blob named {name}: in a pack with kinds of Tcl {name_of(name)} is the packer's own blob: the game's needs another name")
-            self.tcl = Scripts()
+        if kinds:
+            self._scripts_of_tcl()
         for name in names:
             self._new_blob_name(name)
         first = len(self.blobs)
@@ -1874,7 +1874,7 @@ class Pack:
         for name, text, _ in anims:  # the params each declares, in order: param <name> <value>
             kind_params[name] = [m.group(1) for m in (re.match(r"\s*param\s+(\w+)\b", line.split("#")[0]) for line in text.splitlines()) if m]
         if kinds:
-            self.tcl.add(kinds, bases, commands, later, len(self.images))
+            self.tcl.add(kinds, (), bases, commands, later, len(self.images))
             if anims:
                 kind_params.update(self.tcl.params(self, [text for _, text, _ in anims]))
         for i, (name, text, path) in enumerate(anims):
@@ -1911,6 +1911,15 @@ class Pack:
         """
         return self.add_both((), kinds, bases, commands, later)
 
+    def _scripts_of_tcl(self):
+        """The scripts of the pack in Tcl, there from the first kind or dialog in it on."""
+        if not self.tcl:
+            from dgx_ge_tcl import Scripts
+            for name in (n for n, _ in self.blobs if name_of(n) in TCL_BLOBS):
+                raise ValueError(f"a blob named {name}: in a pack with scripts of Tcl {name_of(name)} is the packer's own blob: the game's needs another name")
+            self.tcl = Scripts()
+        return self.tcl
+
     def _questions_not_variables(self, questions, where=""):
         """The questions to the game an animation declares: none named as a variable (alike in upper case too); where: before the error."""
         for q in questions:
@@ -1942,6 +1951,31 @@ class Pack:
         number = self.add_blob(name_of(done.name), done.blob)
         self._number_talks(name_of(done.name), number)
         return number
+
+    def add_dialogs(self, paths, bases=(), commands=(), later=None):
+        """
+        Dialogs in Tcl, a file each, by their paths: the class named as the file is the dialog (src/tcl/dgx_ge_actor.tcmd
+        tells of its commands), and its blob is named so too. The kinds and pictures their lines cast name are added before,
+        and so are the variables, the constants and the text fields of the game. Their texts go into the strings of the pack
+        (the blob STRINGS, added when the pack is written). bases, commands, later: as add_kinds takes them: dialogs and
+        kinds are one module. The header gets <PREFIX>_<DIALOG>_ROLE_<role> and <PREFIX>_STYLE_<style>. Returns their numbers.
+        """
+        dialogs = [(os.path.splitext(os.path.basename(path))[0], path) for path in paths]
+        for name, path in dialogs:
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
+                raise ValueError(f"{path}: the file of a dialog is named as its class: letters, digits and _")
+        if not dialogs:
+            return []
+        scripts, first = self._scripts_of_tcl(), len(self.blobs)
+        for name, _ in dialogs:
+            self._new_blob_name(name_of(name))
+            self.blobs.append((name_of(name), None))  # a number now, the blob below
+        scripts.add((), dialogs, bases, commands, later, len(self.images))
+        scripts.compile(self)
+        for i, (name, _) in enumerate(dialogs):
+            self.dialogs.append((name, scripts.roles[name]))
+            self._number_talks(name_of(name), first + i)
+        return list(range(first, first + len(dialogs)))
 
     def _number_known_talks(self):
         """The talks waiting that name a blob there is already (named otherwise than as the header names it: found)."""
@@ -2270,12 +2304,13 @@ class Pack:
             lines.append(f"#define {self.prefix}_EVENT_{name_of(e)} {i}")
         if self.events:
             lines.append("")
-        if self.anims:
+        kept = [len(p) for *_, p in self.anims] + (self.tcl.dialog_params() if self.tcl else [])
+        if kept:
             # the params an actor of the pack keeps at most: the engine is built with DGX_GE_ANIM_PARAMS no fewer
             # (dgx_ge_params_of_pack, project_include.cmake); an animation with more than it keeps does not open, so a
             # build that keeps fewer stops here (the engine's default from its header). Two at least: the lives of cells
             # keep a cell's modifier and tile in the first two (dgx_ge_cells.c)
-            params = max(max(len(p) for *_, p in self.anims), 2)
+            params = max(*kept, 2)
             lines += [f"#define {self.prefix}_ANIM_PARAMS {params}", '#include "dgx_ge_anim.h"', f"#if DGX_GE_ANIM_PARAMS < {self.prefix}_ANIM_PARAMS",
                       f'#error "the actors of this pack keep {params} params, the build fewer (DGX_GE_ANIM_PARAMS): '
                       'dgx_ge_params_of_pack(<this header>) in the game\'s main/CMakeLists.txt"', "#endif", ""]

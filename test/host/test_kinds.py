@@ -1085,7 +1085,7 @@ def compiler():
     os.environ["DGX_DIR"] = os.path.join(out, "nothing")
     refused("a DGX that is not there", dgx_dir, ("DGX_DIR", "nothing"))
     os.makedirs(os.path.join(out, "old", "src"))
-    refused("a DGX of no Tcl", lambda: compiler_of(os.path.join(out, "old")), ("old", "Tcl", "0.12.24 or newer"))
+    refused("a DGX of no Tcl", lambda: compiler_of(os.path.join(out, "old")), ("old", "Tcl", "0.13 or newer"))
     os.environ["DGX_DIR"] = was
 
     # a DGX older than the engine's own descriptions: said so, before the words of its compiler (which one stands in for here)
@@ -1095,7 +1095,7 @@ def compiler():
         f.write(f"#!/bin/sh\necho '{line}' >&2\nexit 1\n")
     os.chmod(old, 0o755)
     os.environ["DGX_TCLC"] = old
-    said = refused("a DGX older than the engine", lambda: new_pack().add_kinds(files("old", DOOR=ONE % "frame A 1")), ("need DGX 0.12.24 or newer", old))
+    said = refused("a DGX older than the engine", lambda: new_pack().add_kinds(files("old", DOOR=ONE % "frame A 1")), ("need DGX 0.13 or newer", old))
     check(said.endswith(line), f"a DGX older than the engine: {said}")
     del os.environ["DGX_TCLC"]
 

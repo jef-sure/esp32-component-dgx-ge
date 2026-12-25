@@ -30,7 +30,7 @@ if(CONFIG_DGX_GE_TCL_IN_IRAM AND NOT CMAKE_BUILD_EARLY_EXPANSION)
 endif()
 
 idf_component_register(
-	SRCS "src/dgx_ge_image.c" "src/dgx_ge_frame.c" "src/dgx_ge_scene.c" "src/dgx_ge_pack.c" "src/dgx_ge_anim.c" "src/dgx_ge_input.c" "src/dgx_ge_mask.c" "src/dgx_ge_tiles.c" "src/dgx_ge_expr.c" "src/dgx_ge_world.c" "src/dgx_ge_shots.c" "src/dgx_ge_pockets.c" "src/dgx_ge_dialog.c" "src/dgx_ge_text.c" "src/dgx_ge_talk_view.c" "src/dgx_ge_cells.c" "src/dgx_ge_links.c" "src/dgx_ge_graph.c" "src/dgx_ge_game.c" "src/dgx_ge_timers.c" "src/dgx_ge_show.c" "src/dgx_ge_chase.c" "src/dgx_ge_walk.c" "src/dgx_ge_label.c" "src/dgx_ge_save.c" "src/dgx_ge_crowd.c" "src/dgx_ge_layout.c" "src/dgx_ge_glue.c" "src/dgx_ge_freertos.c" "src/dgx_ge_scripts.c" "src/dgx_ge_tcl.c"
+	SRCS "src/dgx_ge_image.c" "src/dgx_ge_frame.c" "src/dgx_ge_scene.c" "src/dgx_ge_pack.c" "src/dgx_ge_anim.c" "src/dgx_ge_input.c" "src/dgx_ge_mask.c" "src/dgx_ge_tiles.c" "src/dgx_ge_expr.c" "src/dgx_ge_world.c" "src/dgx_ge_shots.c" "src/dgx_ge_pockets.c" "src/dgx_ge_dialog.c" "src/dgx_ge_text.c" "src/dgx_ge_talk_view.c" "src/dgx_ge_cells.c" "src/dgx_ge_links.c" "src/dgx_ge_graph.c" "src/dgx_ge_game.c" "src/dgx_ge_timers.c" "src/dgx_ge_show.c" "src/dgx_ge_chase.c" "src/dgx_ge_walk.c" "src/dgx_ge_label.c" "src/dgx_ge_save.c" "src/dgx_ge_crowd.c" "src/dgx_ge_layout.c" "src/dgx_ge_glue.c" "src/dgx_ge_freertos.c" "src/dgx_ge_scripts.c" "src/dgx_ge_tcl.c" "src/dgx_ge_talk_tcl.c"
 	INCLUDE_DIRS "include"
 	# jef-sure__fm-synthesizer: the sound of the game, its headers a part of the engine's. esp_timer: the loop paced by its
 	# clock (dgx_ge_pace). Not src/dgx_ge_di.c, the touch of the display as the game's: DGX-DI's, a game that has it
@@ -54,9 +54,9 @@ endif()
 # gives them to the interpreter of its scripts itself (src/dgx_ge_scripts.c). Those of an actor by the description of this
 # build, with its params, which project_include.cmake writes; here before the game has told them, for DGX to find a file.
 if(CONFIG_DGX_GE_TCL)
-	# DGX 0.12.21 has dgx_tcl_commands already, but not all that the descriptions say; the packs of files came with 0.12.24
+	# an older DGX does not know the word phrase of the descriptions; the packs of files it has had since 0.12.24
 	if(NOT COMMAND dgx_tcl_commands OR NOT COMMAND dgx_romfs_create_partition_image)
-		message(FATAL_ERROR "CONFIG_DGX_GE_TCL: scripts in Tcl need DGX 0.12.24 or newer (jef-sure/dgx), and this build has an older one")
+		message(FATAL_ERROR "CONFIG_DGX_GE_TCL: scripts in Tcl need DGX 0.13 or newer (jef-sure/dgx), and this build has an older one")
 	endif()
 	if(NOT EXISTS ${CMAKE_BINARY_DIR}/dgx_ge/dgx_ge_actor.tcmd)
 		_dgx_ge_actor_tcmd()

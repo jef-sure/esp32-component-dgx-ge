@@ -62,7 +62,7 @@ HEADERS := $(wildcard $(ROOT)/include/*.h) $(wildcard $(ROOT)/src/*.h) $(wildcar
 # the tools that make or run scripts in Tcl: with the compiler of this DGX, built once here
 TCL_PYTHON = CC=$(CC) DGX_DIR=$(abspath $(DGX)) XDG_CACHE_HOME=$(abspath $(BUILD))/cache $(PYTHON)
 
-all: $(addprefix run-, $(TESTS)) run-rules run-sprites run-scenes run-explain run-dialog-rules run-text-layout run-pack-rules run-palettes run-music-rules run-now-rules run-game-vars run-orient-rules run-keys-rules run-going-rules run-take-rules run-kinds run-translate run-new run-build-of-game run-old-names run-new-names run-log-statement
+all: $(addprefix run-, $(TESTS)) run-rules run-sprites run-scenes run-explain run-dialog-rules run-talk-rules run-text-layout run-pack-rules run-palettes run-music-rules run-now-rules run-game-vars run-orient-rules run-keys-rules run-going-rules run-take-rules run-kinds run-translate run-new run-build-of-game run-old-names run-new-names run-log-statement
 
 $(BUILD)/dgx_ui/%.o: $(DGX_UI_ROOT)/src/%.c | $(BUILD)
 	@mkdir -p $(dir $@)
@@ -292,7 +292,7 @@ $(BUILD):
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all clean run-log-statement run-old-names run-new-names run-rules run-explain run-dialog-rules run-text-layout run-pack-rules run-music-rules run-now-rules run-game-vars run-palettes run-orient-rules run-build-of-game
+.PHONY: all clean run-log-statement run-old-names run-new-names run-rules run-explain run-dialog-rules run-talk-rules run-text-layout run-pack-rules run-music-rules run-now-rules run-game-vars run-palettes run-orient-rules run-build-of-game
 
 # dgx_ge_now_events of project_include.cmake, by cmake -P
 run-now-rules:
@@ -310,6 +310,10 @@ run-text-layout: $(BUILD)/text_lay
 
 run-dialog-rules:
 	$(TCL_PYTHON) -I test_dialog_rules.py
+
+# dialogs in Tcl, as the packer makes them
+run-talk-rules: | $(BUILD)
+	$(TCL_PYTHON) -I test_talk_rules.py
 
 # the game's variables in the tools: the packer, scripts, dialogs, the explainer
 run-game-vars: | $(BUILD)
@@ -467,7 +471,7 @@ $(BUILD)/test_talk_view: test_talk_view.c $(ROOT)/src/dgx_ge_input.c $(ROOT)/src
 	$(CC) $(CPPFLAGS) $(CFLAGS) test_talk_view.c $(ROOT)/src/dgx_ge_input.c $(ROOT)/src/dgx_ge_talk_view.c $(ROOT)/src/dgx_ge_text.c $(ROOT)/src/dgx_ge_dialog.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(ENGINE_SRCS) $(DGX_SRCS) $(DGX)/src/fonts/TerminusTTFMedium12.c $(DGX)/src/fonts/font0ss.c $(TALK_DI) -lm -o $@
 
 # the packer, for the packs with scripts in Tcl
-PACK_TOOLS := $(addprefix $(ROOT)/tools/, dgx_ge_pack.py dgx_ge_anim.py dgx_ge_dialog.py dgx_ge_graph.py dgx_ge_tcl.py) $(SYNTH_TOOLS)
+PACK_TOOLS := $(addprefix $(ROOT)/tools/, dgx_ge_pack.py dgx_ge_anim.py dgx_ge_dialog.py dgx_ge_graph.py dgx_ge_talk.py dgx_ge_tcl.py) $(SYNTH_TOOLS)
 
 # --- Tcl of DGX: the interpreter, the compiler of scripts, the commands of an actor -----------------------------------
 # DGX's Tcl built here once into a library of the tests' flags, and its compiler dgx_tclc of the same sources
@@ -482,7 +486,7 @@ BIG_TCMD     := $(BUILD)/dgx_ge_actor_big.tcmd
 TCMDS        := $(ACTOR_TCMD) $(addprefix $(ROOT)/src/tcl/, dgx_ge_music.tcmd dgx_ge_timer.tcmd)
 TCL_CMDS     := $(BUILD)/dgx_ge_actor_tcl $(BUILD)/dgx_ge_music_tcl $(BUILD)/dgx_ge_timer_tcl
 TCL_GEN      := $(addsuffix .h,$(TCL_CMDS)) $(addsuffix .c,$(TCL_CMDS))
-TCL_SRCS     := $(ROOT)/src/dgx_ge_tcl.c $(addsuffix .c,$(TCL_CMDS)) $(TCL_LIB)
+TCL_SRCS     := $(ROOT)/src/dgx_ge_tcl.c $(ROOT)/src/dgx_ge_talk_tcl.c $(addsuffix .c,$(TCL_CMDS)) $(TCL_LIB)
 
 $(BUILD)/dgx_tcl/%.o: $(DGX_ROOT)/src/tcl/%.c | $(BUILD)
 	@mkdir -p $(dir $@)
@@ -521,7 +525,7 @@ $(GAME_GEN) &: tcl_game.tcmd $(TCLC) | $(BUILD)
 # the kind the description of the actor's commands shows as its example (the lines of a comment set in by five spaces),
 # taken out of it to be compiled and played, so that it is right as it stands there
 $(BUILD)/tcl_example.tcl: $(ROOT)/src/tcl/dgx_ge_actor.tcmd | $(BUILD)
-	sed -n 's/^#     //p' $< > $@
+	sed -n '/^# --- dialogs ---/q; s/^#     //p' $< > $@
 	grep -q '^oo::class create WALKER ' $@
 
 # the module of the test's scripts, compiled against the descriptions of the actor's commands, the names of hello's

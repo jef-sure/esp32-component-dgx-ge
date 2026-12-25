@@ -177,9 +177,9 @@ with tempfile.TemporaryDirectory() as tmp:
                 f'set(COMPONENT_NAME engine)\ninclude("{ROOT}/CMakeLists.txt")\n')
     check(p.configure() != 0 and ROOT in p.said and another in p.said and "two engines" in p.said, f"two engines: {p.said[-400:]}")
 
-    # DGX 0.12.21 to 0.12.23 describe commands too, and do not know all the engine's descriptions say
+    # DGX 0.12.21 to 0.12.23 describe commands too, and have no packs of files
     p = project("older_dgx", ENGINE + f'set(COMPONENT_NAME engine)\ninclude("{ROOT}/CMakeLists.txt")\n')
-    check(p.configure() != 0 and "DGX 0.12.24 or newer" in p.said, f"a DGX that is older: {p.said[-400:]}")
+    check(p.configure() != 0 and "DGX 0.13 or newer" in p.said, f"a DGX that is older: {p.said[-400:]}")
 
     # the pack in the program, at whatever address the data before it end; made anew, it is taken anew
     p = project("embed", 'file(WRITE "${CMAKE_BINARY_DIR}/before.S" ".section .rodata.a,\\"a\\"\\n.byte 1\\n.section .note.GNU-stack,\\"\\",%progbits\\n")\n'

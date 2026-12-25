@@ -2348,6 +2348,7 @@ static void path_breaks(const dgx_ge_anim_t *kind, const dgx_tcl_unit_t *unit, c
         {"of_x", "reads x:"}, {"of_y", "reads y:"}, {"of_vx", "reads vx:"}, {"of_vy", "reads vy:"}, {"of_now", "reads now:"},
         {"of_image", "reads image:"}, {"of_amount", "reads amount:"}, {"of_rotation", "reads rotation:"}, {"hides_x", "reads x:"}, {"adds_x", "reads x:"},
         {"sends", ": send: only in the rules of keys"}, {"uses", ": key use: only in the rules of keys"},
+        {"converses", ": say: only in a dialog"}, {"offers", ": answer: only in a dialog"}, {"trusts", ": role param: only in a dialog"},
         {"seeks", ": sense find: not in a method the engine calls"}, {"finds", ": its: not in the formula of a path"},
         {"turns", "ran out of its 1024 steps"}, {"texts", "no finite number"}, {"nothing", "no finite number"}, {"endless", "no finite number"},
         {"hidden", "refused"},
