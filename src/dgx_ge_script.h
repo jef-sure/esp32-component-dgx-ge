@@ -59,7 +59,8 @@ bool dgx_ge_tcl_in_step(dgx_tcl_call_t *call, const char *name);
  * arithmetic: nothing, for the place of a path by t, which depends on t and the params alone; for a condition of sense,
  * ask and read the fields; for the one that takes what sense has found, write params and variables of the game too; for
  * the rules of the keys of a script, what a condition may, and besides send the actor events, use buttons and tell the
- * game signals. None of them makes a step of the script.
+ * game signals. None of them makes a step of the script. A dialog runs its methods so too (dgx_ge_actor_tcl_talk): it
+ * writes and tells the game what it likes, and does nothing that is of an actor.
  */
 typedef enum {
     ASK_NOTHING, /* no such call: a step of a script, or a script of no actor */
@@ -67,10 +68,35 @@ typedef enum {
     ASK_CONDITION,
     ASK_TAKING,
     ASK_KEYS,
+    ASK_TALK,
 } ask_t;
 
 /* What the engine is asking a method of this owner (of a light context, or of a call from C) for now. */
 ask_t dgx_ge_actor_tcl_asked(const void *owner);
+
+/*
+ * The light context of a dialog (dgx_ge_talk_t.self) run on, as DGX runs it: its commands know it for one of a dialog,
+ * and what they tell say hears, a variable of the game changed too, but not the variables of the dialog.
+ */
+dgx_tcl_light_status_t dgx_ge_actor_tcl_talk(dgx_ge_actor_t *self, dgx_ge_anim_say_fn say, void *ctx, int32_t *value);
+
+/* What the light context of a dialog pauses with: a line is said, a choice is shown. */
+enum { TCL_PAUSE_SAY = 1, TCL_PAUSE_CHOOSE };
+
+/*
+ * The command `name` of a dialog does something besides asking and answering: true, and it is remembered until the next
+ * method; false, the error of Tcl set, while the method of a page of settings is run again.
+ */
+bool dgx_ge_talk_tcl_acts(dgx_tcl_call_t *call, const char *name);
+
+/* The same for a write (what: a param, a variable of the game) by the owner of a dialog, where no error can be set. */
+bool dgx_ge_talk_tcl_writes(void *owner, const char *what);
+
+/* A dialog goes on in another method, which has done nothing yet. */
+void dgx_ge_talk_tcl_left(void *owner);
+
+/* The number of a param of a kind by its name; -1 none of it, as for any name of a kind whose names are not known. */
+int dgx_ge_anim_param_named(const dgx_ge_anim_t *kind, dgx_tcl_str_t name);
 
 /* The moment the script asks at: that of its step, or in the rules of keys that of the tick. */
 uint32_t dgx_ge_actor_tcl_moment(const dgx_ge_actor_t *a);

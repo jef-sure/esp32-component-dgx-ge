@@ -64,9 +64,16 @@ DGX_GE_STEP static bool of_actor(dgx_tcl_call_t *call, const char *name)
 DGX_GE_STEP bool dgx_ge_tcl_in_step(dgx_tcl_call_t *call, const char *name)
 {
     if (!of_actor(call, name)) return false;
-    if (dgx_ge_actor_tcl_asked(call->owner) == ASK_NOTHING) return true;
-    dgx_tcl_errorf(call, "%s: not in a method the engine calls", name);
+    const ask_t asked = dgx_ge_actor_tcl_asked(call->owner);
+    if (asked == ASK_NOTHING) return true;
+    dgx_tcl_errorf(call, asked == ASK_TALK ? "%s: not in a dialog" : "%s: not in a method the engine calls", name);
     return false;
+}
+
+/* in a method of a dialog? */
+DGX_GE_STEP static bool in_talk(const dgx_tcl_call_t *call)
+{
+    return call->owner && dgx_ge_actor_tcl_asked(call->owner) == ASK_TALK;
 }
 
 /* may the question `name` be asked here: anywhere but in the formula of a path; false, the error of Tcl set, there */
@@ -105,6 +112,16 @@ DGX_GE_STEP static bool begins(dgx_tcl_call_t *call, const char *name, dgx_tcl_s
     if (!dgx_ge_actor_tcl_tell_changes(call->owner)) return true;
     *end = into_script(call, call->owner);
     return false;
+}
+
+/* The same for a command that tells the game something, which a dialog may do as well as a step of an actor. */
+DGX_GE_STEP static bool begins_to_tell(dgx_tcl_call_t *call, const char *name, dgx_tcl_status_t *end)
+{
+    if (!in_talk(call)) return begins(call, name, end);
+    *end = DGX_TCL_ERROR;
+    if (!dgx_ge_talk_tcl_acts(call, name)) return false;
+    dgx_ge_actor_tcl_tell_changes(call->owner); /* no event leads the actor of a dialog anywhere */
+    return true;
 }
 
 /* an event the command tells: one there is, none of it an error too (255 is none in what is said) */
@@ -176,12 +193,13 @@ DGX_GE_STEP dgx_tcl_number_t dgx_ge_tcl_field_get(void *owner, uint32_t field)
 
 /*
  * May a script of this owner write a param or a variable of the game now: in a step, and of the methods the engine calls in
- * the one that takes what a sense has found; false, the log to tell what it was, in the others.
+ * the one that takes what a sense has found; in a dialog, but in a page of settings run again; false, the log to tell what
+ * it was, in the others.
  */
 DGX_GE_STEP static bool may_write(const void *owner, const char *what)
 {
     const ask_t asked = dgx_ge_actor_tcl_asked(owner);
-    if (asked == ASK_NOTHING || asked == ASK_TAKING) return true;
+    if (asked == ASK_NOTHING || asked == ASK_TAKING || (asked == ASK_TALK && dgx_ge_talk_tcl_writes((void *)(uintptr_t)owner, what))) return true;
     dgx_ge_actor_tcl_write_refused(what);
     return false;
 }
@@ -361,7 +379,7 @@ DGX_GE_STEP static dgx_tcl_status_t told(dgx_tcl_call_t *call, bool led)
 DGX_GE_STEP static dgx_tcl_status_t say(dgx_tcl_call_t *call, const char *name, dgx_ge_anim_say_t what, int32_t n)
 {
     dgx_tcl_status_t end;
-    if (!begins(call, name, &end)) return end;
+    if (!begins_to_tell(call, name, &end)) return end;
     if (!within(call, name, n, 0, 255)) return DGX_TCL_ERROR;
     return told(call, dgx_ge_actor_tcl_say(call->owner, what, (uint8_t)n));
 }
@@ -518,6 +536,7 @@ dgx_tcl_status_t dgx_ge_tcl_stow(dgx_tcl_call_t *call, int32_t p)
 
 dgx_tcl_status_t dgx_ge_tcl_count(dgx_tcl_call_t *call, int32_t k)
 {
+    if (in_talk(call)) return dgx_tcl_errorf(call, "pocket count: not in a dialog, which has role has");
     if (!of_actor(call, "pocket count") || !may_ask(call, "pocket count") || !a_kind(call, "pocket count", k)) return DGX_TCL_ERROR;
     return dgx_tcl_return_int(call, dgx_ge_actor_tcl_count(call->owner, (uint16_t)k));
 }
@@ -671,6 +690,11 @@ dgx_tcl_status_t dgx_ge_tcl_wander(dgx_tcl_call_t *call, float speed, float forc
 DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_goto(dgx_tcl_call_t *call, dgx_tcl_proc_t target)
 {
     dgx_tcl_status_t end;
+    if (in_talk(call)) {
+        if (!begins_to_tell(call, "goto", &end)) return end;
+        dgx_ge_talk_tcl_left(call->owner);
+        return dgx_tcl_jump(call, target);
+    }
     if (!begins(call, "goto", &end)) return end;
     dgx_ge_actor_t      *a    = call->owner;
     const dgx_ge_anim_t *kind = a->anim;
@@ -707,6 +731,7 @@ DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_hold(dgx_tcl_call_t *call)
 
 dgx_tcl_status_t dgx_ge_tcl_go(dgx_tcl_call_t *call, int32_t e)
 {
+    if (!dgx_ge_tcl_in_step(call, "go")) return DGX_TCL_ERROR;
     return say(call, "go", DGX_GE_ANIM_SIGNAL, e);
 }
 
@@ -799,7 +824,7 @@ DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_send(dgx_tcl_call_t *call, int32_t e)
 static dgx_tcl_status_t music(dgx_tcl_call_t *call, const char *name, dgx_ge_anim_say_t what, int32_t n, int32_t most, int32_t fade)
 {
     dgx_tcl_status_t end;
-    if (!begins(call, name, &end)) return end;
+    if (!begins_to_tell(call, name, &end)) return end;
     if (!within(call, name, n, 0, most)) return DGX_TCL_ERROR;
     if (fade < 0 || fade > UINT16_MAX) return dgx_tcl_errorf(call, "%s: -fade %d, not within 0..65535", name, (int)fade);
     return told(call, dgx_ge_actor_tcl_say_with(call->owner, what, (uint8_t)n, (int32_t[4]){fade}));
@@ -830,7 +855,7 @@ dgx_tcl_status_t dgx_ge_tcl_music_playing(dgx_tcl_call_t *call)
 static dgx_tcl_status_t timer(dgx_tcl_call_t *call, const char *name, dgx_ge_anim_say_t what, int32_t t)
 {
     dgx_tcl_status_t end;
-    if (!begins(call, name, &end)) return end;
+    if (!begins_to_tell(call, name, &end)) return end;
     if (!within(call, name, t, 0, 254)) return DGX_TCL_ERROR;
     return told(call, dgx_ge_actor_tcl_say(call->owner, what, (uint8_t)t));
 }

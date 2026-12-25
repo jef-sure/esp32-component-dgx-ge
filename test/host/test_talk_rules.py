@@ -10,6 +10,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "tools"))
 from dgx_ge_anim import AnimError  # noqa: E402
@@ -124,6 +125,8 @@ def example():
     equal([p.strings.texts[n] for n in t["names"]], ["Guard", "Prince"], "the names of the roles")
     equal([images[f] for f in t["faces"]], ["GUARD_FACE", "KID_FACE"], "the faces of the roles")
     equal((t["flags"], t["ui"]), (0, b"\xff" * 3), "a dialog with no settings, which stops nothing")
+    # an answer goes to any method, whatever letter its name begins with: C enters the exported ones only
+    equal(struct.unpack_from("<H", t["kind"], 6)[0], 4, "every method of a dialog is a script of it: start, Friend, Drink, Silent")
     head = p.header("K")
     check("#define K_GUARD_POST_ROLE_GUARD 0\n#define K_GUARD_POST_ROLE_KID 1\n" in head, "the roles in the header")
     # the same said in .dlg: the same strings in the same context
@@ -203,13 +206,18 @@ def numbers():
 def bases():
     """A dialog made of a class it shares with others: its phrases in the context of that class, its roles."""
     p = new_pack("bases", {("PARTING", "Bye."): "Пока."})
-    base = file("bases", "scripts/parting.tcl", 'enum role game guard kid\noo::class create PARTING {method bye {} {say guard "Bye."}}\n')
+    base = file("bases", "scripts/parting.tcl", 'enum role game guard kid\noo::class create PARTING {method bye {} {say guard "Bye."}; method Later {} {goto bye}}\n')
     talks = [file("bases", f"dialogs/{n}.tcl", f'oo::class create {n} {{superclass PARTING; method start {{}} {{say kid "Hi."; goto bye}}}}\n' + CAST)
              for n in ("first", "second")]
     a, b = p.add_dialogs(talks, bases=[base])
     for number in (a, b):
         equal(sorted(s for s, _ in said(p, number)), ["Hi.", "Пока."], "what a dialog of a base says")
         equal(read_talk(p.blobs[number][1])["roles"], 2, "the roles of the base's file")
+        equal(struct.unpack_from("<H", read_talk(p.blobs[number][1])["kind"], 6)[0], 3, "every method of a dialog with a base: bye, Later, start")
+    p.write(os.path.join(out, "bases.pack"), os.path.join(out, "bases_pack.h"))
+    module = dict(p.blobs)["SCRIPTS"]
+    check(b"first.tcl" in module and os.path.dirname(out).encode() not in module and tempfile.gettempdir().encode() + b"/" not in module,
+          "no path of the computer in the module")
     check(("PARTING", "Bye.", None) in p.strings.used and ("first", "Hi.", None) in p.strings.used and ("second", "Hi.", None) in p.strings.used,
           f"the contexts {p.strings.used}")
 

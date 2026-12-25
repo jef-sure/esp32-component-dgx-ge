@@ -351,15 +351,18 @@ def _mistake(text, names):
     return text or "dgx_tclc failed, and says nothing"
 
 
-def compile_kinds(files, names, commands=(), lines=None):
+EXPORTS = "(exports)"  # the name of the file compile_kinds adds
+
+
+def compile_kinds(files, names, commands=(), lines=None, exports=None):
     """
     The module of these files of scripts: Module. files: [(name, path)], the name errors show, the path from one folder
     for all of them, in which the compiler runs: no path of the computer gets into the module. names: the names of the
     pack: by enum of src/tcl/*.tcmd (image, talk, ...) names to their numbers; "const": the constants of the game; "game":
     the names of its variables, with none of which a script that names one is refused; "why": (enum, name) -> why the pack
     has no such name, for its error. commands: files of descriptions (.tcmd) of commands of the game in C. lines: true, the
-    tables of lines are left out of the module and given beside it (dgx_tclc -l). A mistake is a ValueError that begins with
-    the file and the line.
+    tables of lines are left out of the module and given beside it (dgx_tclc -l). exports: {class: methods} for its class to
+    export though their names begin with a capital letter. A mistake is a ValueError that begins with the file and the line.
     """
     folder = next(os.path.abspath(path)[:-len(name)] for name, path in files if not name.startswith(".."))
     texts = {}
@@ -387,7 +390,18 @@ def compile_kinds(files, names, commands=(), lines=None):
                                                                                           at("module")]
         if lines:
             command += ["-l", at("lines")]
-        run = _run(command + [name for name, _ in files], folder)
+        more = []
+        if exports:  # said by one file more, after the classes: beside copies of the others, for its path to be as short as theirs
+            above = max(name.split("/").count("..") for name, _ in files)
+            home = os.path.join(tmp, "files", *["in"] * above)
+            os.makedirs(home)
+            for name, text in {**texts, EXPORTS: "".join(f"oo::define {cls} {{export {' '.join(of)}}}\n" for cls, of in exports.items())}.items():
+                os.makedirs(os.path.dirname(os.path.join(home, name)), exist_ok=True)
+                with open(os.path.join(home, name), "w", encoding="utf-8", newline="") as f:
+                    f.write(text)
+            command[1:] = [os.path.abspath(os.path.join(folder, word)) if before == "-c" else word for before, word in zip(command, command[1:])]
+            folder, more = home, [EXPORTS]
+        run = _run(command + [name for name, _ in files] + more, folder)
         said = run.stderr.replace(tmp + os.sep, "").strip()
         if run.returncode:
             # one that knows not the words of its command line, or the engine's own descriptions, right by the DGX they are for
@@ -743,6 +757,11 @@ class Scripts:
         ordered = _bases_first(files, module)
         if ordered != files:
             module = compile_kinds(ordered, names, self.commands, lines)
+        # an answer leads to any method of its dialog, and C enters only those the class exports
+        hidden = {name: [m for m, _, exported in module.procs.classes[name].methods if not exported] for name, _ in self.dialogs
+                  if name in module.procs.classes}
+        if any(hidden.values()):
+            module = compile_kinds(ordered, names, self.commands, lines, {name: of for name, of in hidden.items() if of})
         for i, ((name, _), (file, _)) in enumerate(zip(classes, files[len(self.bases):])):
             if module.homes.get(name) != file:
                 what = f"the scripts of the kind {name} are" if i < len(self.kinds) else f"the dialog {name} is"

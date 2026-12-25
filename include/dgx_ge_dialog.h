@@ -9,6 +9,8 @@ extern "C" {
 
 #include "dgx_ge_anim.h"
 
+struct dgx_ge_scripts;
+
 /*
  * Dialogs: who says what, the answers to choose from, what follows in the
  * world. A dialog is a script of data (tools/dgx_ge_dialog.py, the blob
@@ -97,6 +99,35 @@ extern "C" {
 #define DGX_GE_DIALOG_PAUSE   1u /* flags: the game stands while it is open */
 #define DGX_GE_DIALOG_FIELD   0xFFFEu /* the kind of a control that is a field of the game (its param: the field's number) */
 
+/*
+ * A dialog in Tcl (src/tcl/dgx_ge_actor.tcmd tells of its commands; Pack.add_dialogs of the packer): a class of the
+ * module of the scripts of the pack, which the game gives it by one more line,
+ *
+ *     dgx_ge_dialog_open(&dialog, data, size);
+ *     dialog.scripts = &scripts;
+ *
+ * before a talk begins, and which stay open while one goes on; without them, or once an error of Tcl or 4096 steps with
+ * no line and no choice (DGX_GE_TCL_STEPS) end its script, the talk is over, and the log tells why. All else is as for
+ * any dialog. What its script tells the game (signal, sound, music, timer, a variable of the game written) the say of
+ * the talk hears, from an actor that is the talk's own, &talk->self, at no place of the world. The say does not start
+ * this talk anew, nor move it on: an event or a time given to it from there is passed by.
+ *
+ * Its blob, little-endian: "DGDL", version u16 = 8, roles u8, flags u8 (DGX_GE_DIALOG_*), how many texts u16, how many
+ * rows of numbers u16, the events activate, more, less of the pack (u8 each, 0xFF none), the script the talk begins with
+ * u8, where its kind lies u32 (a multiple of 4) and its size u32; kinds, names and portraits of the roles as below; the
+ * texts by their phrases, each: the phrase of the module u16, that of the text for many u16 (0xFFFF none), its string u16,
+ * how many forms it has u8, how many numbers it shows u8, and for each its row u8; the rows of numbers, each: a variable
+ * of the game u8 (0xFF none), and the param that is the number when the game says the line u8, and when each role does,
+ * u8 each (0xFF: it has none such); its kind, a blob "DGAN" of a kind of Tcl (dgx_ge_anim.h), whose params are the
+ * variables of the dialog.
+ */
+#define DGX_GE_DIALOG_TCL_VERSION 8u
+#define DGX_GE_DIALOG_GAME_KIND   2u /* flags: what the game says shows params of its actor (cast game), not variables of the dialog */
+/* the most answers a choice of a dialog in Tcl has; a build may say another number, 1..255 */
+#ifndef DGX_GE_TALK_ANSWERS
+#define DGX_GE_TALK_ANSWERS 16
+#endif
+
 typedef struct {
     const uint8_t *code;
     uint16_t       size, start;
@@ -106,6 +137,14 @@ typedef struct {
     const uint8_t *names; /* u16 a role: the string it is shown by, 0xFFFF none */
     const uint8_t *faces; /* u16 a role: its portrait, a picture of the pack, 0xFFFF none */
     const uint8_t *ui;    /* the events of the pack a control is told: activate, more, less; 0xFF none */
+#if DGX_GE_TCL
+    /* of a dialog in Tcl */
+    const struct dgx_ge_scripts *scripts; /* the scripts of its pack: set by the game once the dialog is open */
+    const uint8_t               *texts, *numbers;
+    const uint8_t               *kind; /* its variables and methods, a blob of a kind; NULL: no dialog in Tcl */
+    uint32_t                     kind_size;
+    uint16_t                     text_count;
+#endif
 } dgx_ge_dialog_t;
 
 /* The string a role is shown by (its name), -1 none (the game, or a role without one). */
@@ -222,6 +261,24 @@ typedef struct {
     uint8_t                choices; /* counted up whenever a choice is shown, again too (its answers as the conditions are then): for the one showing it */
     dgx_ge_anim_say_fn     say;    /* what the actors told say, as the game hears them; NULL nothing */
     void                  *ctx;
+#if DGX_GE_TCL
+    /* of a dialog in Tcl */
+    dgx_ge_anim_t          kind; /* its class: what variables and methods it has */
+    dgx_ge_actor_t         self; /* its variables, and the light context that runs its methods */
+    struct {
+        uint16_t       string;
+        uint16_t       kind;  /* of its control: a blob of the pack, DGX_GE_DIALOG_FIELD, 0xFFFF none */
+        uint8_t        param; /* the variable of the game or the field */
+        dgx_tcl_proc_t to;    /* the method it leads to, none for a control or a field */
+    } answers[DGX_GE_TALK_ANSWERS]; /* those shown, or those given for the next choice */
+    uint8_t                gathered;   /* how many are given for the next choice */
+    uint16_t               silence_ms; /* the time of the next choice, 0 none */
+    dgx_tcl_proc_t         silent;     /* where silence leads */
+    dgx_tcl_proc_t         page;       /* the method of the choice shown, run again when a setting has changed */
+    const char            *acted;      /* what the method that runs has done besides asking, which the method of a page may not; NULL nothing */
+    bool                   again;      /* the method of a page is run again */
+    bool                   running;    /* its script runs now: events and time are passed by */
+#endif
 } dgx_ge_talk_t;
 
 /*

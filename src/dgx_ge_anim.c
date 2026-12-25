@@ -214,8 +214,7 @@ static void give_param(dgx_ge_actor_t *child, int i, int32_t v)
 }
 
 #if DGX_GE_TCL
-/* The number of a param of a kind by its name; -1 none of it, as for any name of a kind whose names are not known. */
-static int param_named(const dgx_ge_anim_t *kind, dgx_tcl_str_t name)
+int dgx_ge_anim_param_named(const dgx_ge_anim_t *kind, dgx_tcl_str_t name)
 {
     const char *of = kind->param_names;
     for (int i = 0; of && i < kind->params; ++i, of += strlen(of) + 1)
@@ -233,7 +232,7 @@ static int give_words(dgx_ge_actor_t *child)
         if (dgx_tcl_value_str(said_with.call, dgx_tcl_list_item(said_with.words, k), &name) != DGX_TCL_OK ||
             dgx_tcl_list_int(said_with.call, said_with.words, k + 1, &v) != DGX_TCL_OK)
             continue; /* the command has read them all before its say */
-        const int i = param_named(child->anim, name);
+        const int i = dgx_ge_anim_param_named(child->anim, name);
         if (i < 0) {
             static bool told;
             if (!told) ESP_LOGE("dgx-ge", "appear -with: %s is no param of kind %d; it is not given", name.text, child->anim->id);
@@ -994,7 +993,7 @@ DGX_GE_STEP bool dgx_ge_actor_tcl_its(dgx_tcl_str_t name, dgx_tcl_number_t *v)
                {"cell", true, dgx_tcl_number_int(w->cell)}};
 
     if (!w->is_cell && !w->actor) return false; /* something the game found that is neither */
-    const int param = !w->is_cell && w->actor->anim ? param_named(w->actor->anim, name) : -1;
+    const int param = !w->is_cell && w->actor->anim ? dgx_ge_anim_param_named(w->actor->anim, name) : -1;
     /* a name that is both: of a kind the sense names its param is meant, of any kind what every actor has */
     if (param >= 0 && !w->of_any) return *v = dgx_tcl_number_int(w->params[param]), true;
     for (unsigned i = 0; i < sizeof all / sizeof all[0]; ++i)
@@ -1351,7 +1350,7 @@ DGX_GE_STEP void dgx_ge_actor_tcl_param_set(dgx_ge_actor_t *a, int param, int32_
      * step; and not from here, where the interpreter writes the variable: before the next step of the script is made, or
      * as the light context stops (dgx_ge_actor_tcl_tell_changes)
      */
-    const bool    heard = stepping && stepping->actor == a && !stepping->rehearsal && stepping->say;
+    const bool    heard = stepping && stepping->actor == a && !stepping->rehearsal && stepping->say && asked.what != ASK_TALK;
     const int32_t was   = a->params[param];
     set_param(a, param, value, NULL, NULL);
     if (!heard || a->params[param] == was) return;
@@ -1955,6 +1954,24 @@ DGX_GE_STEP static bool step(dgx_ge_actor_t *a, dgx_ge_anim_say_fn say, void *ct
     stepping     = me.up;
     return shows;
 }
+
+#if DGX_GE_TCL
+dgx_tcl_light_status_t dgx_ge_actor_tcl_talk(dgx_ge_actor_t *self, dgx_ge_anim_say_fn say, void *ctx, int32_t *value)
+{
+    in_step_t     me  = {.actor = self, .up = stepping, .say = say, .ctx = ctx};
+    const asked_t was = asked;
+    stepping          = &me;
+    asked             = (asked_t){.what = ASK_TALK, .of = self};
+
+    const dgx_tcl_light_status_t done = dgx_tcl_light_resume(self->anim->tcl, &self->steps.light, self, DGX_GE_TCL_STEPS, value);
+    if (done != DGX_TCL_LIGHT_PAUSED && done != DGX_TCL_LIGHT_ENDED && asked.wrote)
+        ESP_LOGE("dgx-ge", "a dialog writes %s while the method of a choice with settings is run again: only questions and answers may stand there", asked.wrote);
+    dgx_ge_actor_tcl_tell_changes(self);
+    asked    = was;
+    stepping = me.up;
+    return done;
+}
+#endif
 
 DGX_GE_STEP int32_t dgx_ge_anim_initial(const dgx_ge_anim_t *kind, int param)
 {

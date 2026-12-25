@@ -12,7 +12,7 @@ CFLAGS  += -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare
 PYTHON  ?= python3
 BUILD   := build
 
-TESTS := test_pack test_scene test_frame test_anim test_mask test_tiles test_world test_save test_shots test_pockets test_cells test_graph test_timers test_show test_chase test_walk test_walk_bind test_dialog test_text test_label test_sounds test_music test_old_names test_old_names_first test_old_names_last test_talk_view test_crowd test_input test_layout test_hits test_now test_now_2 test_glue test_freertos test_game_vars test_orient test_keys test_going test_board test_take test_tcl_actor test_tcl_actor_alone test_tcl_parity test_scripts
+TESTS := test_pack test_scene test_frame test_anim test_mask test_tiles test_world test_save test_shots test_pockets test_cells test_graph test_timers test_show test_chase test_walk test_walk_bind test_dialog test_talk_tcl test_text test_label test_sounds test_music test_old_names test_old_names_first test_old_names_last test_talk_view test_crowd test_input test_layout test_hits test_now test_now_2 test_glue test_freertos test_game_vars test_orient test_keys test_going test_board test_take test_tcl_actor test_tcl_actor_alone test_tcl_parity test_scripts
 
 # what of DGX the engine stands on, as DGX gives it for a computer (DGX 0.8: host/dgx_host.mk, its sources by group, the
 # stubs of ESP-IDF); its fonts each test names
@@ -589,6 +589,16 @@ SCRIPTS_SRCS := $(ROOT)/src/dgx_ge_scripts.c $(ROOT)/src/dgx_ge_dialog.c $(TCL_S
 # the local variables of a script as the pack needs them (SCRIPTS_ACTOR_CELLS), as a game's build takes them from its pack
 $(BUILD)/test_scripts: test_scripts.c test_tcl.h $(SCRIPTS_SRCS) $(TCL_GEN) $(BUILD)/lamp_tcl.h $(BUILD)/lamp_tcl.c $(SCRIPTS_PACKS) $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) -DDGX_GE_ACTOR_CELLS=5 -I$(BUILD)/scripts $(CFLAGS) test_scripts.c $(BUILD)/lamp_tcl.c $(SCRIPTS_SRCS) -lm -o $@
+
+# dialogs in Tcl beside the same of .dlg, and what ends one; the actors keep as many local variables as the pack needs
+$(BUILD)/talk_tcl/talks.pack $(BUILD)/talk_tcl/talks_pack.h &: make_talks_pack.py $(PACK_TOOLS) $(wildcard $(ROOT)/src/tcl/*.tcmd) | $(BUILD)
+	$(TCL_PYTHON) -I make_talks_pack.py $(BUILD)/talk_tcl
+
+$(BUILD)/test_talk_tcl: test_talk_tcl.c test_tcl.h $(SCRIPTS_SRCS) $(TCL_GEN) $(BUILD)/talk_tcl/talks_pack.h $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) -I$(BUILD)/talk_tcl $(CFLAGS) test_talk_tcl.c $(SCRIPTS_SRCS) -lm -o $@
+
+run-test_talk_tcl: $(BUILD)/test_talk_tcl $(BUILD)/talk_tcl/talks.pack
+	./$(BUILD)/test_talk_tcl $(BUILD)/talk_tcl/talks.pack
 
 run-test_scripts: $(BUILD)/test_scripts $(BUILD)/scripts/scripts.pack
 	./$(BUILD)/test_scripts $(BUILD)/scripts

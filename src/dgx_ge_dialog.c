@@ -7,6 +7,12 @@
 #include "dgx_ge_expr.h"
 #include "dgx_ge_pockets.h"
 #include "dgx_ge_step.h"
+#if DGX_GE_TCL
+#include "esp_log.h"
+
+#include "dgx_ge_script.h"
+#include "dgx_ge_scripts.h"
+#endif
 
 enum { OP_SAY = 1, OP_CHOOSE, OP_TELL, OP_GIVE, OP_GOTO, OP_END, OP_STYLE, OP_SAY_N, OP_SAY_NS };
 #define HEADER_BYTES 16u
@@ -28,10 +34,53 @@ static inline uint32_t u32_at(const uint8_t *p)
     return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
 
+#if DGX_GE_TCL
+#define TCL_HEADER_BYTES 24u
+
+/* a dialog in Tcl (dgx_ge_dialog.h): every part of the blob within it, the texts in order, their rows of numbers there */
+static bool open_tcl(dgx_ge_dialog_t *d, const uint8_t *p, size_t size)
+{
+    if (size < TCL_HEADER_BYTES) return false;
+    const uint32_t roles = p[6], texts = u16_at(p + 8), rows = u16_at(p + 10), kind = u32_at(p + 16), kind_size = u32_at(p + 20);
+    if (roles > DGX_GE_DIALOG_ROLES || kind > size || kind_size > size - kind || TCL_HEADER_BYTES + 6 * roles > kind) return false;
+    uint32_t at = TCL_HEADER_BYTES + 6 * roles, last = 0;
+    for (uint32_t i = 0; i < texts; ++i) {
+        if (kind - at < 8 || p[at + 7] > DGX_GE_TALK_NUMBERS || kind - at < 8u + p[at + 7]) return false;
+        const uint32_t phrase = (uint32_t)u16_at(p + at) << 16 | u16_at(p + at + 2);
+        if (i && phrase <= last) return false;
+        for (unsigned k = 0; k < p[at + 7]; ++k)
+            if (p[at + 8 + k] >= rows) return false;
+        last = phrase, at += 8u + p[at + 7];
+    }
+    if (kind - at < rows * (roles + 2)) return false;
+    d->roles      = (uint8_t)roles;
+    d->flags      = p[7];
+    d->ui         = p + 12;
+    d->start      = p[15];
+    d->kinds      = p + TCL_HEADER_BYTES;
+    d->names      = d->kinds + 2 * roles;
+    d->faces      = d->names + 2 * roles;
+    d->texts      = d->faces + 2 * roles;
+    d->text_count = (uint16_t)texts;
+    d->numbers    = p + at;
+    d->kind       = p + kind;
+    d->kind_size  = kind_size;
+    return true;
+}
+
+static inline bool in_tcl(const dgx_ge_talk_t *t)
+{
+    return t->dialog->kind != NULL;
+}
+#endif
+
 bool dgx_ge_dialog_open(dgx_ge_dialog_t *d, const void *data, size_t size)
 {
     memset(d, 0, sizeof(*d));
     const uint8_t *p = data;
+#if DGX_GE_TCL
+    if (p && size >= HEADER_BYTES && u32_at(p) == DGX_GE_DIALOG_MAGIC && u16_at(p + 4) == DGX_GE_DIALOG_TCL_VERSION) return open_tcl(d, p, size);
+#endif
     if (!p || size < HEADER_BYTES || u32_at(p) != DGX_GE_DIALOG_MAGIC || u16_at(p + 4) != DGX_GE_DIALOG_VERSION) return false;
     const unsigned roles = p[6], code = u16_at(p + 8), start = u16_at(p + 10);
     if (roles > DGX_GE_DIALOG_ROLES || HEADER_BYTES + 6u * roles + code > size || start >= code) return false;
@@ -159,6 +208,36 @@ static const uint8_t *answer_at(const dgx_ge_talk_t *t, int n)
     return NULL;
 }
 
+/* An answer shown, from whichever dialog: its string; its control (a kind, a field, NO_KIND none) and what that edits; where it leads. */
+typedef struct {
+    uint16_t       string, kind;
+    uint8_t        param;
+    bool           var;   /* param is a variable of the game, not a param of the one choosing */
+    bool           leads; /* on to a label or a method; else its control changed, the choice stays */
+    const uint8_t *code;  /* its place in the code, NULL in a dialog in Tcl */
+#if DGX_GE_TCL
+    dgx_tcl_proc_t to;
+#endif
+} answer_t;
+
+/* The answer at a place among those shown; false when there is none. */
+static bool answer_shown(const dgx_ge_talk_t *t, int shown, answer_t *a)
+{
+    if (t->state != DGX_GE_TALK_CHOOSING || shown < 0) return false;
+#if DGX_GE_TCL
+    if (in_tcl(t)) {
+        if (shown >= t->shown) return false;
+        *a = (answer_t){.string = t->answers[shown].string, .kind = t->answers[shown].kind, .param = t->answers[shown].param, .var = true,
+                        .leads = t->answers[shown].to.id != 0, .to = t->answers[shown].to};
+        return true;
+    }
+#endif
+    const uint8_t *p = answer_at(t, shown);
+    if (!p) return false;
+    *a = (answer_t){.string = u16_at(p), .kind = u16_at(p + 4), .param = p[6], .var = (p[7] & ANSWER_VAR) != 0, .leads = u16_at(p + 2) != STAYS, .code = p};
+    return true;
+}
+
 static dgx_ge_actor_t *actor_of(const dgx_ge_talk_t *t, int role)
 {
     return role < DGX_GE_DIALOG_ROLES && role < t->dialog->roles ? t->actors[role] : NULL;
@@ -249,6 +328,89 @@ over:
     t->state = DGX_GE_TALK_OVER;
 }
 
+#if DGX_GE_TCL
+/* The script of a dialog in Tcl on, to its next line or choice, or its end: over too after an error, which the interpreter has told. */
+static void tcl_run(dgx_ge_talk_t *t)
+{
+    int32_t paused = 0;
+    t->self.anim   = &t->kind; /* the talk may lie elsewhere than it did */
+    t->self.due_ms = t->world_ms;
+    t->running     = true;
+    const dgx_tcl_light_status_t done = dgx_ge_actor_tcl_talk(&t->self, t->say, t->ctx, &paused);
+    t->running                        = false;
+    if (done != DGX_TCL_LIGHT_PAUSED) {
+        t->state = DGX_GE_TALK_OVER;
+        return;
+    }
+    ++t->at;
+    if (paused == TCL_PAUSE_SAY) {
+        t->state = DGX_GE_TALK_SAYING, t->seen = false, t->since_ms = t->now_ms;
+        return;
+    }
+    t->state = DGX_GE_TALK_CHOOSING, t->shown = t->gathered, t->gathered = 0;
+    t->wait_ms = t->silence_ms, t->silence_ms = 0;
+    t->page    = dgx_tcl_light_proc(&t->self.steps.light);
+    if (!t->again) t->pick = 0, ++t->choices, t->since_ms = t->now_ms;
+}
+
+/* On in a method of the dialog, from its start. */
+static void tcl_enter(dgx_ge_talk_t *t, dgx_tcl_proc_t method)
+{
+    t->acted = NULL;
+    if (dgx_tcl_light_init(&t->self.steps.light, DGX_GE_ACTOR_CELLS) == DGX_TCL_OK &&
+        dgx_tcl_light_enter(t->kind.tcl, &t->self.steps.light, t->kind.cls, method) == DGX_TCL_OK)
+        tcl_run(t);
+    else t->state = DGX_GE_TALK_OVER;
+}
+
+/* The method of the page of settings run again after a change: its answers as they are now, the one picked still picked while it is there. */
+static void tcl_again(dgx_ge_talk_t *t)
+{
+    answer_t   was, now;
+    const bool picked = answer_shown(t, t->pick, &was);
+    t->again = true, t->gathered = 0, t->silence_ms = 0;
+    tcl_enter(t, t->page);
+    if (t->again && t->state == DGX_GE_TALK_CHOOSING) {
+        int i = 0;
+        while (picked && answer_shown(t, i, &now) && (now.string != was.string || now.kind != was.kind || now.param != was.param || now.to.id != was.to.id)) ++i;
+        if (i < t->shown) t->pick = (uint8_t)i;
+        else if (t->pick >= t->shown) t->pick = (uint8_t)(t->shown - 1);
+    }
+    t->again = false;
+}
+
+/* A talk in Tcl begins: the kind of the dialog in its scripts, an actor of it, its method start. */
+static void tcl_start(dgx_ge_talk_t *t)
+{
+    const dgx_ge_dialog_t  *d = t->dialog;
+    const dgx_ge_scripts_t *s = d->scripts;
+    t->state                  = DGX_GE_TALK_OVER;
+    if (!s || !s->tcl) {
+        ESP_LOGE("dgx-ge", "a dialog in Tcl without its scripts: set dialog.scripts, open, before a talk begins");
+        return;
+    }
+    if (!dgx_ge_anim_open_tcl(&t->kind, s->tcl, &s->unit, d->kind, d->kind_size)) return; /* the log told why */
+    if (d->start >= t->kind.scripts) {
+        ESP_LOGE("dgx-ge", "a dialog in Tcl begins with script %d, it has %d", d->start, t->kind.scripts);
+        return;
+    }
+    dgx_ge_actor_start(&t->self, &t->kind, d->start, 0, 0, t->world_ms);
+    tcl_enter(t, dgx_ge_anim_method(&t->kind, d->start));
+}
+#endif
+
+/* On from the line shown. */
+static void go_on(dgx_ge_talk_t *t)
+{
+#if DGX_GE_TCL
+    if (in_tcl(t)) {
+        tcl_run(t);
+        return;
+    }
+#endif
+    run(t);
+}
+
 void dgx_ge_talk_start(dgx_ge_talk_t *t, const dgx_ge_dialog_t *dialog, const dgx_ge_cast_t *cast, uint16_t style, uint32_t now_ms,
                        uint32_t world_ms, dgx_ge_anim_say_fn say, void *ctx)
 {
@@ -262,26 +424,31 @@ void dgx_ge_talk_start(dgx_ge_talk_t *t, const dgx_ge_dialog_t *dialog, const dg
     t->world_ms = world_ms; /* before the first steps: a tell before the first line lands in the world too */
     t->say      = say;
     t->ctx      = ctx;
+#if DGX_GE_TCL
+    if (in_tcl(t)) {
+        tcl_start(t);
+        return;
+    }
+#endif
     run(t);
 }
 
 /* Where the value a control of an answer edits lives: a variable of the game, or a param of the one choosing; NULL none. */
-static int32_t *control_value(const dgx_ge_talk_t *t, const uint8_t *a)
+static int32_t *control_value(const dgx_ge_talk_t *t, const answer_t *a)
 {
-    if (a[7] & ANSWER_VAR) return dgx_ge_game_vars && a[6] < dgx_ge_game_vars->count ? &dgx_ge_game_vars->values[a[6]] : NULL;
+    if (a->var) return dgx_ge_game_vars && a->param < dgx_ge_game_vars->count ? &dgx_ge_game_vars->values[a->param] : NULL;
     dgx_ge_actor_t *owner = chooser(t);
-    return owner && a[6] < DGX_GE_ANIM_PARAMS ? &owner->params[a[6]] : NULL;
+    return owner && a->param < DGX_GE_ANIM_PARAMS ? &owner->params[a->param] : NULL;
 }
 
 /* The kind of the control of an answer; NULL none (or a field). */
-static const dgx_ge_anim_t *control_kind(const dgx_ge_talk_t *t, const uint8_t *a)
+static const dgx_ge_anim_t *control_kind(const dgx_ge_talk_t *t, const answer_t *a)
 {
-    const uint16_t kind = u16_at(a + 4);
-    return kind != NO_KIND && kind != DGX_GE_DIALOG_FIELD && t->kinds ? dgx_ge_kind(t->kinds, kind) : NULL;
+    return a->kind != NO_KIND && a->kind != DGX_GE_DIALOG_FIELD && t->kinds ? dgx_ge_kind(t->kinds, a->kind) : NULL;
 }
 
 /* The actor of a control for the moment: script 0, the value it shows, now; false when it has none. */
-static bool control_actor(const dgx_ge_talk_t *t, const uint8_t *a, dgx_ge_actor_t *c)
+static bool control_actor(const dgx_ge_talk_t *t, const answer_t *a, dgx_ge_actor_t *c)
 {
     const dgx_ge_anim_t *anim  = control_kind(t, a);
     const int32_t       *value = control_value(t, a);
@@ -293,7 +460,7 @@ static bool control_actor(const dgx_ge_talk_t *t, const uint8_t *a, dgx_ge_actor
 }
 
 /* An event of the interface told the control of an answer (the event of the pack: activate, more, less); its value given back. */
-static void tell_control(dgx_ge_talk_t *t, const uint8_t *a, int which)
+static void tell_control(dgx_ge_talk_t *t, const answer_t *a, int which)
 {
     dgx_ge_actor_t c;
     const uint8_t  event = t->dialog->ui[which];
@@ -303,34 +470,58 @@ static void tell_control(dgx_ge_talk_t *t, const uint8_t *a, int which)
     int32_t *value = control_value(t, a);
     if (*value == c.params[0]) return;
     *value = c.params[0], ++t->changes;
+#if DGX_GE_TCL
+    if (in_tcl(t)) {
+        tcl_again(t);
+        return;
+    }
+#endif
     /* the answers shown as the conditions say now; the one chosen stays chosen while it is shown */
     t->shown = 0;
     for (const uint8_t *b; (b = answer_at(t, t->shown)); ++t->shown)
-        if (b == a) t->pick = t->shown;
+        if (b == a->code) t->pick = t->shown;
     if (t->pick >= t->shown) t->pick = t->shown ? (uint8_t)(t->shown - 1) : 0;
 }
 
-/* An answer taken: on to its label (none, or past the end: the talk is over). */
-static void take(dgx_ge_talk_t *t, const uint8_t *a)
+/* An answer taken: on to its label or method (NULL, none, or past the end: the talk is over). */
+static void take(dgx_ge_talk_t *t, const answer_t *a)
 {
-    if (!a || u16_at(a + 2) >= t->dialog->size) {
+#if DGX_GE_TCL
+    if (a && in_tcl(t) && a->leads) {
+        tcl_enter(t, a->to);
+        return;
+    }
+#endif
+    if (!a || !a->code || u16_at(a->code + 2) >= t->dialog->size) {
         t->state = DGX_GE_TALK_OVER;
         return;
     }
-    t->pc = u16_at(a + 2);
+    t->pc = u16_at(a->code + 2);
     run(t);
+}
+
+/* Is its script running, further down the calls that led here (from the say of the talk)? Then it is not to be moved on. */
+static bool busy(const dgx_ge_talk_t *t)
+{
+#if DGX_GE_TCL
+    return t->running;
+#else
+    return false;
+#endif
 }
 
 void dgx_ge_talk_event(dgx_ge_talk_t *t, dgx_ge_ui_t event, uint32_t now_ms, uint32_t world_ms)
 {
+    if (busy(t)) return;
     t->now_ms = now_ms, t->world_ms = world_ms;
     if (t->editing) return; /* a field edited: the one showing it says when it is done */
     if (t->state == DGX_GE_TALK_SAYING) {
-        if (event == DGX_GE_UI_ACTIVATE || event == DGX_GE_UI_NEXT) run(t);
+        if (event == DGX_GE_UI_ACTIVATE || event == DGX_GE_UI_NEXT) go_on(t);
     } else if (t->state == DGX_GE_TALK_CHOOSING) {
-        const uint8_t *a       = answer_at(t, t->pick);
-        const bool     field   = a && u16_at(a + 4) == DGX_GE_DIALOG_FIELD;
-        const bool     control = a && u16_at(a + 4) != NO_KIND && !field;
+        answer_t       picked;
+        const answer_t *a      = answer_shown(t, t->pick, &picked) ? &picked : NULL;
+        const bool     field   = a && a->kind == DGX_GE_DIALOG_FIELD;
+        const bool     control = a && a->kind != NO_KIND && !field;
         /* a field: activate edits it (a field the game did not give stays as it is) */
         if (field) {
             if (event == DGX_GE_UI_ACTIVATE && dgx_ge_talk_field(t, t->pick)) {
@@ -348,7 +539,7 @@ void dgx_ge_talk_event(dgx_ge_talk_t *t, dgx_ge_ui_t event, uint32_t now_ms, uin
         if ((event == DGX_GE_UI_PREV || event == DGX_GE_UI_LESS) && t->pick > 0) --t->pick;
         if (event == DGX_GE_UI_ACTIVATE) {
             if (control) tell_control(t, a, 0);
-            if (control && u16_at(a + 2) == STAYS) return;
+            if (control && !a->leads) return;
             take(t, a);
         }
     }
@@ -356,20 +547,26 @@ void dgx_ge_talk_event(dgx_ge_talk_t *t, dgx_ge_ui_t event, uint32_t now_ms, uin
 
 const dgx_ge_field_t *dgx_ge_talk_field(const dgx_ge_talk_t *t, int shown)
 {
-    const uint8_t *a = t->state == DGX_GE_TALK_CHOOSING ? answer_at(t, shown) : NULL;
-    if (!a || u16_at(a + 4) != DGX_GE_DIALOG_FIELD || !t->fields || a[6] >= t->field_count) return NULL;
-    const dgx_ge_field_t *f = &t->fields[a[6]];
+    answer_t a;
+    if (!answer_shown(t, shown, &a) || a.kind != DGX_GE_DIALOG_FIELD || !t->fields || a.param >= t->field_count) return NULL;
+    const dgx_ge_field_t *f = &t->fields[a.param];
     return f->text && f->size ? f : NULL;
 }
 
 void dgx_ge_talk_field_done(dgx_ge_talk_t *t, bool changed, uint32_t now_ms, uint32_t world_ms)
 {
-    if (!t->editing) return;
+    if (!t->editing || busy(t)) return;
     t->now_ms = now_ms, t->world_ms = world_ms;
     t->editing = false, t->since_ms = t->now_ms; /* a choice with a time: its time from now, not from before the editing */
     if (changed) ++t->changes;
-    const uint8_t *a = answer_at(t, t->pick);
-    if (a && u16_at(a + 2) != STAYS) take(t, a);
+#if DGX_GE_TCL
+    if (in_tcl(t)) {
+        if (changed) tcl_again(t); /* a question of the game may be about it */
+        return;
+    }
+#endif
+    answer_t a;
+    if (answer_shown(t, t->pick, &a) && a.leads) take(t, &a);
 }
 
 bool dgx_ge_talk_pauses(const dgx_ge_talk_t *t)
@@ -379,13 +576,20 @@ bool dgx_ge_talk_pauses(const dgx_ge_talk_t *t)
 
 void dgx_ge_talk_play(dgx_ge_talk_t *t, uint32_t now_ms, uint32_t world_ms, bool seen)
 {
+    if (busy(t)) return;
     t->now_ms = now_ms, t->world_ms = world_ms;
     if (!t->wait_ms || t->editing) return; /* a field edited: a choice with a time waits for it */
     if (t->state == DGX_GE_TALK_SAYING) {
         if (seen && !t->seen) t->seen = true, t->seen_ms = now_ms;
-        if (t->seen && (int32_t)(now_ms - t->seen_ms) >= t->wait_ms) run(t);
+        if (t->seen && (int32_t)(now_ms - t->seen_ms) >= t->wait_ms) go_on(t);
     } else if (t->state == DGX_GE_TALK_CHOOSING && (int32_t)(now_ms - t->since_ms) >= t->wait_ms) {
         /* unanswered: where silence leads */
+#if DGX_GE_TCL
+        if (in_tcl(t)) {
+            tcl_enter(t, t->silent);
+            return;
+        }
+#endif
         const uint16_t to = u16_at(t->dialog->code + t->at + 5);
         if (to >= t->dialog->size) {
             t->state = DGX_GE_TALK_OVER;
@@ -398,27 +602,26 @@ void dgx_ge_talk_play(dgx_ge_talk_t *t, uint32_t now_ms, uint32_t world_ms, bool
 
 bool dgx_ge_talk_answer(const dgx_ge_talk_t *t, int shown, uint16_t *string)
 {
-    if (t->state != DGX_GE_TALK_CHOOSING) return false;
-    const uint8_t *a = answer_at(t, shown);
-    if (!a) return false;
-    *string = u16_at(a);
+    answer_t a;
+    if (!answer_shown(t, shown, &a)) return false;
+    *string = a.string;
     return true;
 }
 
 bool dgx_ge_talk_control(const dgx_ge_talk_t *t, int shown, int *image)
 {
     dgx_ge_actor_t c;
-    const uint8_t *a = t->state == DGX_GE_TALK_CHOOSING ? answer_at(t, shown) : NULL;
-    if (!a || !control_actor(t, a, &c)) return false;
+    answer_t       a;
+    if (!answer_shown(t, shown, &a) || !control_actor(t, &a, &c)) return false;
     *image = c.image;
     return true;
 }
 
 bool dgx_ge_talk_control_range(const dgx_ge_talk_t *t, int shown, int *value, int *least, int *most, int *step)
 {
-    const uint8_t       *a    = t->state == DGX_GE_TALK_CHOOSING ? answer_at(t, shown) : NULL;
-    const dgx_ge_anim_t *anim = a ? control_kind(t, a) : NULL;
-    const int32_t       *now  = anim ? control_value(t, a) : NULL;
+    answer_t             a;
+    const dgx_ge_anim_t *anim = answer_shown(t, shown, &a) ? control_kind(t, &a) : NULL;
+    const int32_t       *now  = anim ? control_value(t, &a) : NULL;
     if (!now || anim->params < 4) return false;
     *value = *now;
     *least = dgx_ge_anim_initial(anim, 1), *most = dgx_ge_anim_initial(anim, 2), *step = dgx_ge_anim_initial(anim, 3);
