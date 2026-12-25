@@ -882,8 +882,9 @@ if {[lindex $strike_chance $skill] > [rnd 255]} {goto strike}  ;# in a script
 This is how a Prince of Persia guard decides whether to strike: by data,
 not by code.
 
-In tiles, in the conditions of dialogs and in `.anim` the engine has expressions of its own: comparisons, `and`, `or`, `not`, arithmetic,
-`rnd(255)`. They are described in [anim-en.md](anim-en.md#expressions).
+In tiles, in the conditions of dialogs and in `.anim` the engine has expressions
+of its own: comparisons, `and`, `or`, `not`, arithmetic, `rnd(255)`. They are
+described in [anim-en.md](anim-en.md#expressions).
 
 #### The transition matrix
 

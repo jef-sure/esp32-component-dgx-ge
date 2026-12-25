@@ -128,6 +128,23 @@ TUNE = "#synth chip\n@1 = square 25%\nA t120 o4 @1 $ c e g\n"
 ONE = "oo::class create DOOR {\n    method stand {} {%s}\n}\n"  # a kind of one script
 
 
+def run_of_build():
+    """Scripts the build runs itself (run_tcl): what they print; an error with its place; a DGX that cannot."""
+    from dgx_ge_tcl import run_tcl
+    equal(run_tcl("puts [expr {round(-5/4.0)}]\nputs Привет", "t.tcl"), "-1\nПривет\n", "what a script prints")
+    refused("an error of a script of the build", lambda: run_tcl("puts 1\nputs [expr {1 / 0}]", "table.tcl"), ("table.tcl:2: divide by zero",))
+    refused("a mistake in a script of the build", lambda: run_tcl('puts "', "table.tcl"), ("table.tcl:1:",))
+    old = os.path.join(out, "old_tclc")
+    with open(old, "w", encoding="utf-8") as f:
+        f.write("#!/bin/sh\necho 'usage: dgx_tclc [-c commands.tcmd] file.tcl' >&2\nexit 2\n")
+    os.chmod(old, 0o755)
+    os.environ["DGX_TCLC"] = old
+    try:
+        refused("a DGX whose compiler runs nothing", lambda: run_tcl("puts 1", "t.tcl"), ("DGX 0.13", old))
+    finally:
+        del os.environ["DGX_TCLC"]
+
+
 def procs():
     """What the compiler lists of a module, read."""
     from dgx_ge_tcl import read_procs
@@ -1138,7 +1155,7 @@ def places():
         equal(found(linked), of_build, "an engine by links")
 
 
-for test in (procs, methods, events, declared, later, rules, order, series, refusals, together, names_of_params, own_name, names_many, documents, examples, same_examples, same_bytes, beside, header, machines, names, lines, commands, compiler, places):
+for test in (run_of_build, procs, methods, events, declared, later, rules, order, series, refusals, together, names_of_params, own_name, names_many, documents, examples, same_examples, same_bytes, beside, header, machines, names, lines, commands, compiler, places):
     test()
 
 print("test_kinds.py: ok" if not failed else "test_kinds.py:\n  " + "\n  ".join(failed))

@@ -110,6 +110,23 @@ def _run(command, folder):
         raise ValueError(f"the compiler of the scripts in Tcl, {command[0]}, does not run ({e.strerror or e}): {cure}") from e
 
 
+def run_tcl(text, name):
+    """
+    What a script prints, run here by the interpreter the firmware has (dgx_tclc -r): the packer works out by it what the
+    board only looks up. name: the file its errors name. An error of the script is a ValueError with its file and line.
+    """
+    with tempfile.TemporaryDirectory() as folder:
+        with open(os.path.join(folder, name), "w", encoding="utf-8") as f:
+            f.write(text)
+        command = compiler()
+        run = _run([command, "-r", name], folder)
+    if run.returncode:
+        if run.stderr.startswith("usage:"):
+            raise ValueError(f"the expressions in Tcl need DGX 0.13 or newer: {command} runs no scripts")
+        raise ValueError(run.stderr.strip())
+    return run.stdout
+
+
 # what the compiler lists of a module (dgx_tclc -p). procs: (name, number, local variables); classes: by name; declared:
 # (class, the word of the declaration, its words), in order; enums: (file, enum) -> the names it gives, by their numbers
 Procs = namedtuple("Procs", "procs classes declared enums")
