@@ -164,6 +164,65 @@ static void touches_by_hand(const dgx_ge_grid_t *g, const dgx_ge_body_t *body, i
     }
 }
 
+/* A tile set of pairs of pieces, the same expression in both languages: the pieces of a pair stand in one place whatever the cell is. */
+static void pairs_agree(const dgx_ge_pack_t *pack, dgx_ge_frame_t *frame)
+{
+    size_t           n;
+    const uint8_t   *blob = dgx_ge_pack_blob(pack, TEST_BLOB_PAIRS, &n);
+    dgx_ge_tileset_t set;
+    CHECK(blob && dgx_ge_tileset_open(&set, pack, blob, n) && set.tiles == 30);
+    dgx_ge_grid_t   grid  = {.tileset = &set};
+    dgx_ge_scene_t *scene = dgx_ge_scene_create(frame, 3, 4, 8);
+    CHECK(scene != NULL);
+    for (int tile = 1; tile <= set.tiles; ++tile) {
+        int differ = 0, least = INT16_MAX, most = INT16_MIN;
+        for (unsigned mod = 0; mod < 256; ++mod)
+            for (unsigned low = 0; low < 64; ++low) {
+                const uint32_t variant = low | (mod * 7 + low) << 28 | (uint32_t)(rand() & 0x3FFFFF) << 6; /* the bits between belong to no name */
+                dgx_ge_scene_actors_begin(scene);
+                CHECK(dgx_ge_grid_figure(&grid, tile, (uint8_t)mod, variant, 0, 0, scene) && scene->actor_count == 2);
+                const int x = scene->actors[1].x;
+                if (scene->actors[0].x != x && !differ++) printf("pair %d, mod %u, variant %08x: %d, %d\n", tile - 1, mod, (unsigned)variant, scene->actors[0].x, x);
+                if (x < least) least = x;
+                if (x > most) most = x;
+            }
+        CHECK(!differ && least < most);
+    }
+    dgx_ge_scene_destroy(&scene);
+
+    /* a table that says what cannot be is no set of tiles: the first pair's, by the parts of it, and the last one's, which ends the part of tables */
+    uint8_t     *copy  = malloc(n);
+    const size_t part  = (size_t)(set.exprs - blob), piece = (size_t)(set.piece_table - blob) + 32 + 8, last_piece = piece + 58 * 32;
+    const size_t table = part + (blob[piece] | blob[piece + 1] << 8), last = part + (blob[last_piece] | blob[last_piece + 1] << 8);
+    const unsigned past = set.expr_bytes - 1u;
+    CHECK(!memcmp(blob + table, (const uint8_t[]){1, 1, 0xC0, 0xFF, 0, 0, 8}, 7)); /* from -64, a byte an answer, by the 8 bits of the modifier */
+    CHECK(!memcmp(blob + last, (const uint8_t[]){1, 0, 0, 0, 1, 0, 4}, 7) && last + 7 + 2 == part + set.expr_bytes);
+    dgx_ge_tileset_close(&set);
+    const struct {
+        size_t  at;
+        uint8_t value[2];
+        int     bytes;
+    } broken[] = {
+        {table + 5, {25}, 1},                                /* bits 25..32 */
+        {table + 6, {0}, 1},                                 /* no bits */
+        {table + 4, {2}, 1},                                 /* the word 2 */
+        {table, {0}, 1},                                     /* reads nothing */
+        {table, {200}, 1},                                   /* 200 fields */
+        {table + 1, {3}, 1},                                 /* 3 bytes an answer */
+        {table + 6, {32}, 1},                                /* 2^32 answers */
+        {last + 6, {5}, 1},                                  /* twice the answers: past the end */
+        {piece, {(uint8_t)past, (uint8_t)(past >> 8)}, 2},   /* begins at the last byte */
+    };
+    for (unsigned i = 0; i < sizeof(broken) / sizeof(broken[0]); ++i) {
+        memcpy(copy, blob, n);
+        memcpy(copy + broken[i].at, broken[i].value, (size_t)broken[i].bytes);
+        const bool opened = dgx_ge_tileset_open(&set, pack, copy, n);
+        CHECK(!opened);
+        if (opened) printf("broken %u is taken\n", i), dgx_ge_tileset_close(&set);
+    }
+    free(copy);
+}
+
 int main(void)
 {
     size_t   size = 0;
@@ -237,6 +296,7 @@ int main(void)
     CHECK(dgx_ge_grid_figure(&grid, TEST_TILES_TILE_RULES, 3, 0, 100, 50, fig) && fig->actor_count == count_mod1 - 1 && with_four >= 1);
     CHECK(!dgx_ge_grid_figure(&grid, TEST_TILES_TILE_FLOOR, 0, 0, 100, 50, fig) || fig->actor_count <= 4); /* no room past 4 actors */
     dgx_ge_scene_destroy(&fig);
+    pairs_agree(&pack, frame);
 
     /* rows from the bottom up, a cell drawn by the game: its pieces instead of those of the tile */
     dgx_ge_scene_reset(scene, 0);

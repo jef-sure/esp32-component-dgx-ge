@@ -127,6 +127,113 @@ def run_tcl(text, name):
     return run.stdout
 
 
+# --- the expressions of tiles -------------------------------------------------------------------------------------------
+
+CELL_BITS = 12  # an expression of a tile reads so many bits of its cell at most: a table of 4096 answers
+
+
+def _names_read(text, fields, where):
+    """The fields an expression of a tile reads, in order; an error for a name that is none, and for a name with no $."""
+    read = [a or b for a, b in re.findall(r"\$(?:\{(\w+)\}|(\w+))", text)]
+    for n in read:
+        if n not in fields:
+            raise ValueError(f"{where}: '{text}': no ${n} in a tile: there are {', '.join('$' + f for f in fields)}")
+    bare = re.sub(r'\$(\{\w+\}|\w+)|"[^"]*"|\w+\s*\(|\d\w*', " ", text)
+    for n in re.findall(r"[A-Za-z_]\w*", bare):
+        if n in fields or n in ("and", "or", "not"):
+            instead = f"${n}" if n in fields else {"and": "&&", "or": "||", "not": "!"}[n]
+            raise ValueError(f"{where}: '{text}': {instead}, not {n}: an expression of a tile is one of expr of Tcl "
+                             "(tools/dgx_ge_anim_tcl.py translates a document of the old language)")
+    return list(dict.fromkeys(read))
+
+
+def _runs(read, fields):
+    """The bits the fields take of the words of a cell, each once: [(word, first, bits)], those side by side together."""
+    taken = sorted({(fields[n][0], b) for n in read for b in range(fields[n][1], fields[n][1] + fields[n][2])})
+    runs = []
+    for word, bit in taken:
+        if runs and runs[-1][0] == word and runs[-1][1] + runs[-1][2] == bit:
+            runs[-1][2] += 1
+        else:
+            runs.append([word, bit, 1])
+    return runs
+
+
+def cell_tables(expressions, fields):
+    """
+    The expressions of tiles worked out for all a cell may be, so a board only looks an answer up. expressions: {the text of
+    one: where it stands, for its errors}; fields: {name: (word, first, bits)}, the words 0 the modifier of a cell and 1 its
+    variant. Gives {text: a whole number, when it is the same in every cell, else the bytes of its table}, a table as
+    dgx_ge_tiles.h tells of it. Each answer is rounded to the nearest whole number, a half away from zero.
+    """
+    runs, texts, script, lines = {}, list(expressions), [], {}
+    for i, text in enumerate(texts):
+        where = expressions[text]
+        if "\n" in text:
+            raise ValueError(f"{where}: '{text}': an expression of a tile is one line")
+        read = _names_read(text, fields, where)
+        runs[text] = _runs(read, fields)
+        count = sum(r[2] for r in runs[text])
+        if count > CELL_BITS:
+            whole = f"; ${read[0]} is all of it: name the bits it reads as a field" if len(read) == 1 and read[0] == "variant" else ""
+            raise ValueError(f"{where}: '{text}' reads {count} bits of its cell, {CELL_BITS} at most{whole or ': name fewer of them as a field'}")
+        # 0n and 0r: no field is named so
+        script.append(f"for {{set 0n 0}} {{$0n < {1 << count}}} {{incr 0n}} {{")
+        for n in read:
+            word, first, bits = fields[n]
+            at = 0
+            for w, f, b in runs[text]:
+                if w == word and f <= first < f + b:
+                    at += first - f
+                    break
+                at += b
+            script.append(f"set {n} [expr {{($0n >> {at}) & {(1 << bits) - 1}}}]")
+        # what it answers is taken apart from the rounding: 1 + 1 rounded is 2, and "a" is told as no number
+        script += [f"if {{[catch {{expr {{{text}}}}} 0r] || [catch {{expr {{round($0r)}}}} 0r]}} {{puts \"! {i} $0n $0r\"; break}}", "puts $0r", "}", f"puts \"= {i}\""]
+        lines[len(script) - 3] = text
+    out = {}
+    if not texts:
+        return out
+    try:
+        said = run_tcl("\n".join(script) + "\n", "expressions.tcl")
+    except ValueError as e:
+        told = re.match(r"expressions\.tcl:(\d+): (.*)", str(e), re.S)
+        if not told or int(told[1]) not in lines:
+            raise
+        text = lines[int(told[1])]
+        raise ValueError(f"{expressions[text]}: '{text}': {told[2]}") from None
+    answers = []
+    for line in said.splitlines():
+        if line[0] == "!":
+            _, i, n, why = line.split(" ", 3)
+            text, values, at = texts[int(i)], [], {}
+            for w, f, b in runs[text]:
+                for bit in range(b):
+                    at[w, f + bit] = int(n) >> len(at) & 1
+            for name in _names_read(text, fields, ""):
+                w, f, b = fields[name]
+                values.append(f"{name} = {sum(at[w, f + bit] << bit for bit in range(b))}")
+            raise ValueError(f"{expressions[text]}: '{text}'" + (f" at {', '.join(values)}" if values else "") + f": {why}")
+        if line[0] != "=":
+            answers.append(int(line))
+            continue
+        text, low = texts[int(line[2:])], min(answers)
+        span = max(answers) - low
+        if low < -32768 or max(answers) > 32767:
+            raise ValueError(f"{expressions[text]}: '{text}' answers {low}..{max(answers)}, -32768..32767 at most")
+        if not span:
+            out[text] = low
+        else:
+            width = 0 if span == 1 else 1 if span < 256 else 2
+            if width:
+                body = b"".join((a - low).to_bytes(width, "little") for a in answers)
+            else:
+                body = sum(a - low << i for i, a in enumerate(answers)).to_bytes((len(answers) + 7) // 8, "little")
+            out[text] = struct.pack("<BBh", len(runs[text]), width, low) + b"".join(bytes(r) for r in runs[text]) + body
+        answers = []
+    return out
+
+
 # what the compiler lists of a module (dgx_tclc -p). procs: (name, number, local variables); classes: by name; declared:
 # (class, the word of the declaration, its words), in order; enums: (file, enum) -> the names it gives, by their numbers
 Procs = namedtuple("Procs", "procs classes declared enums")

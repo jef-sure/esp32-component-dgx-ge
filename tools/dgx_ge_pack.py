@@ -39,7 +39,7 @@ VERSION = 4
 HEADER_BYTES = 56  # the last 8: the fingerprints of the pack (dgx_ge_pack_id) and of its names (dgx_ge_pack_names)
 ID_HEADER_BYTES = 52  # the header the fingerprint of the pack is made with: it had no names
 TILES_MAGIC = 0x53544744  # "DGTS"
-TILES_VERSION = 9
+TILES_VERSION = 10
 
 
 class _NameClash(ValueError):
@@ -1090,13 +1090,14 @@ class Pack:
           by_mod: [pictures]     the picture by the modifier of the cell (the last for any above); None: no piece then; or
           pick: expr, pictures: [pictures]  the picture by an expression, as by_mod; or
           cycle: [(picture, ms)] pictures going round by the time of the scene alone, every cell in step
-          dx, dy                 numbers, or expressions of mod, variant and fields: "-mod / 4"
+          dx, dy                 numbers, or expressions of Tcl (expr) of mod, variant and fields: "-$mod / 4.0", rounded, a half
+                                 away from zero; worked out here for all they read, 12 bits of the cell at most
           slot, key
           around: {side: what}   drawn only where its neighbours are so: side up, down, left, right,
                                  up_left, up_right, down_left, down_right; what "empty", a tile, [tiles],
                                  "solid_top" (left, right, bottom, any), and "not " before any of them
           variant: n             drawn only in cells of this variant of decoration
-          when: expr             drawn only where it is not 0: "mod > 0 and variant == 0"
+          when: expr             drawn only where it is not 0: "$mod > 0 && $mark == 0"
           with: side             laid when the grid lays the cell on that side (up, right...), not its own;
                                  its place, its rules are still those of its own cell
           step: n                its turn among the pieces laid with a cell, 0 first (0..255)
@@ -1113,6 +1114,7 @@ class Pack:
         (numbers from 1) and <PREFIX>_<NAME>_SLOT_<slot>.
         """
         from dgx_ge_anim import Expr
+        from dgx_ge_tcl import cell_tables
 
         tile_number = {t["name"]: i + 1 for i, t in enumerate(tiles)}
         sides = {"up": 0, "down": 1, "left": 2, "right": 3, "up_left": 4, "up_right": 5, "down_left": 6, "down_right": 7}
@@ -1134,17 +1136,37 @@ class Pack:
                 raise ValueError(f"tileset {name}: field {n}: bits {first}..{first + bits - 1} of {word}?")
             names[n] = (words[word], first, bits)
 
+        # the expressions in Tcl, each once, worked out in one go
+        asked = {}
+        for t in tiles:
+            for what, those in (("a body", t.get("bodies", [])), ("its opening", [t["opening"]] if t.get("opening") else []),
+                                (None, [pc for pc in t["pieces"] if not isinstance(pc, tuple)])):
+                for one in those:
+                    color = one.get("color")
+                    for value in [one.get(k) for k in ("dx", "dy", "w", "h", "when", "pick")] + [color[1] if isinstance(color, (tuple, list)) else color]:
+                        if isinstance(value, str) and "$" in value:
+                            asked.setdefault(value, f"tileset {name}: tile {t['name']}" + (f": {what}" if what else ""))
+        answers, placed = cell_tables(asked, names), {}
+
         def offset_of(value, where):
-            """A number of a piece, or an expression of mod, variant and fields: (number, the place of the expression or 0xFFFF)."""
+            """A number of a piece, or an expression of mod, variant and fields: (number, the place of its table or 0xFFFF)."""
             if isinstance(value, (int, float)):
                 return int(value), 0xFFFF
+            if "$" in str(value):
+                worked = answers[str(value)]
+                if isinstance(worked, int):
+                    return worked, 0xFFFF
+                if worked not in placed:
+                    placed[worked] = len(exprs)
+                    exprs.extend(worked)
+                return 0, placed[worked]
             e = Expr(str(value), {}, {}, False, where, names, actor=False)
             if e.constant() is not None:
                 from dgx_ge_anim import half_away
                 return half_away(e.constant()), 0xFFFF
             at = len(exprs)
             exprs.extend(e.code())
-            return 0, at
+            return 0, 0x8000 | at
 
         def condition(side, what, where):
             nonlocal tile_list
@@ -1270,6 +1292,8 @@ class Pack:
                                       0xFF if variant is None else variant, pc.get("key", 0), cond_first, len(conds) // 6 - cond_first,
                                       with_side, pc.get("step", 0), draw, color_set, color, pick_e, color_e, fill_w, fill_h, when_e)
                 count += 1
+        if len(exprs) > 0x7FFF:
+            raise ValueError(f"tileset {name}: its expressions take {len(exprs)} bytes, 32767 at most: read fewer bits in them")
         header = struct.pack("<IHHHHHHHHHHHH", TILES_MAGIC, TILES_VERSION, cell_width, cell_height, len(tiles), len(slots), count,
                              len(conds) // 6, len(pictures) // 4, len(tile_list) // 2, len(exprs), len(distinct), len(bodies) // 20)
         images = b"".join(struct.pack("<H", p) for p in distinct)

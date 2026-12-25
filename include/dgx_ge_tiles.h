@@ -82,13 +82,17 @@ extern "C" {
  *   distinct pictures 2 bytes each: a picture of the pack, each once
  *   pictures  4 bytes each: which of the distinct ones (0xFFFF none), ms (of a cycle)
  *   conditions 6 bytes each: side, what (empty, tiles, solid sides; not), value, how many
- *   tiles listed by conditions, 2 bytes each; expressions (dgx_ge_anim.py)
+ *   tiles listed by conditions, 2 bytes each
+ *   tables of the expressions: how many fields of the cell one reads, the width of an answer (0: a bit, 1 or 2 bytes),
+ *             the least answer (2 bytes), 3 bytes a field: its word (0 the modifier, 1 the variant), its first
+ *             bit, how many bits; then the answers less the least, by the number the fields make, the first of
+ *             them its low bits. Expressions are named by the place of their table among these bytes, 0xFFFF none
  *   bodies    20 bytes each: dx, dy, w, h (from the bottom-left point of the cell; dy up is
  *             negative, the body goes up from it and right), their expressions, when, for (the
  *             masks it holds, a bit a mask number; 0: every one); an opening is one of them (for 0)
  */
 #define DGX_GE_TILES_MAGIC   0x53544744u /* "DGTS" */
-#define DGX_GE_TILES_VERSION 9u
+#define DGX_GE_TILES_VERSION 10u
 
 enum {
     DGX_GE_SOLID_TOP    = 1,

@@ -294,9 +294,9 @@ pack.add_tileset("TILES", 8, 8, [
     ]},
     # decoration by fields of the variant: a mark picked by bits 4..5, moved by bits 0..3; a fill of 3 x 2 in color mark + 1
     {"name": "decor", "kind": 9, "pieces": [
-        {"pick": "mark", "pictures": [None, one, four], "dx": "shift", "slot": 0},
-        {"draw": "fill", "size": [3, 2], "dx": 1, "slot": 1, "color": (hero, "mark + 1")},
-        {"image": eight, "slot": 0, "when": "mark >= 2 and not shift == 3"},
+        {"pick": "$mark", "pictures": [None, one, four], "dx": "shift", "slot": 0},
+        {"draw": "fill", "size": [3, 2], "dx": 1, "slot": 1, "color": (hero, "$mark + 1")},
+        {"image": eight, "slot": 0, "when": "$mark >= 2 && $shift != 3"},
     ]},
     # for sight only: a slab that closes its bottom (a ceiling), a door frame that closes its right; neither stops
     {"name": "slab", "kind": 10, "closes": {"bottom": True}, "pieces": []},
@@ -304,7 +304,7 @@ pack.add_tileset("TILES", 8, 8, [
     # bodies: a plate 2 high whose bottom is 2 above the bottom of the cell; a gate, a strip at the right let down as far
     # as its modifier says (8 - mod high), none at all from 6 on (high enough to pass)
     {"name": "plate", "kind": 12, "bodies": [{"dx": 0, "dy": -2, "w": 8, "h": 2}], "pieces": []},
-    {"name": "gate", "kind": 13, "bodies": [{"dx": 6, "dy": 0, "w": 2, "h": "8 - mod", "when": "mod < 6"}], "pieces": []},
+    {"name": "gate", "kind": 13, "bodies": [{"dx": 6, "dy": 0, "w": 2, "h": "8 - $mod", "when": "$mod < 6"}], "pieces": []},
     # a shelf: a slab 2 high at the top of the cell, from its middle to the middle of the next cell (a body reaching out of its cell)
     {"name": "shelf", "kind": 14, "bodies": [{"dx": 4, "dy": -6, "w": 8, "h": 2}], "pieces": []},
     # for a look only (sense ... seen): a thicket, a point through it costs 4; a hedge nothing is seen through
@@ -316,6 +316,40 @@ pack.add_tileset("TILES", 8, 8, [
     # a door: closes nothing, stops nothing; its opening 12 wide (4 into the next cell), 6 - mod high from the bottom
     {"name": "door", "kind": 16, "opening": {"dx": 0, "dy": 0, "w": 12, "h": "6 - mod"}, "pieces": []},
 ], ["back", "front"], fields={"shift": ("variant", 0, 4), "mark": ("variant", 4, 2)})
+# the same expressions in both languages: a tile a pair, a piece each (test_tiles.c looks that they stand in one place)
+pack.add_tileset("PAIRS", 8, 8, [
+    {"name": f"pair{i}", "pieces": [{"image": eight, "slot": 0, "dx": was}, {"image": eight, "slot": 0, "dx": now}]} for i, (was, now) in enumerate((
+        ("-mod / 4", "-$mod / 4.0"),
+        ("shift", "$shift"),
+        ("mark", "$mark"),
+        ("mark + 1", "$mark + 1"),
+        ("mark >= 2 and not shift == 3", "$mark >= 2 && !($shift == 3)"),
+        ("8 - mod", "8 - $mod"),
+        ("mod < 6", "$mod < 6"),
+        ("6 - mod", "6 - $mod"),
+        ("mod * 100 - 12000", "$mod * 100 - 12000"),
+        ("mod / 2", "$mod / 2.0"),
+        ("0 - mod / 2", "0 - $mod / 2.0"),
+        ("mod % 7 - 3", "$mod % 7 - 3"),
+        ("(mod & 0x0F) | (shift & 3)", "($mod & 0x0F) | ($shift & 3)"),
+        ("mod == 3 or shift == 5", "$mod == 3 || $shift == 5"),
+        ("nibble > 6 ? -shift : mark * 3", "$nibble > 6 ? -$shift : $mark * 3"),
+        ("min(shift, 9) - max(mark, 1)", "min($shift, 9) - max($mark, 1)"),
+        ("abs(shift - 8) * 2", "abs($shift - 8) * 2"),
+        ("sin(mod / 10) * 100", "sin($mod / 10.0) * 100"),
+        ("cos(shift) * 30", "cos($shift) * 30"),
+        ("sqrt(mod) * 3", "sqrt($mod) * 3"),
+        ("exp(-shift / 4) * 200", "exp(-$shift / 4.0) * 200"),
+        ("top - shift", "$top - $shift"),
+        ("top * 1000 - 8000", "$top * 1000 - 8000"),
+        ("xor(shift, mark)", "$shift ^ $mark"),
+        ("bits(mod)", "bits($mod)"),
+        ("field(mod, 2, 3)", "($mod >> 2) & 7"),
+        ("nibble * 16 + shift", "$nibble * 16 + $shift"),
+        ("mod - nibble", "$mod - $nibble"),
+        ("0.5 - mark", "0.5 - $mark"),
+        ("shift > 7 ? 0.4 : 0.6", "$shift > 7 ? 0.4 : 0.6")))
+], ["back"], fields={"shift": ("variant", 0, 4), "mark": ("variant", 4, 2), "top": ("variant", 28, 4), "nibble": ("mod", 4, 4)})
 # a thing of pockets: five go into one place; dropped, it lies, kept by the world
 pack.add_anim("KNIFE", """
 stack 5

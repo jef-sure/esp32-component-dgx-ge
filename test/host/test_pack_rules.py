@@ -657,5 +657,68 @@ check(not hasattr(dgx_ge_pack, "no_such_name"), "a name the packer never had")
 r = subprocess.run([sys.executable, "-I", os.path.join(tools, "dgx_ge_music.py"), "none.mml"], capture_output=True, text=True, env={**os.environ, "FM_SYNTHESIZER_DIR": nothing})
 check(r.returncode == 1 and "FM_SYNTHESIZER_DIR" in r.stderr and r.stderr.count("\n") == 1, f"the assembler by its old name, no fm-synthesizer: {r}")
 
+# the expressions of tiles in Tcl ($mod): the packer works them out for all they read, the pack has a table of answers
+TILE_FIELDS = {"lo": ("mod", 0, 4), "hi": ("mod", 4, 4), "tone": ("variant", 4, 2), "wide": ("variant", 8, 12), "wider": ("variant", 8, 13)}
+
+
+def tiles_of(*pieces, bodies=()):
+    """The blob of a set of one tile of pieces, each a picture with more given."""
+    pack = Pack("T")
+    hero = pack.add_set("hero", [(255, 255, 255)])
+    pack.add_image("one", hero, 1, 1, [1], 1)
+    pack.add_tileset("TILES", 8, 8, [{"name": "tile", "bodies": list(bodies), "pieces": [{"image": 0, "slot": 0, **pc} for pc in pieces]}], ["back"], TILE_FIELDS)
+    return dict(pack.blobs)["TILES"]
+
+
+def tables_of(blob):
+    """The expressions' part of the blob, and the places in it the pieces name: (dx, dy, pick, color, when) of each."""
+    version, _, _, tiles, _, pieces, conds, pictures, listed, exprs, distinct, _ = struct.unpack_from("<12H", blob, 4)
+    check(version == 10, f"the version of the tiles: {version}")
+    first = 28 + tiles * 48
+    at = first + pieces * 32 + distinct * 2 + pictures * 4 + conds * 6 + listed * 2
+    return blob[at:at + exprs], [[struct.unpack_from("<H", blob, first + i * 32 + k)[0] for k in (8, 10, 24, 26, 30)] for i in range(pieces)]
+
+
+def answer(part, at, mod, variant=0):
+    """What a table answers in a cell, read as the format is told in dgx_ge_tiles.h."""
+    fields, width, low = struct.unpack_from("<BBh", part, at)
+    index = shift = 0
+    for k in range(fields):
+        word, first, bits = part[at + 4 + 3 * k:at + 7 + 3 * k]
+        index |= ((mod, variant)[word] >> first & ((1 << bits) - 1)) << shift
+        shift += bits
+    answers = part[at + 4 + 3 * fields:]
+    if not width:
+        return low + (answers[index >> 3] >> (index & 7) & 1)
+    return low + int.from_bytes(answers[index * width:(index + 1) * width], "little")
+
+
+part, refs = tables_of(tiles_of({"dx": "$mod / 4", "dy": "round(-$mod / 4.0)"}, {"dx": "$lo - 300 * $hi", "when": "$mod > 3 && $tone == 2"},
+                                {"dx": "$mod / 4", "dy": "-$mod / 4.0"}))
+check(answer(part, refs[0][0], 7) == 1 and answer(part, refs[0][0], 255) == 63, "$mod / 4 of whole numbers")
+check(answer(part, refs[0][1], 2) == -1 and answer(part, refs[0][1], 1) == 0, "a half goes away from zero")
+check(all(answer(part, refs[1][0], m) == (m & 15) - 300 * (m >> 4) for m in range(256)), "a table of two bytes, two fields of a word")
+check(all(answer(part, refs[1][4], m, v << 4) == (m > 3 and v == 2) for m in range(256) for v in range(4)), "a table of bits, of both words")
+check(refs[2][0] == refs[0][0] and refs[2][1] == refs[0][1], f"equal answers are kept once: {refs}")
+part, refs = tables_of(tiles_of({"dx": "$lo + $mod", "dy": "$wide"}))
+check(part[refs[0][0]:refs[0][0] + 7] == bytes((1, 2, 0, 0, 0, 0, 8)) and answer(part, refs[0][0], 0xF3) == 0xF6, "bits read by two names are asked once")
+check(answer(part, refs[0][1], 0, 0xABC00) == 0xABC, "12 bits read")
+part, refs = tables_of(tiles_of({"when": "$lo >= 0", "dx": "3 * $lo - $lo * 3 - 2.5"}))
+check(not part and refs == [[0xFFFF] * 5], f"the same for every cell needs no table: {part} {refs}")
+for what, piece, said_words in (
+        ("the whole variant", {"dx": "$variant"}, ("tile tile", "variant", "field")),
+        ("13 bits", {"dx": "$wider"}, ("tile tile", "13", "12")),
+        ("a division by a field that is 0", {"dx": "8 / $lo"}, ("tile tile", "8 / $lo", "lo = 0", "divide by zero")),
+        ("not a number", {"dx": '$lo > 3 ? "a" : 1'}, ("tile tile", "lo = 4")),
+        ("no answer of 16 bits", {"dx": "$mod * 1000"}, ("tile tile", "$mod * 1000")),
+        ("a field there is not", {"dx": "$nope + 1"}, ("tile tile", "nope", "lo")),
+        ("broken", {"dx": "$lo + "}, ("tile tile", "$lo + ")),
+        ("a name with no $", {"dx": "$lo + tone"}, ("tile tile", "$tone", "dgx_ge_anim_tcl.py")),
+        ("the words of the old language", {"when": "$lo > 1 and $hi > 1"}, ("tile tile", "and", "dgx_ge_anim_tcl.py")),
+        ("never drawn", {"when": "$lo > 15"}, ("tile tile", "never")),
+        ("a pick that is always the same", {"pick": "$lo - $lo", "pictures": [0]}, ("tile tile", "constant"))):
+    refused(f"tiles, {what}", lambda: tiles_of(piece), said_words)
+refused("tiles, a body never there", lambda: tiles_of(bodies=[{"w": 8, "h": "$lo", "when": "$lo > 15"}]), ("a body", "never"))
+
 print("test_pack_rules.py: ok" if not failed else "test_pack_rules.py:\n  " + "\n  ".join(failed))
 sys.exit(1 if failed else 0)

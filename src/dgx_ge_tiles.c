@@ -22,6 +22,7 @@ enum { DRAW_NORMAL, DRAW_CARD, DRAW_SILHOUETTE, DRAW_FILL };
 #define OWN_SET 0xFF
 #define ANY_VARIANT 0xFF
 #define NO_EXPR     0xFFFF
+#define CODED       0x8000 /* of the place of an expression: steps of dgx_ge_expr.h there, no table */
 #define NO_PICTURE  0xFFFF /* by_mod: no piece in this state */
 
 static inline uint16_t u16_at(const uint8_t *p)
@@ -57,6 +58,25 @@ static void find_reach(dgx_ge_tileset_t *set)
         if (sx + cx > set->reach_x) set->reach_x = (uint8_t)(sx + cx);
         if (sy + cy > set->reach_y) set->reach_y = (uint8_t)(sy + cy);
     }
+}
+
+/* Whether an expression a table of the set points at lies in the blob whole: its table of answers, or its steps (CODED). */
+static bool expr_whole(const dgx_ge_tileset_t *set, uint16_t expr)
+{
+    if (expr == NO_EXPR) return true;
+    if (expr & CODED) return (expr & ~CODED) < set->expr_bytes;
+    if (expr + 4u > set->expr_bytes) return false;
+    const uint8_t *r    = set->exprs + expr;
+    unsigned       bits = 0;
+    if (!r[0] || r[1] > 2 || expr + 4u + 3u * r[0] > set->expr_bytes) return false;
+    for (unsigned i = 0; i < r[0]; ++i) {
+        const uint8_t *f = r + 4 + 3 * i;
+        if (f[0] > 1 || !f[2] || f[2] > 16 || f[1] + f[2] > 32) return false;
+        bits += f[2];
+    }
+    if (bits > 16) return false;
+    const uint32_t answers = r[1] ? (uint32_t)r[1] << bits : ((1u << bits) + 7) / 8;
+    return expr + 4u + 3u * r[0] + answers <= set->expr_bytes;
 }
 
 bool dgx_ge_tileset_open(dgx_ge_tileset_t *set, const dgx_ge_pack_t *pack, const void *data, size_t size)
@@ -98,16 +118,12 @@ bool dgx_ge_tileset_open(dgx_ge_tileset_t *set, const dgx_ge_pack_t *pack, const
     for (unsigned i = 0; ok && i < set->pieces; ++i) {
         const uint8_t *r = set->piece_table + i * PIECE_BYTES;
         ok = r[2] && (uint32_t)u16_at(r) + r[2] <= set->pictures && r[3] <= MODE_CYCLE && r[12] < set->slots &&
-             (uint32_t)u16_at(r + 16) + r[18] <= set->conds && (u16_at(r + 8) == NO_EXPR || u16_at(r + 8) < set->expr_bytes) &&
-             (u16_at(r + 10) == NO_EXPR || u16_at(r + 10) < set->expr_bytes) && r[19] <= 8 && r[21] <= DRAW_FILL &&
-             (r[22] == OWN_SET || r[22] < pack->sets) && (u16_at(r + 24) == NO_EXPR || u16_at(r + 24) < set->expr_bytes) &&
-             (u16_at(r + 26) == NO_EXPR || u16_at(r + 26) < set->expr_bytes) && (u16_at(r + 30) == NO_EXPR || u16_at(r + 30) < set->expr_bytes);
+             (uint32_t)u16_at(r + 16) + r[18] <= set->conds && r[19] <= 8 && r[21] <= DRAW_FILL && (r[22] == OWN_SET || r[22] < pack->sets) &&
+             expr_whole(set, u16_at(r + 8)) && expr_whole(set, u16_at(r + 10)) && expr_whole(set, u16_at(r + 24)) &&
+             expr_whole(set, u16_at(r + 26)) && expr_whole(set, u16_at(r + 30));
     }
     for (unsigned i = 0; ok && i < set->bodies; ++i)
-        for (unsigned k = 0; ok && k < 5; ++k) {
-            const uint16_t e = u16_at(set->body_table + i * BODY_BYTES + 8 + 2 * k);
-            ok               = e == NO_EXPR || e < set->expr_bytes;
-        }
+        for (unsigned k = 0; ok && k < 5; ++k) ok = expr_whole(set, u16_at(set->body_table + i * BODY_BYTES + 8 + 2 * k));
     for (unsigned i = 0; ok && i < set->conds; ++i) {
         const uint8_t *r = set->cond_table + i * COND_BYTES;
         ok               = r[0] < 8 && ((r[1] & 0x7F) != TEST_TILES || (uint32_t)u16_at(r + 2) + u16_at(r + 4) <= set->listed);
@@ -233,11 +249,16 @@ static void cell_expr(cell_expr_t *e, cell_t cell)
     e->c        = (dgx_ge_expr_ctx_t){.words = e->words, .word_count = 2};
 }
 
-/* An expression of a piece in a cell, rounded; or 0 without one. */
+/* The answer of an expression of a piece in a cell, a whole number; or 0 without one. */
 static int value_of(const dgx_ge_tileset_t *set, uint16_t expr, const cell_expr_t *e)
 {
     if (expr == NO_EXPR) return 0;
-    return (int)lroundf(dgx_ge_expr_eval(set->exprs + expr, &e->c));
+    if (expr & CODED) return (int)lroundf(dgx_ge_expr_eval(set->exprs + (expr & ~CODED), &e->c));
+    const uint8_t *r = set->exprs + expr, *f = r + 4;
+    uint32_t       n = 0;
+    for (unsigned i = r[0], at = 0; i; --i, at += f[2], f += 3) n |= (e->words[f[0]] >> f[1] & ((1u << f[2]) - 1)) << at;
+    const unsigned over = r[1] == 0 ? f[n >> 3] >> (n & 7) & 1u : r[1] == 1 ? f[n] : u16_at(f + 2 * n);
+    return (int16_t)u16_at(r + 2) + (int)over;
 }
 
 /* The picture a piece shows in a cell: fixed, picked (by an expression, or by the modifier), or of the cycle at the time of the grid. */
