@@ -29,8 +29,9 @@ Its interfaces will still change.
   them.
 - **A scene of layers** and **actors that live by scripts in Tcl**, small
   texts beside their pictures: frames, moves, events, what the buttons do,
-  which script follows which. The packer compiles them, and the board runs them
-  from flash.
+  which script follows which. The rules of a map and the dialogs are written in
+  the same language. The packer compiles them all, and the board runs them from
+  flash.
 - **Tiles with rules**, **collisions by masks**, contacts found at the
   exact moment they happen.
 - **A world that lives on without a viewer**: things lying about, pockets,
@@ -187,28 +188,26 @@ dgx_ge_now_events(4)
 fm_synth_use(fm)
 ```
 
-Scripts in Tcl need three lines in the project's `sdkconfig.defaults`:
+The scripts need one line in the project's `sdkconfig.defaults`:
 
 ```
-CONFIG_DGX_GE_TCL=y
-CONFIG_DGX_GE_ANIM=n
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
 ```
 
-The second leaves out the machine of the older language of scripts, `.anim`: a
-game that has scripts in it goes on working, with that line left out
-([docs/anim-en.md](docs/anim-en.md)). The third is the stack of `app_main`, whose
-loop runs the scripts: ESP-IDF gives it 3584 bytes, too few for the interpreter
-and the calls the game makes in answer. `uxTaskGetStackHighWaterMark(NULL)`, called
-from that loop, tells how many bytes of it were never used. The computer needs more
-for its window, `CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384` in a file
-`sdkconfig.defaults.linux`, which ESP-IDF reads after the other
+It is the stack of `app_main`, whose loop runs them: ESP-IDF gives it 3584 bytes,
+too few for the interpreter and the calls the game makes in answer.
+`uxTaskGetStackHighWaterMark(NULL)`, called from that loop, tells how many bytes of
+it were never used. The computer needs more for its window,
+`CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384` in a file `sdkconfig.defaults.linux`, which
+ESP-IDF reads after the other
 ([docs/workflow-en.md](docs/workflow-en.md#the-scripts-in-the-firmware)).
 
-Tcl needs DGX 0.12.24 or newer.
+The engine needs DGX 0.13 or newer. A game made for 0.8 or older, with scripts in
+`.anim` or dialogs in `.dlg`, goes over by
+[docs/animation-en.md, 21](docs/animation-en.md#21-going-over-from-anim-and-dlg).
 
 A Python script of the game builds its pack with `tools/dgx_ge_pack.py`
-(`Pack`: `add_set`, `add_png`, `add_kinds`, `add_dialog` and the rest, then
+(`Pack`: `add_set`, `add_png`, `add_kinds`, `add_dialogs` and the rest, then
 `write`), which gives the pack and its header. The game opens the pack with
 `dgx_ge_pack_open()`, its scripts with `dgx_ge_scripts_open()`, and builds its
 scene from it. A game with fonts of its own names them in its script
@@ -222,7 +221,7 @@ dgx_fonts_rules(../fonts.rules)
 ```
 
 The tools lie in `managed_components/jef-sure__dgx-ge/tools/`. They need
-Python 3 and Pillow, and for scripts in Tcl a C compiler of the computer (`cc`);
+Python 3 and Pillow, and for the scripts a C compiler of the computer (`cc`);
 fonts made for a board need FreeType's headers and fontconfig as well. The
 samples and the songs of a pack are made by the tools of fm-synthesizer. A
 build tells the packer where it is; run by hand, the packer looks beside the
@@ -251,9 +250,8 @@ In English and in Russian:
   how the engine is built and how a game is made on it, for someone who has
   never made one;
 - [docs/animation-en.md](docs/animation-en.md) ([по-русски](docs/animation-ru.md)):
-  how to write the scripts of actors in Tcl, for someone who does not know it;
-- [docs/anim-en.md](docs/anim-en.md) ([по-русски](docs/anim-ru.md)):
-  the older language of scripts, `.anim`, for games that have it;
+  how to write the scripts of actors, the rules of maps and the dialogs in Tcl, for
+  someone who does not know it;
 - [docs/workflow-en.md](docs/workflow-en.md) ([по-русски](docs/workflow-ru.md)):
   the way of a game from its data, whatever made them, to the board;
 - [docs/host-en.md](docs/host-en.md) ([по-русски](docs/host-ru.md)):

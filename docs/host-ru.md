@@ -482,9 +482,9 @@ jef-sure/boards 0.0.x: остальное сказано в разделе 4.
 **`the pack of the game could not be made`.** Упаковщик упал при
 конфигурации. Его собственное сообщение чуть выше, обычно опечатка в
 скрипте или пропавшая картинка, с файлом и строкой; или у системного
-python3 нет Pillow (`sudo apt install python3-pil`); или, если скрипты на
-Tcl, на компьютере нет компилятора C (`cc`) либо DGX старее, чем им нужно
-(`the scripts in Tcl need DGX 0.12.24 or newer …`); или в пакете есть звуки
+python3 нет Pillow (`sudo apt install python3-pil`); или на
+компьютере нет компилятора C (`cc`) либо DGX старее, чем нужно скриптам
+(`the scripts in Tcl need DGX 0.13 or newer …`); или в пакете есть звуки
 или музыка, а упаковщик не нашёл fm-synthesizer (`no fm-synthesizer beside
 the engine …`: [workflow-ru.md, 2.1](workflow-ru.md#21-свой-скрипт-на-python)).
 

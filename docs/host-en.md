@@ -482,9 +482,9 @@ is no desktop to open a window on: set `SDL_VIDEODRIVER=dummy`.
 **`the pack of the game could not be made`.** The packer failed as the
 build was configured. Its own message is just above, usually a typo in a
 script or a missing picture, named with its file and line; or the
-system's python3 has no Pillow (`sudo apt install python3-pil`); or, with
-scripts in Tcl, there is no C compiler of the computer (`cc`), or DGX is older
-than those scripts need (`the scripts in Tcl need DGX 0.12.24 or newer …`);
+system's python3 has no Pillow (`sudo apt install python3-pil`); or there is
+no C compiler of the computer (`cc`), or DGX is older than the scripts need (`the
+scripts in Tcl need DGX 0.13 or newer …`);
 or, with sounds or music, the packer does not find fm-synthesizer (`no
 fm-synthesizer beside the engine …`: [workflow-en.md,
 2.1](workflow-en.md#21-a-script-of-your-own)).

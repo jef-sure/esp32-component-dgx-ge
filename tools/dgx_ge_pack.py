@@ -1335,7 +1335,7 @@ class Pack:
 
     def add_timer(self, name, once=None, every=None, until=None, reset="never", event=None, start=None):
         """
-        A timer of the game (include/dgx_ge_timers.h), by its name (timer(NAME) in expressions reads its milliseconds):
+        A timer of the game (include/dgx_ge_timers.h), by its name ([timer ms NAME] in scripts reads its milliseconds):
           once="5s"                 goes off once, so long after its start;
           every="1s"                every so often, until it is stopped;
           every="500ms", until="10s"  every so often, no longer than so long from its start;
@@ -1702,9 +1702,9 @@ class Pack:
         (a setting, a score, the state of the game's rules), the value it begins with a whole 32-bit number. Numbered in
         the order declared; the header names them, <PREFIX>_GAME_VAR_<NAME> and <PREFIX>_GAME_VAR_COUNT; the blob
         VARIABLES (added when the pack is written) holds the values they begin with. Scripts and dialogs read it as
-        game_var.<name>, scripts write it (set, add game_var.<name>), dialogs' controls edit it: declared before the
-        animations and dialogs that name it. A name once; not a name of a constant (add_constants), of a number of the
-        game (add_game) or of a question to the game an animation declares (game <name>): one name, one thing.
+        $::game(<name>) and write it (set, incr), a line of a dialog shows it as {game_var.<name>}, its settings edit it:
+        declared before the kinds and dialogs that name it. A name once; not a name of a constant (add_constants), of a
+        number of the game (add_game) or of a question to the game a kind declares (enum game <name>): one name, one thing.
         """
         whole = not isinstance(value, bool) and (isinstance(value, int) or isinstance(value, float) and value.is_integer())
         if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) or not whole or not -2 ** 31 <= value < 2 ** 31:

@@ -26,9 +26,9 @@ in [host-en.md](host-en.md), and the smallest whole game is the example
 The way described here was checked by following it from nothing: two small
 games, one with a pack script of its own and one with an editor's document,
 were built and run on the computer with nobody at it, and both were built for
-the CYD with ESP-IDF 6.0.1. Their scripts were in the older language `.anim`
-then; those shown here say the same in Tcl, and the packer made the packs whose
-sizes and errors are quoted. The other output quoted below comes from those runs,
+the CYD with ESP-IDF 6.0.1. Their scripts and dialogs were in the languages the
+engine had up to 0.8 then; those shown here say the same in Tcl, and the packer made
+the packs whose sizes and errors are quoted. The other output quoted below comes from those runs,
 made on the engine's own board of the computer before the boards became
 jef-sure/boards', and from `examples/hello` on jef-sure/boards 0.0.5, the
 same again on 0.1.4 (long paths shortened to `…`). On
@@ -57,11 +57,11 @@ computer, and not run on the boards.
 | --- | --- | --- | --- |
 | pictures and sets | PNGs of a palette; a set is pictures that share colors (15 for 4-bit pictures, up to 255 for 8-bit ones), value 0 transparent | a table of sets, a table of pictures, their pixels | `dgx_ge_pack_image`, `dgx_ge_pack_set_colors` (`dgx_ge_pack.h`) |
 | origins, masks, points | where a picture stands; its zones for collisions (index 0..15); its named points (a hand) | in the picture's record; tables of masks and points; which masks meet | `dgx_ge_pack_masks`, `dgx_ge_pack_point`, `dgx_ge_pack_meets` |
-| scripts of actors | a file `<KIND>.tcl` a kind: its scripts, events, params, rules ([animation-en.md](animation-en.md)); or `<KIND>.anim`, the older language ([anim-en.md](anim-en.md)) | a blob a kind; the code of all kinds in Tcl in one blob `SCRIPTS` | `dgx_ge_scripts_open` once, then `dgx_ge_kind` |
+| scripts of actors | a file `<KIND>.tcl` a kind: its scripts, events, params, rules ([animation-en.md](animation-en.md)) | a blob a kind; the code of all kinds and dialogs in one blob `SCRIPTS` | `dgx_ge_scripts_open` once, then `dgx_ge_kind` |
 | tilesets | tiles of pictures with their rules (solid sides, pieces drawn by neighbours, lives of cells) | a blob a set | `dgx_ge_tiles.h` |
 | scenes | layers, pictures on them, actors, zones, entries, grids of tiles | a blob `SCENE_<NAME>` a scene | `dgx_ge_layout.h` |
-| the scene graph and maps | which scene leads where; a map's rules (a script); its links (a plate opens a gate) | blobs `<GRAPH>`, `<GRAPH>_<MAP>_LINKS`; the rules are a kind | `dgx_ge_graph.h`, `dgx_ge_links.h` |
-| dialogs and translations | `.dlg` texts; `.po` files of the language chosen | a blob a dialog, the strings in one blob `STRINGS` | `dgx_ge_dialog.h`, `dgx_ge_talk_view.h` |
+| the scene graph and maps | which scene leads where; a map's rules (a kind); its links (a plate opens a gate) | blobs `<GRAPH>`, `<GRAPH>_<MAP>_LINKS`; the rules are a kind | `dgx_ge_graph.h`, `dgx_ge_links.h` |
+| dialogs and translations | a file `<name>.tcl` a dialog ([animation-en.md, 18](animation-en.md#18-dialogs)); `.po` files of the language chosen | a blob a dialog, the strings in one blob `STRINGS` | `dgx_ge_dialog.h`, `dgx_ge_talk_view.h` |
 | styles, fonts | how a dialog looks; which fonts the game needs | a blob `STYLES`; the font requests in a file beside the pack | `dgx_ge_talk_view.h`; DGX's `&dgx_font_<name>` |
 | the game's numbers | constants, variables, timers, sounds, shows, chases, crops, crowds, text fields | blobs `GAME`, `VARIABLES`, `TIMERS`, `SOUNDS`, `CHASE`, one a show, one a crowd; crops are pictures | `dgx_ge_game.h`, `dgx_ge_timers.h`, `fm_synth_mixer.h` (of fm-synthesizer), `dgx_ge_show.h`, `dgx_ge_chase.h`, `dgx_ge_crowd.h` |
 | raw blobs | bytes only the game makes sense of | a blob | `dgx_ge_pack_blob` |
@@ -91,7 +91,7 @@ same is checked by nobody until it misbehaves.
 ```
   ON THE COMPUTER                                               ON THE BOARD
 
-  PNGs, .tcl, .dlg, .po ──┐
+  PNGs, .tcl, .po ────────┐
   an editor's document ───┼─► the packer (Pack) ─► mygame.pack ──────► the firmware ─► flash, read in place
   numbers of a script ────┘   tools/dgx_ge_pack.py  mygame_pack.h ───► the game's C: numbers by name
                                                     mygame.fonts ────► DGX makes the fonts for the board
@@ -227,29 +227,27 @@ The methods, each described in full in its docstring:
 | `add_point(image, name, x, y, z)` | a named point of a picture (a hand) |
 | `add_constants(**names)` | names of numbers the scripts and dialogs write; the C reads them as `<P>_<NAME>` |
 | `add_kinds(kinds, bases, commands, later)` | the kinds in Tcl, `[(name, path)]`, all of the pack's in one call or several. `bases`: files of classes they share (`superclass`). `commands`: `.tcmd` files that describe commands of the game's own in C ("Commands of your own", section 5). `later`: names the scripts use and the pack gets only after them, `{"talk": ["HELLO"], "timer": […], "exit": […], "music": […]}` |
-| `add_anim(name, text, path)`, `add_anims([...])` | a kind in the older language, `.anim`; kinds that sense one another, together |
-| `add_both(anims, kinds, …)` | kinds of both languages that name one another |
 | `add_tileset(name, w, h, tiles, slots)` | a set of tiles and their rules |
 | `add_links`, `add_graph(Graph)` | a map's links; a graph of scenes (`tools/dgx_ge_graph.py`) |
 | `add_game(**numbers)` | the game's constants, read in C by place |
-| `add_variable(name, value)` | a variable of the game and the value it begins with: `$::game(<name>)` in scripts, `game_var.<name>` in dialogs, `<P>_GAME_VAR_<NAME>` in C; before the scripts and dialogs that name it |
+| `add_variable(name, value)` | a variable of the game and the value it begins with: `$::game(<name>)` in scripts, `{game_var.<name>}` in a line of a dialog, `<P>_GAME_VAR_<NAME>` in C; before the scripts and dialogs that name it |
 | `add_timer(name, once=/every=/until=…)` | a timer of the game |
 | `add_sound(name, wav= or samples=, rate=…)` | a sound by name and number; with no samples, a name only |
 | `add_music(name, text, path, synth=None)` | a music by notes, its text in MML (overview-en.md, 2.16), by name and number (`<P>_MUSIC_<NAME>`); with no text, a name only. `synth`: its synthesizer (`chip`, `nes`, `fm`) unless the text says its own (`#synth`); not given, the project's |
 | `set_music_synth(synth)` | the project's synthesizer of music, `fm` unless said (a document's `synth`) |
 | `add_music_set(name, text, path)` | a set of instruments of the project (`#synth` and instruments only), which a song takes by `#set <name>`; before a ready set of fm-synthesizer (`msx-music`, `chip`) of the same name |
 | `add_show`, `add_crowd`, `add_chase`, `add_crop` | a cut scene, a crowd, how a kind chases, a part of a picture as a picture |
-| `translate(po)`, `add_dialog(text, path)` | the language of the pack; a dialog |
+| `translate(po)`, `add_dialogs(paths, bases, commands, later)` | the language of the pack; the dialogs, a file each, the others as in `add_kinds` |
 | `add_style(name, **fields)`, `add_font(name, …)`, `add_field(name, size)` | how dialogs look; a font the game needs; a text field a dialog edits |
 | `add_blob(name, bytes)` | bytes of the game's own |
 | `add_sprites(json)` | everything an editor's document holds (2.2) |
-| `write(pack, header, sounds_path=None, lines_path=None)` | the pack and its header, both or neither. `lines_path`: the tables of lines of the scripts into a file of their own and not into the pack ([animation-en.md, 16](animation-en.md#16-when-something-is-wrong)) |
+| `write(pack, header, sounds_path=None, lines_path=None)` | the pack and its header, both or neither. `lines_path`: the tables of lines of the scripts into a file of their own and not into the pack ([animation-en.md, 19](animation-en.md#19-when-something-is-wrong)) |
 | `write_fonts`, `write_letters`, `write_pot` | the font requests, the letters printed, the template for translators (section 3) |
 
 The order matters only where one thing names another, and then the packer says
 so: sets before their pictures; pictures and `add_constants` before the scripts
-that name them; a kind's script before the dialogs, tiles (a life), shows,
-crowds and chases that name the kind; `translate` and `add_field` before the
+that name them; a kind before the dialogs, tiles (a life), graphs (a map's rules),
+shows, crowds and chases that name it; `translate` and `add_field` before the
 dialogs; the data blob of a map before its graph. A script's `sound 0` is a
 number, the order of `add_sound`, so a sound added first is sound 0.
 
@@ -278,7 +276,8 @@ mygame/game_data/
   LAND/ground.png
   HERO.tcl                 the scripts of the set HERO (a kind), by the set's name
   scripts/                 what several kinds share: classes for superclass, each in a .tcl
-  dialogs/hello.dlg        the dialogs, every .dlg of this folder
+  LEVEL.tcl                the rules of a map (a kind), by the name the map gives them
+  dialogs/hello.tcl        the dialogs, every .tcl of this folder
   po/ru.po                 the translation, when the pack's language is ru
   sounds/step.wav          the samples of a sound the document names, by its name
   music/theme.mml          the notes of a music the document names (its music)
@@ -316,6 +315,22 @@ A small document of a whole scene:
 }
 ```
 
+And its dialog, `dialogs/hello.tcl`:
+
+<!-- file dialogs/hello.tcl -->
+```tcl
+enum role game hero
+
+oo::class create hello {
+    method start {} {
+        style talk
+        say hero "Hello! I am going for a walk."
+    }
+}
+
+cast hero HERO -name "Hero"
+```
+
 The format in outline, key by key:
 
 | Key | What the packer makes of it |
@@ -333,7 +348,7 @@ The format in outline, key by key:
 | `synth` | the project's synthesizer of music: `"fm"` (unless said), `"chip"` or `"nes"` (`set_music_synth`); a song may say its own (`#synth`) |
 | `screen` | `<PREFIX>_SCREEN_WIDTH`, `_HEIGHT` |
 | `scenes` | a blob `SCENE_<NAME>` each: its paper (`background`, `"#rrggbb"`; none when not given), its music (`music`: a music's name, or `"stop"` for silence; none: what plays goes on; `musicFade`, ms, 500 when not given), layers, objects of type `picture`, `actor` (each with `flip` and `rotation`), `zone`, `entry`, grids of tiles; exits, links, a map |
-| `graph`, `maps` | the graph of scenes and its maps (`add_graph`), a map's rules, a kind whose scripts are `<rules>.tcl` beside the document (or `<rules>.anim`, in the older language) |
+| `graph`, `maps` | the graph of scenes and its maps (`add_graph`), a map's rules, a kind whose scripts are `<rules>.tcl` beside the document |
 
 Keys the packer does not know are left alone, so an editor may keep its own
 there. A few rules a writer of such documents should know:
@@ -353,10 +368,10 @@ there. A few rules a writer of such documents should know:
   `HERO_STAND`, `MYGAME_IMG_HERO_STAND` in the header), the name the scripts use
   too. Scene objects are named in the header by scene and kind:
   `MYGAME_SCENE_ROOM_ACTOR_HERO`.
-- **Scripts.** A set with a `<SET>.tcl` beside the document is a kind, and so is
-  one with a `<SET>.anim`, the older language; a set with both is refused. All of
-  them are added together, so they know each other whatever their order and
-  whatever their language.
+- **Scripts.** A set with a `<SET>.tcl` beside the document is a kind. All of them are
+  added together, so they know each other whatever their order. A file `.anim` or
+  `.dlg`, of the languages the engine had up to 0.8, stops the packer, which names the
+  command that translates it.
 - **Facing.** A scene's `picture` and `actor`, and a show's pictures and
   actors, say how they lie: `"flip": true` mirrored (an actor faces left),
   `"rotation"` then turned clockwise, 0, 90, 180 or 270 degrees (any whole
@@ -434,7 +449,7 @@ other, that the header names no two things alike, that the params an actor
 needs fit the build. And when the engine changes a format, the packer changes
 with it in the same release, while a writer of its own falls behind. So my
 advice is to keep the packer as the one door: generate files the packer reads
-(PNGs, `.tcl` and `.dlg` texts, a document) or call its API from a script,
+(PNGs, `.tcl` texts, a document) or call its API from a script,
 and let it write the bytes.
 
 ### 2.5. What the packer refuses
@@ -447,9 +462,9 @@ the checks of this text:
 ```text
 ValueError: HERO.tcl:13: bad image "HERO_STEPP": must be HERO_STAND, HERO_STEP, LAND_GROUND, or none
 ValueError: HERO.tcl:26: walk on halt is given otherwise at HERO.tcl:25
-dgx_ge_dialog.DialogError: …/game_data/dialogs/hello.dlg: line 2: no kind 'HEROO'
+ValueError: dialogs/hello.tcl:10: bad kind "HEROO": must be HERO, HELLO, any, or cell
 ValueError: …/game_data/mygame.json: no picture step.png of set HERO
-dgx_ge_dialog.DialogError: …/game_data/dialogs/hello.dlg: hello: '{n} Держи стрелку вправо, чтобы идти.' shows {n}, a number the line 'Hold the right arrow to walk.' has not
+ValueError: dialogs/hello.tcl:6: hello: '{n} Привет! Я иду гулять.' shows {n}, a number the line 'Hello! I am going for a walk.' has not
 ```
 
 The first is a typo in a picture's name; the second, two rules that give one
@@ -468,7 +483,7 @@ a line to fix before anything is built.
 
 One mistake of a script gets through: a `$name` misspelt is found when the
 script comes to it. The game's log names the line
-([animation-en.md, 16](animation-en.md#16-when-something-is-wrong)).
+([animation-en.md, 19](animation-en.md#19-when-something-is-wrong)).
 
 What is only likely to be a mistake is a warning, printed by `write`, and the
 pack is made anyway: a color of a PNG that its set does not have, taken as the
@@ -497,7 +512,7 @@ another color, which the artist should draw again in a color of the palette.
 kilobytes of RAM and megabytes of flash, so nothing of the pack is copied:
 `dgx_ge_pack_open` checks its header and keeps a pointer, a picture is a
 pointer to its pixels, a blob a pointer and a size, and the scripts run where
-they lie. The pack of `mygame` with the scene, a dialog and a sound is 4156 bytes.
+they lie. The pack of `mygame` with the scene, a dialog and a sound is 4528 bytes.
 
 **The fingerprints.** The packer writes two numbers into the pack.
 
@@ -521,7 +536,7 @@ begins so:
 ```c
 /* Made by dgx_ge_pack.py: the numbers of mygame.pack. Do not edit. */
 #pragma once
-#define MYGAME_PACK_NAMES 0xb5c001c5u
+#define MYGAME_PACK_NAMES 0xb05167d8u
 
 #define MYGAME_SET_HERO 0
 #define MYGAME_SET_LAND 1
@@ -585,7 +600,7 @@ fewer:
 the number to the whole build, the engine included, for a board and for the
 computer alike. Every actor then costs as much as the pack needs and no more.
 
-With scripts in Tcl the header says two things more, and the same call hands them
+Of the scripts the header says two things more, and the same call hands them
 on: how many local names a script keeps, 5 bytes each in every actor
 (`MYGAME_ACTOR_CELLS`), and which commands the scripts call
 (`MYGAME_TCL_COMMANDS`). The firmware gets those commands and no others.
@@ -601,7 +616,7 @@ size 8pt
 mono 1
 text mygame.letters
 $ cat main/assets/mygame.letters
- ,.ГДабвдежийклопрстучы
+ !.ГПЯвгдеийлортуья
 ```
 
 ---
@@ -667,7 +682,7 @@ After one changed line of `HERO.tcl`, `idf.py build` shows:
 
 ```text
 [0/1] Re-running CMake...
-mygame.pack: 4156 bytes
+mygame.pack: 4528 bytes
 …
 [7/13] Building C object esp-idf/main/CMakeFiles/__idf_main.dir/main.c.obj
 ```
@@ -710,8 +725,7 @@ the engine (the whole of the loop and its reasons are in
    document laid it (`dgx_ge_layout_open`, `dgx_ge_layout_scene`).
 5. **Scripts, kinds and actors**: the scripts of the pack are opened by one call,
    `dgx_ge_scripts_open`, and given to the kinds ("The scripts", below). A kind is
-   the blob of its name: `dgx_ge_kind` gives it, opened once, whichever language
-   it is in. A game of one actor may do without the store of kinds:
+   the blob of its name: `dgx_ge_kind` gives it, opened once. A game of one actor may do without the store of kinds:
    `dgx_ge_scripts_kind(&scripts, &anim, MYGAME_BLOB_HERO)`.
    `dgx_ge_actor_start(&hero, anim, MYGAME_HERO_SCRIPT_STAND, x, y, now)`, or
    `dgx_ge_layout_actor_start(&room, MYGAME_SCENE_ROOM_ACTOR_HERO, &hero, &kinds,
@@ -729,10 +743,10 @@ the engine (the whole of the loop and its reasons are in
    (`DGX_GE_ANIM_SOUND`), a signal (`DGX_GE_ANIM_SIGNAL`), a shot, an actor
    that appears or vanishes, a timer started. The game does what only it can.
 
-The heart of the game of 2.2 (the whole file is about 150 lines). With the hero's
-scripts in `.anim` the whole game was built and run. With the scripts in Tcl this
-code was built and run on the computer, with stubs in place of the board and no
-sound. The lines that open the scripts are told of under the next heading:
+The heart of the game of 2.2 (the whole file is about 150 lines). It was built and
+run on the computer on 0.8, with stubs in place of the board and no sound; the line
+`hello.scripts` has come since. The lines that open the scripts are told of under the
+next heading:
 
 ```c
 #include "assets/mygame_pack.h"
@@ -792,6 +806,7 @@ void app_main(void)
     dgx_ge_talk_view_init(&view, styles, size, frame, fonts, MYGAME_FONT_COUNT);
     dgx_ge_talk_view_fonts(&view, made);
     /* … dgx_ge_strings_open (MYGAME_BLOB_STRINGS), dgx_ge_dialog_open (MYGAME_BLOB_HELLO) */
+    hello.scripts = &scripts;
     dgx_ge_actor_t *const cast[1] = {[MYGAME_HELLO_ROLE_HERO] = &hero};
     /* the talk's moment and the world's: one and the same here, nothing stops the world */
     dgx_ge_talk_start(&talk, &hello, &(dgx_ge_cast_t){.roles = cast}, MYGAME_STYLE_TALK, now, now, say, NULL);
@@ -847,6 +862,7 @@ kinds.scripts = &scripts; /* before the first kind is asked for */
   `scripts:`.
 - `kinds.scripts` is set before anything asks for a kind. A kind that could not be
   opened is remembered as such and not tried again.
+- A dialog is given the same scripts once it is open, `hello.scripts = &scripts`.
 
 **Commands of your own.** A script can call C of the game: the command is
 described in a file `.tcmd`, as those of the engine are in `src/tcl/`, and the
@@ -979,11 +995,9 @@ dgx_fonts_scale(1)
 dgx_fonts_rules(../fonts.rules)
 ```
 
-`sdkconfig.defaults` has, for scripts in Tcl:
+`sdkconfig.defaults` has, for the scripts:
 
 ```
-CONFIG_DGX_GE_TCL=y
-CONFIG_DGX_GE_ANIM=n
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
 ```
 
@@ -993,12 +1007,12 @@ and `sdkconfig.defaults.linux`, which ESP-IDF reads after it for the computer:
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
 ```
 
-`main/idf_component.yml` (the line of DGX is there for scripts in Tcl):
+`main/idf_component.yml`:
 
 ```yaml
 dependencies:
   jef-sure/dgx-ge: "*"
-  jef-sure/dgx: "^0.12.24"
+  jef-sure/dgx: "^0.13.0"
   jef-sure/boards: "^0.2.3"
 ```
 
@@ -1009,9 +1023,8 @@ Why each piece:
 | `sdkconfig.defaults.<board>`, by `BOARD` | DGX builds only what the `sdkconfig` turns on; jef-sure/boards turns on the board's display, its bus and driver, and the engine its virtual screens. The board's file comes before the game's own, which may change what it says ([overview-en.md, 2.17](overview-en.md#217-the-board)) |
 | `MYGAME_ENGINE` as a property of the build | `main/CMakeLists.txt` is also read early, only to learn what `main` requires. In that early reading a component's properties are not there yet (`idf_component_get_property` on the engine fails), but a property of the build is |
 | `dgx_ge_di.cmake` | the touch of the display as the game's, the pad and the keyboard on it (`DGX_GE_DI_SRCS`: a file of `main`'s build directory that includes the engine's, so that `main` builds no file of the engine's directory, which ESP-IDF 6 would warn of). On a board without touch the same functions with nothing behind them |
-| `dgx_ge_embed_pack` | the pack in the firmware's flash; `mygame.pack` gives the symbols `_binary_mygame_pack_start` and `_end`. Scripts in Tcl run where they lie and need an address divisible by 4, which this call gives. (`EMBED_FILES` of `idf_component_register`, the way of older games, does not promise one; it still serves a pack with no script in Tcl) |
+| `dgx_ge_embed_pack` | the pack in the firmware's flash; `mygame.pack` gives the symbols `_binary_mygame_pack_start` and `_end`. The scripts run where they lie and need an address divisible by 4, which this call gives. (`EMBED_FILES` of `idf_component_register`, the way of older games, does not promise one) |
 | `dgx_ge_params_of_pack` | from the header (section 3), for the whole build: the params an actor keeps, the local names of its scripts, the commands the firmware carries. After `idf_component_register` |
-| `CONFIG_DGX_GE_TCL`, `CONFIG_DGX_GE_ANIM` | the machines of scripts the firmware carries ("The scripts in the firmware", below) |
 | `CONFIG_ESP_MAIN_TASK_STACK_SIZE` | the stack of `app_main`, which runs the scripts: 8 KB on a chip, more on the computer (there as well) |
 | `dgx_ge_now_events` | `DGX_GE_ANIM_NOW_EVENTS` for the whole build: how many `now` events the game may send to an actor from that actor's own step, taken in turn ([animation-en.md, 7](animation-en.md#7-events)); 2 bytes a place in every actor; 1 to 255, 4 if not said. The number is written out so the reader sees where it is set |
 | `fm_synth_use` | a call of fm-synthesizer, `FM_SYNTH_<NAME>=1` for the whole build: the synthesizers of music the firmware carries (`chip`, `nes`, `fm`, those the songs play on; overview-en.md, 2.16); the others are not in the flash, a song of one of them plays nothing. FM alone if not said; written out so the reader sees where it is set |
@@ -1028,7 +1041,7 @@ ESP-IDF 5: `idf.py -B build/cyd_s028r -D SDKCONFIG=build/cyd_s028r/sdkconfig
 its touch and its sound included:
 
 ```text
-hello.bin binary size 0x97080 bytes. Smallest app partition is 0x100000 bytes. 0x68f80 bytes (41%) free.
+hello.bin binary size 0x9e010 bytes. Smallest app partition is 0x100000 bytes. 0x61ff0 bytes (38%) free.
 ```
 
 **Another board, or several.** `board_select.py` names them all at once
@@ -1069,33 +1082,11 @@ component manager then does not find `jef-sure__dgx-ge`.
 
 ### The scripts in the firmware
 
-Two settings say which machines of scripts the firmware carries (`idf.py
-menuconfig`, or `sdkconfig.defaults`):
-
-| Setting | Unless said | What it is |
-| --- | --- | --- |
-| `CONFIG_DGX_GE_TCL` | off | scripts in Tcl. It turns on the interpreter of DGX |
-| `CONFIG_DGX_GE_ANIM` | on | scripts in the older language, `.anim`. It can be turned off only with Tcl on, and goes away in 0.9.0 |
-
-`examples/hello` for the CYD, `hello.bin`:
-
-| | Bytes |
-| --- | --- |
-| its robot in `.anim`, Tcl off | 462 496 |
-| its robot in Tcl, `.anim` off | 618 624 |
-| its robot in Tcl, both on | 635 808 |
-
-So the first script in Tcl costs about 156 KB of flash, the interpreter and the
-commands the scripts call; what comes after costs its own text. The firmware has
-only the commands that the scripts of its pack call. With every command of Tcl
-and the engine `hello` would take 865 104 bytes.
-
-A game with kinds of both languages has both on. One whose kinds are all in Tcl
-turns `.anim` off. A setting that does not fit the pack stops the build:
-
-```text
-#error "the scripts of this pack are in Tcl, the build runs none: CONFIG_DGX_GE_TCL=y"
-```
+The scripts are run by the interpreter of DGX, and the firmware has it with only
+those of its commands and the engine's that the scripts of the pack call: that is what
+`dgx_ge_params_of_pack` hands on. `examples/hello` for the CYD is 647 184 bytes, and
+about 150 KB of them are the interpreter and the commands. What scripts come after
+cost their own text.
 
 **Faster steps.** The actors step once a tick. The drawing between two ticks
 pushes their code out of the instruction cache, so every tick reads it from flash
@@ -1123,7 +1114,7 @@ little. An ESP32 at 240 MHz, flash at 80 MHz and four lines, `-O2`, medians:
 An ESP32 has 128 KB of IRAM apart from the heap, so the heap stays as it was; when
 it is not enough, the build stops with `IRAM0 segment data does not fit`. On an
 ESP32-S3, S31 or P4 the memory is taken from the heap. The engine's part is up to
-18 KB, when the scripts call every command. Scripts in `.anim` gain nothing.
+18 KB, when the scripts call every command.
 
 With Wi-Fi both do not fit on an ESP32 as ESP-IDF sets it: `hello` with a station
 is 17 KB over. Wi-Fi keeps code of its own in IRAM, for the speed of the network.
@@ -1165,13 +1156,11 @@ needs a stack of its own size, 16384 (words of 8 bytes there), for SDL.
 stands once more in `sdkconfig.defaults.linux`, which ESP-IDF reads last. An
 `sdkconfig.<board>` made before keeps the old number: delete it.
 
-**DGX.** Scripts in Tcl need DGX 0.12.24 or newer. With an older one the build
-stops and says `scripts in Tcl need DGX 0.12.24 or newer`. The packer says it too,
-with the folder of that DGX, or, of one that has no Tcl compiler to build at all,
-`the DGX in … has no compiler of Tcl (tools/dgx_tclc_build.py): the scripts of
-kinds in Tcl need DGX 0.12.24 or newer`. The engine asks the registry for 0.12.25 or
-newer, so an older one is met only where DGX is a copy of a checkout in the
-project's `components/`, or the build is not of ESP-IDF.
+**DGX.** The engine needs DGX 0.13 or newer and asks the registry for it, so an older
+one is met only where DGX is a copy of a checkout in the project's `components/`, or
+the build is not of ESP-IDF. The build then stops: `DGX-GE needs DGX 0.13 or newer
+(jef-sure/dgx), and this build has an older one`. The packer says it too, with the
+folder of that DGX.
 
 ### The pack in a partition of its own
 
@@ -1309,30 +1298,6 @@ frames. The game of 2.2, the right arrow held for twelve seconds, logged
 `the goal, after 40 strides` as the hero reached the zone the document
 placed.
 
-**The scripts in words.** `tools/dgx_ge_explain.py` retells scripts in the older
-language, `.anim`, as text (it does not read Tcl). It is a quick way to see what
-such a script really says, or to show it to someone who does not read the
-language:
-
-```text
-$ python3 tools/dgx_ge_explain.py --lang en game_data/HERO.anim
-## HERO
-**Params:** `strides` — starts at 0
-
-### States
-
-- **stand**: 1 frame HERO_STAND, 500 ms; round and round.
-- **walk**: “stride”: 1 frame HERO_STEP, 120 ms; STEP forward; 1 frame HERO_STAND, 120 ms; STEP forward; strides += 1; a signal to the game 1; sound 0; may be broken off here; repeats from “stride”.
-
-### Transitions
-
-- `go`: stand → walk, at once
-- `halt`: walk → stand, at a branch point
-```
-
-Given several files, it tells the events between the kinds too: who sends
-each, who answers it. `--help` prints its usage.
-
 **Translations.** The dialogs are written in one language, their msgids. The
 pack script writes `mygame.pot`, every line in its dialog's context. A
 translation is an ordinary gettext `.po`: `msginit -i mygame.pot -l ru -o
@@ -1345,7 +1310,7 @@ document), so a pack is of one language; a game in two languages is two packs,
 or two builds. Two packs in one firmware are made of the same scripts and dialogs
 and differ in their texts alone, so their header is the same: `main/CMakeLists.txt`
 embeds both and calls `dgx_ge_params_of_pack` once, with either header. Two packs
-of different scripts in Tcl cannot be in one build, and a second call says so.
+of different scripts cannot be in one build, and a second call says so.
 
 **Fonts.** A game names the fonts it needs (`add_font`) and the packer
 writes them as DGX's requests, with the letters the pack can print. DGX makes
@@ -1375,7 +1340,7 @@ after a change of the data. The same data packed again keep it, and the saves.
 
 | Where | What you see | Why, what to do |
 | --- | --- | --- |
-| the packer | `AnimError`, `DialogError`, `ValueError` with a file and a line | a name that does not exist, two rules in conflict, a missing picture (2.5); fix the data |
+| the packer | `ValueError` with a file and a line | a name that does not exist, two rules in conflict, a missing picture (2.5); fix the data |
 | the packer | `ModuleNotFoundError: No module named 'PIL'` | the pack script ran under ESP-IDF's Python; run it with the system's `python3`, and let the build find that one (section 4) |
 | the packer | `ValueError: set SHIP: no palette 'c64'; there are gameboy, nes, pico8` | a set names a palette neither the project (a document's `palettes`) nor the engine (`tools/palettes/`) has: take one of those named, or add it to the document's `palettes` |
 | the packer | `ValueError: sound STEP twice` | samples given to one sound twice (by two `add_sound` calls with samples); a sound the document only names takes them once (2.3) |
@@ -1384,27 +1349,29 @@ after a change of the data. The same data packed again keep it, and the saves.
 | the build, configuring | `include could not find requested file: …/dgx_ge_di.cmake` | the engine is not where `MYGAME_ENGINE` points: no folder of it in `components/`, and nothing downloaded yet, or an engine older than this document, whose boards were its own |
 | the build, configuring | `no sdkconfig.defaults.<board> here: run board_select.py <board> . of jef-sure/boards` | the board named is not among the project's: `board_select.py <board> .` |
 | the build, configuring | `the board <board> was asked for, but the configuration chose …` | the `sdkconfig` in `build/<board>` is another board's, or the build was not started by the board's preset: remove that `sdkconfig`, build with `idf.py --preset <board> build` |
-| the packer | `ValueError: HERO.tcl:13: …` | a mistake in a script, with its line ([animation-en.md, 16](animation-en.md#16-when-something-is-wrong)) |
-| the packer | `ValueError: the scripts in Tcl need DGX 0.12.24 or newer, and … is older: …`, or `ValueError: the DGX in … has no compiler of Tcl (tools/dgx_tclc_build.py): the scripts of kinds in Tcl need DGX 0.12.24 or newer` | the DGX in that folder is older than the engine needs for Tcl: take a newer one (section 6) |
+| the packer | `ValueError: animation HERO: scripts and dialogs are in Tcl from 0.9 on: python3 …` | a script or a dialog in a language the engine had up to 0.8: the command there translates it ([animation-en.md, 21](animation-en.md#21-going-over-from-anim-and-dlg)) |
+| the packer | `ValueError: HERO.tcl:13: …` | a mistake in a script, with its line ([animation-en.md, 19](animation-en.md#19-when-something-is-wrong)) |
+| the packer | `ValueError: the scripts in Tcl need DGX 0.13 or newer, and … is older: …`, or `ValueError: the DGX in … has no compiler of Tcl (tools/dgx_tclc_build.py): the scripts of kinds in Tcl need DGX 0.13 or newer` | the DGX in that folder is older than the engine needs for Tcl: take a newer one (section 6) |
 | the packer | `ValueError: HERO.tcl:18: bad field "lives" of game: the pack declares no variables of the game: …` | the script names a variable of the game the pack has not: `add_variable` before the scripts, or the document's `variables` |
 | the packer | `ValueError: the compiler of the scripts in Tcl cannot be kept in … (Permission denied): …` | the packer builds DGX's compiler once and keeps it in `~/.cache/dgx-ge`; where that cannot be written, name another folder: `XDG_CACHE_HOME=<folder>` |
-| the build, configuring | `dgx_ge_params_of_pack(…): the pack has scripts in Tcl, and the configuration … is not read before project()` | the call stands in the project's `CMakeLists.txt`: move it to `main/CMakeLists.txt`, after `idf_component_register` |
-| the build, configuring | `dgx_ge_params_of_pack(…): … is told already, and a build has one pack with scripts in Tcl` | two packs with scripts in one build: one pack of them all; packs of the same scripts in several languages need one call (section 7) |
+| the build, configuring | `dgx_ge_params_of_pack(…): call it from main/CMakeLists.txt, after idf_component_register()` | the call stands in the project's `CMakeLists.txt`, or before the component is registered |
+| the build, configuring | `dgx_ge_params_of_pack(…): the pack is made by an engine older than 0.9: pack it again` | a pack and its header made before the engine was changed: run the pack script |
+| the build, configuring | `dgx_ge_params_of_pack(…): … is told already, and a build has one pack with scripts; …` | two packs with scripts in one build: one pack of them all; packs of the same scripts in several languages need one call (section 7) |
 | the packer | `ValueError` that names `DGX_DIR` | the packer was run by hand and does not know where DGX is: `DGX_DIR=<dgx> python3 tools/pack.py …` |
 | the packer | `ValueError: no fm-synthesizer beside the engine (…): FM_SYNTHESIZER_DIR says where it is; …` | the pack has sounds or music, and the packer, run by hand or by a command of the build, does not know where fm-synthesizer is: `FM_SYNTHESIZER_DIR=<fm-synthesizer> python3 tools/pack.py …` (2.1; for a command of the build, section 4) |
-| compiling | `#error "the scripts of this pack are in Tcl, the build runs none: CONFIG_DGX_GE_TCL=y"`, or one that names `CONFIG_DGX_GE_ANIM=y` | the pack has scripts of a language whose machine is turned off (section 6) |
 | compiling | `#error "the actors of this pack keep N params, the build fewer (DGX_GE_ANIM_PARAMS)…"` | the build was not told the pack's params: `dgx_ge_params_of_pack` in `main/CMakeLists.txt` |
 | compiling | `MYGAME_…` undeclared | a name changed in the data: the header follows the data, the code must follow too |
 | linking | `undefined reference to '_binary_my_game_pack_start'` | the symbols come from the embedded file's name: `mygame.pack` gives `_binary_mygame_pack_start`; a `-` or `.` becomes `_` |
 | running | `the pack does not hold together` (the game's own log after `dgx_ge_pack_open` failed) | the bytes embedded are not a pack of this engine's version: a pack made by an older packer than the engine, or the wrong file embedded |
 | running | `scripts: …` in the log, `dgx_ge_scripts_open` gives `false` | the line says why: the pack at an address not divisible by 4 (`dgx_ge_embed_pack`), variables of the game not opened before, too little memory |
-| running | a kind does not open (`dgx_ge_kind` gives nothing) | the log says why: it is in Tcl and the kinds have no scripts (`kinds.scripts`), it is not of this version, it declares more params than the build keeps, or there is no place left for kinds (`kinds: no place for the kind of blob …`): raise the capacity given to `dgx_ge_kinds_init` |
-| running | an actor freezes, and the log has a line such as `HERO.tcl:14: can't read "stesp": no such variable` | an error in its script, at that line ([animation-en.md, 16](animation-en.md#16-when-something-is-wrong)) |
+| running | a kind does not open (`dgx_ge_kind` gives nothing) | the log says why: the kinds have no scripts to run it (`kinds.scripts`), it is not of this version, it declares more params than the build keeps, or there is no place left for kinds (`kinds: no place for the kind of blob …`): raise the capacity given to `dgx_ge_kinds_init` |
+| running | a talk ends at once, and the log has `a dialog without its scripts: set dialog.scripts, open, before a talk begins` | the line `hello.scripts = &scripts` of section 5 is missing |
+| running | an actor freezes, and the log has a line such as `HERO.tcl:14: can't read "stesp": no such variable` | an error in its script, at that line ([animation-en.md, 19](animation-en.md#19-when-something-is-wrong)) |
 | running | an actor stands still | it is not moved on (`dgx_ge_actor_advance` with the game's clock), its script holds, or the event sent means nothing where it is (`dgx_ge_actor_event` returns false; its lines `on` decide) |
 | running | an actor is not seen | its set's colors not given to the frame, its layer, a later layer over it, or it is given outside `actors_begin` … `render` ([overview-en.md, If something goes wrong](overview-en.md#if-something-goes-wrong)) |
 | running | text of a dialog missing or with holes | the font was made without those letters: the pack's language changed and the fonts were not made again, or a font is not marked to have the pack's texts |
 | the board | the game resets, or `no memory for the frame` | RAM: fewer actors or layers, a smaller frame, fewer records of the world; measure with `heap_caps_get_free_size` |
-| the board | `A stack overflow in task main has been detected`, or a reset as a script runs | the stack of `app_main` is too small for scripts in Tcl: `CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192` (section 6) |
+| the board | `A stack overflow in task main has been detected`, or a reset as a script runs | the stack of `app_main` is too small for the scripts: `CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192` (section 6) |
 | the board | the display stays black, or the firmware does not start | an ESP32-P4 firmware built for another revision of the chip than the board's: `board_select.py --revision` ([overview-en.md, 2.17](overview-en.md#217-the-board)) |
 
 The build for the computer has its own list of what goes wrong,

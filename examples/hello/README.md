@@ -31,7 +31,7 @@ does is written in Tcl, `game_data/BOT.tcl`: change it in any editor of text.
 | `game_data/sounds/hop.wav` | the chirp of a hop |
 | `tools/pack.py` | the engine's packer over `game_data/`: `main/assets/hello.pack` and `hello_pack.h` (the build runs it) |
 | `CMakeLists.txt`, `main/CMakeLists.txt`, `main/idf_component.yml` | the build, for a board and for the computer |
-| `sdkconfig.defaults`, `sdkconfig.defaults.linux` | the example's own settings of ESP-IDF, after the board's: Tcl on, 8 KB of stack for `app_main`, which runs the scripts; the second for the computer alone, whose window needs more |
+| `sdkconfig.defaults`, `sdkconfig.defaults.linux` | the example's own settings of ESP-IDF, after the board's: 8 KB of stack for `app_main`, which runs the scripts; the second for the computer alone, whose window needs more |
 | `sdkconfig.defaults.<board>`, `CMakePresets.json` | the boards, as `board_select.py` wrote them: not to edit, run it again |
 | `sdkconfig.<board>` | the `sdkconfig` of each board, made by its first build beside its defaults (git ignores it). It keeps what it had when the defaults change: delete it, and the next build makes it anew |
 
@@ -125,7 +125,7 @@ Checkouts serve as well, and those beside the engine's
 the variables. With a checkout of fm-synthesizer there the build takes it too,
 and downloads none.
 
-The firmware has only the commands of Tcl its scripts call; a command more in
+The firmware has only the commands its scripts call; a command more in
 `BOT.tcl` is there after the next build.
 
 ## A game of your own from it

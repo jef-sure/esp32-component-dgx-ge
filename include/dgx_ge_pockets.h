@@ -28,8 +28,8 @@ extern "C" {
  * picked up lying is one thrown, the stack keeps the script it has).
  *
  * The scripts of the one who has them take things out and put them away, at
- * the moment of the move: draw hand SWORD, stow hand; shoot takes the shot
- * from them (none there: none shot); count(KIND) tells how many there are. A
+ * the moment of the move: pocket draw hand SWORD, pocket stow hand; shoot takes the shot
+ * from them (none there: none shot); [pocket count KIND] tells how many there are. A
  * thing drawn is an actor of the pockets, one for each point it may be held
  * at (DGX_GE_ANIM_CARRIED): taken out it lives as one, at the point it was
  * drawn to; put away it is a record again. One let go (release) is free and

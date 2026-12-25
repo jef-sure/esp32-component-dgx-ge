@@ -14,15 +14,15 @@ explained here. When you want more of the language, DGX has a course of it,
 [Tcl basics](https://github.com/jef-sure/esp32-component-dgx/blob/main/docs/tcl-basics-en.md).
 
 This document tells how to write scripts. How a script gets into the pack, what
-the build needs (DGX 0.12.24 or newer among it) and what the C of a game does
+the build needs (DGX 0.13 or newer among it) and what the C of a game does
 with it is in [workflow-en.md](workflow-en.md); the whole engine is in
 [overview-en.md](overview-en.md). The smallest whole game with a script is
 [examples/hello](../examples/hello/README.md): its robot is one file,
 `game_data/BOT.tcl`.
 
-Scripts were written in another language before, in files `.anim`. Games that
-have them go on working; that language is in [anim-en.md](anim-en.md), and
-section 18 tells how to go over.
+Dialogs and the rules of a map are written in the same language, sections 17 and
+18. Up to 0.8 the engine had languages of its own for all this; how a game goes over
+from them is in section 21.
 
 ## Contents
 
@@ -41,10 +41,13 @@ section 18 tells how to go over.
 13. [What the game hears](#13-what-the-game-hears)
 14. [The variables of the game and its answers](#14-the-variables-of-the-game-and-its-answers)
 15. [Lives of cells](#15-lives-of-cells)
-16. [When something is wrong](#16-when-something-is-wrong)
-17. [Names to stay clear of](#17-names-to-stay-clear-of)
-18. [Going over from .anim](#18-going-over-from-anim)
-19. [Where to look further](#19-where-to-look-further)
+16. [Tiles by a formula](#16-tiles-by-a-formula)
+17. [The rules of a map](#17-the-rules-of-a-map)
+18. [Dialogs](#18-dialogs)
+19. [When something is wrong](#19-when-something-is-wrong)
+20. [Names to stay clear of](#20-names-to-stay-clear-of)
+21. [Going over from .anim and .dlg](#21-going-over-from-anim-and-dlg)
+22. [Where to look further](#22-where-to-look-further)
 
 ---
 
@@ -332,7 +335,7 @@ size out by itself. A number that belongs to the game and not to an actor, a
 score, is better a variable of the game (section 14).
 
 **A number too large** is an error, "integer overflow", and so is a division by
-zero. Both stop the script (section 16).
+zero. Both stop the script (section 19).
 
 ## 6. Choosing, repeating, sharing
 
@@ -983,7 +986,7 @@ method writes into params what the script wants to know.
 number that is not 0. **It must be a number.** An `expr` gives one; so does
 `return 1`. `return true` is not a number but an error: the log says `gave no
 finite number` and `sense where: its condition failed`, and the actor stands
-(section 16).
+(section 19).
 
 `[its hp]` is a param of the one looked at, by the name its kind gave it. It works
 in these two methods only. Besides the params there are `its vx`, `its vy`,
@@ -1259,7 +1262,308 @@ with nobody looking, and it is saved with the game in the middle of a script.
 Which kind lives in which tile is said by the tile, `life`; events come from a
 foot, a link, a timer or `cell tell` ([overview-en.md](overview-en.md#210-a-living-world)).
 
-## 16. When something is wrong
+## 16. Tiles by a formula
+
+The tile that shows those spikes. Its pictures rise by the modifier of the cell,
+and there is rust on some of them:
+
+<!-- python -->
+```python
+pack.add_tileset("TRAPS", 16, 16, slots=["back"], fields={"rusty": ("variant", 0, 1)}, tiles=[
+    {"name": "spikes", "life": "SPIKES", "pieces": [
+        {"image": spikes_out, "slot": 0, "dx": 0, "dy": "12 - 4 * $mod", "when": "$mod > 0"},
+        {"image": rust, "slot": 0, "dx": 0, "dy": "12 - 4 * $mod", "when": "$rusty && $mod > 1"}]}])
+```
+
+This is Python, the script that makes the pack: `spikes_out` and `rust` are the
+numbers of two pictures, as `add_png` gave them. A formula stands where a number
+may stand: `dx`, `dy`, `when`, `pick`, the `w` and `h` of a body, the number of a
+color. It is what you would write in the braces of `expr`, and it reads three
+kinds of things:
+
+- `$mod`, the modifier of the cell, 0..255;
+- `$variant`, a number of 32 bits, the decoration of the cell, which stays as the
+  level gives it;
+- the names in `fields`: `"rusty": ("variant", 0, 1)` is one bit of the variant,
+  the lowest.
+
+There is no variable of the game in a tile: a cell is laid anew only when it
+changes, so it would show a value long gone.
+
+The packer works a formula out for every value it can meet and puts the answers
+into the pack as a table. The board looks an answer up and counts nothing. Hence
+its limits:
+
+- One formula reads 12 bits of a cell at most, that is 4096 answers. `$variant` is
+  32 bits at once: name the bits you need in `fields`.
+- An answer is a whole number from -32768 to 32767. A fraction is rounded to the
+  nearest one, a half away from zero.
+- Whole numbers divide to a whole number: `$mod / 4` goes by whole steps,
+  `$mod / 4.0` is rounded.
+
+A table of answers takes a byte for each when they lie close together, two when
+they do not: a formula of `$mod` alone is 263 bytes. The same formula written in
+several places is one table.
+
+A mistake stops the build and names the tile:
+
+```text
+ValueError: tileset TRAPS: tile spikes: '$mood > 0': no $mood in a tile: there are $mod, $variant, $rusty
+ValueError: tileset TRAPS: tile spikes: '$variant > 0' reads 32 bits of its cell, 12 at most; $variant is all of it: name the bits it reads as a field
+```
+
+What else a piece of a tile can do is in
+[overview-en.md, 2.6](overview-en.md#26-tiles-a-level-made-of-cells).
+
+## 17. The rules of a map
+
+The hero has died: where does he begin again? The level is done: what comes next?
+Such things belong to no actor. They are the rules of a map, and they are a kind
+with no pictures:
+
+<!-- file LEVEL.tcl -->
+```tcl
+enum event death end
+
+oo::class create LEVEL {
+    variable deaths
+    constructor {} {set deaths 0}
+
+    method rest {} {hold}
+
+    method died {} {
+        incr deaths
+        if {$deaths % 3} {go checkpoint} else {go start}
+        goto rest
+    }
+
+    method ended {} {go next; hold}
+}
+
+on death rest died now
+on end rest ended now
+```
+
+Two deaths of three lead back to the checkpoint, every third to the start.
+`go checkpoint` leaves by an exit of the map. Where that exit leads is said by the
+graph of scenes, so one `LEVEL` serves many maps:
+
+<!-- python -->
+```python
+from dgx_ge_graph import Graph
+
+world = Graph("WORLD")
+for name in ("cave", "tower"):
+    world.map(name, rules="LEVEL")
+cave, gate, tower = world.scene("cave", 1), world.scene("cave", 2), world.scene("tower", 1)
+world.side(cave, "right", gate)
+world.side(gate, "left", cave)
+world.entry(cave, "start", 40, 183)
+world.entry(gate, "middle", 160, 183)
+world.entry(tower, "start", 20, 183)
+world.exit("cave", "start", cave, "start", "fade")
+world.exit("cave", "checkpoint", gate, "middle", "fade")
+world.exit("cave", "next", tower, "start", "wipe")
+world.exit("tower", "start", tower, "start", "fade")
+world.exit("tower", "checkpoint", tower, "start", "fade")
+world.exit("tower", "next", cave, "start", "wipe")
+world.start(cave, "start")
+pack.add_graph(world)
+```
+
+- `world.map(name, rules="LEVEL")` gives the map its rules, a kind added to the
+  pack before. Each map has params of its own: the deaths in the tower are counted
+  apart from those in the cave.
+- `world.exit("cave", "checkpoint", gate, "middle", "fade")`: from anywhere in the
+  cave the exit `checkpoint` leads into the scene `gate`, to its entry `middle`,
+  through a fade.
+- The exits come after the scripts that name them, so the scripts are told of them
+  beforehand: `pack.add_kinds([("LEVEL", "LEVEL.tcl")], later={"exit": ["start", "checkpoint", "next"]})`.
+  A document of the editor does this itself.
+
+The game tells the rules what has happened, by an event, and learns which exit
+they take ([overview-en.md, 2.10](overview-en.md#210-a-living-world)). The graph
+tells some events itself: a scene entered, a scene left by one of its sides.
+
+Between events the rules hold. They may do what needs no body: count, ask,
+`sound`, `timer start`, `cell tell`, `cell press`, `signal`.
+
+## 18. Dialogs
+
+A dialog is a class too, in a file of its name. It says lines, offers answers, and
+its methods are the places it goes to. A knight at a bridge, `bridge.tcl`:
+
+<!-- file dialogs/bridge.tcl -->
+```tcl
+enum role game knight hero
+enum event strike
+
+oo::class create bridge {
+    variable asked
+    constructor {} {set asked 0}
+
+    method start {} {
+        style talk
+        say knight "Halt! Nobody crosses this bridge."
+        goto Ask
+    }
+
+    method Ask {} {
+        answer "Why?" Why
+        if {[role has hero FLASK]} {answer "Have a drink with me." Drink}
+        answer "Out of my way!" Fight
+        silence 10000 Silent
+        choose hero
+    }
+
+    method Why {} {
+        incr asked
+        if {$asked > 2} {
+            say knight "You ask too much."
+            goto Fight
+        }
+        say knight "The king said so." -ms 2500
+        goto Ask
+    }
+
+    method Drink {} {
+        role give hero FLASK 1 knight
+        say knight "To the king! Go on, nobody saw you." -important
+        signal 3
+    }
+
+    method Silent {} {
+        say knight "Lost your tongue?" -ms 2000
+        goto Ask
+    }
+
+    method Fight {} {
+        say knight "Draw!" -ms 800
+        tell role knight strike
+    }
+}
+
+cast knight KNIGHT -name "Knight" -face KNIGHT_STAND
+cast hero HERO -name "Hero"
+```
+
+It begins with the method `start`. It is over when a method ends with nothing to
+go on to: here after `Drink` and after `Fight`.
+
+**Who takes part.** `enum role game knight hero` names the roles. The first is
+always `game`, the game itself, a voice with no actor; up to 8 follow. A line
+`cast` after the class says of what kind each is, by what name it is shown and
+with what portrait. Which actor plays it the game says as the talk begins.
+
+| Command | What it does |
+| --- | --- |
+| `say knight "Halt!"` | a line. It waits for a button |
+| `say knight "Draw!" -ms 800` | a line that goes on by itself, so long after it is seen whole |
+| `say knight "…" -important` | a line always shown whole: scrolled if it is long, never cut |
+| `answer "Why?" Why` | an answer that leads to a method |
+| `silence 10000 Silent` | nobody has answered for so long: on to that method |
+| `choose hero` | the answers given so far are shown, and this role chooses |
+| `tell role knight strike` | an event to the actor who plays the role |
+| `role give hero FLASK 1 knight` | so many of a kind from the pockets of one into those of another |
+| `[role has hero FLASK]` | how many of a kind the pockets have |
+| `[role param knight hp]` | a param of that actor |
+| `style talk` | how the lines look from here on: a style of the pack |
+
+`goto`, `signal`, `sound`, `music`, `timer`, and the questions of section 14 are
+there too. What moves an actor or shows it is not: a dialog has no body.
+
+**Answers may depend on anything.** They are given one by one, in any `if` or
+loop, and `choose` shows them. 16 at most. With none given the method goes on past
+`choose`.
+
+**What a dialog remembers** is in its `variable`, as with an actor, and lasts as
+long as the talk. `say` and `choose` wait, so they stand in the method itself and
+not in one called by `my`. All that lies between two waits is done at one moment.
+
+**Texts** are written in place, in quotes or braces. They cannot come from a
+variable or be put together: the pack keeps them all, in the language it is made
+for, and translators get them from it. A name in braces is a number:
+
+<!-- lines -->
+```tcl
+say knight "{hp} wound to go" "{hp} wounds to go"
+say game "Your score is {game_var.score}." -ms 2000
+```
+
+`{hp}` is a param of the one who speaks, `{game_var.score}` a variable of the game.
+What `game` says can show the dialog's own variables. A second text is the one for
+many, and a translation gives as many forms as its language has. A line shows up
+to 4 numbers, either params or variables of the game.
+
+**A page of settings** is a dialog as well, `options.tcl`:
+
+<!-- file dialogs/options.tcl -->
+```tcl
+enum role game
+
+oo::class create options {
+    method start {} {
+        style menu
+        setting "Volume" SLIDER volume
+        field "Name" name
+        answer "Back" Back
+        choose game
+    }
+    method Back {} {}
+}
+
+pause
+```
+
+- `pause` after the class: the world stands while this dialog is open.
+- `setting "Volume" SLIDER volume` is a line with a variable of the game and a kind
+  that shows and changes it.
+- `field "Name" name` is a line with a text of the game, typed into on the spot
+  (`Pack.add_field`).
+- `method Back {} {}` does nothing, and so the page is closed.
+
+The kind of a setting is an actor on the line. Its first param is the value. It is
+sent `more` and `less` by the arrows and `activate` by the button:
+
+<!-- file SLIDER.tcl -->
+```tcl
+enum event more less
+
+oo::class create SLIDER {
+    variable value
+    method shown {} {frame SLIDER 100 -n $value; hold}
+    method up {} {if {$value < 3} {incr value}; goto shown}
+    method down {} {if {$value > 0} {incr value -1}; goto shown}
+}
+
+on more shown up now
+on less shown down now
+```
+
+When a value changes, the method is run again from its start up to `choose`, so an
+answer or a setting that depends on another appears at once. That is why nothing
+that leaves a trace may stand before the `choose` of such a page: no line, no
+`tell role`, no `incr`. Questions, answers and `style` may.
+
+**Into the pack.** The dialogs are added after the kinds they name:
+`pack.add_dialogs(["dialogs/bridge.tcl", "dialogs/options.tcl"])`. With a document
+of the editor every `.tcl` of the folder `dialogs/` beside it is a dialog. In the C
+of the game a dialog is given the scripts of the pack once it is open,
+[overview-en.md, 2.12](overview-en.md#212-text-labels-dialogs-fonts).
+
+A mistake in a dialog stops the build as one in a script does:
+
+```text
+ValueError: dialogs/bridge.tcl:15: "Wyh" is no method of its class
+ValueError: dialogs/bridge.tcl:28: {kng}: no such param of knight, a KNIGHT
+ValueError: dialogs/bridge.tcl:50: bad kind "HEROO": no member of enum kind; names alike: HERO, HOVER
+ValueError: dialogs/options.tcl:6: bad variable "loudness": must be score or volume
+```
+
+One found only as the dialog runs, a misspelt `$name` for instance, ends the talk,
+and the log names the line.
+
+## 19. When something is wrong
 
 **The build stops** at a mistake that can be seen in the text, and says where:
 
@@ -1337,7 +1641,7 @@ Keep the `.lines` file of every pack you give away: only the table of the same
 pack fits. `dgx_tclc` is the compiler of DGX. The packer builds it for itself, once,
 into `~/.cache/dgx-ge/`.
 
-## 17. Names to stay clear of
+## 20. Names to stay clear of
 
 The names of the pack, its pictures, masks, points, kinds and constants, are
 values in every script: `$CAT_SIT`, `$WIDTH`. Some surprises come of it.
@@ -1365,41 +1669,54 @@ everyday word (`HAND_R` rather than `HAND`, if a script counts hands), and name
 every param in the line `variable`.
 
 Some names are taken in any case: the fields `x y vx vy now image amount
-rotation`, which can be read and not set, and two names of the pack, `SCRIPTS` and
-`PARAM_NAMES`, which the packer needs for itself.
+rotation`, which can be read and not set, and `SCRIPTS`, which the packer needs for
+itself, so no kind can have it.
 
-## 18. Going over from .anim
+## 21. Going over from .anim and .dlg
 
-Scripts used to be written in a language of the engine's own, in files `.anim`.
-It works as before in all versions 0.8.x, but gets only fixes, and 0.9.0 will not
-have it. New things come to Tcl alone. The old language is described in
-[anim-en.md](anim-en.md).
+Up to 0.8 scripts and the rules of maps were written in a language of the engine's
+own, files `.anim`, dialogs in another, files `.dlg`, and the formulas of tiles in a
+third. 0.9.0 reads none of them. The last version that does is 0.8.1, and its
+[description of them](https://github.com/jef-sure/esp32-component-dgx-ge/blob/0.8.1/docs/anim-en.md)
+stays there.
 
-**A game goes over kind by kind.** Kinds of both languages live in one pack. They
-see one another, hit one another and appear for one another, whichever language
-each is in. One kind is in one language: not `DOG.anim` and `DOG.tcl` together.
+A game goes over whole, in one go. The packer stops at the first file it does not
+read and names the command that translates it:
 
-**A translator does the work of the hands:**
-
-```sh
-python3 tools/dgx_ge_anim_tcl.py DOG.anim -o DOG.tcl
+```text
+ValueError: animation DOG: scripts and dialogs are in Tcl from 0.9 on: python3 …/tools/dgx_ge_anim_tcl.py DOG.anim -o DOG.tcl translates it, Pack.add_kinds adds it
 ```
 
-It keeps the comments. Where Tcl would do something otherwise it writes `# TODO:`
-before the line and says so on the screen: read those places. Then remove
-`DOG.anim`, build, and look at the dog.
+1. **Translate the files**, each into the one beside it, and remove the old ones:
 
-**What is on Tcl now, and what is not:**
+   ```sh
+   python3 tools/dgx_ge_anim_tcl.py DOG.anim -o DOG.tcl
+   python3 tools/dgx_ge_anim_tcl.py bridge.dlg -o bridge.tcl
+   python3 tools/dgx_ge_anim_tcl.py mygame.json -o mygame.json
+   ```
 
-| In Tcl | Still in the old expressions |
-| --- | --- |
-| scripts of actors, their events, buttons, taking | conditions and numbers in dialogs (`.dlg`) |
-| lives of cells | rules of tiles (`mod`, `variant` in a tile set) |
-| rules of maps of the scene graph | |
+   The third is a document of the editor: the formulas of its tiles are translated
+   in place. The comments stay, and so do the texts of a dialog with their
+   translations in `.po`.
+2. **Read the places marked `# TODO:`.** The translator writes one where Tcl does
+   something otherwise, and says so on the screen.
+3. **The rules of maps** given to a graph as a text become a file of a kind: save
+   the text as `LEVEL.anim`, translate it, add the kind before the graph, and give
+   its name, `rules="LEVEL"` (section 17).
+4. **The script that makes the pack**: `add_anim`, `add_anims` and `add_both` become
+   one `add_kinds`, and `add_dialog` with a text becomes `add_dialogs` with paths. Formulas
+   of tiles written there are translated by hand: `mod > 0 and rusty` is
+   `$mod > 0 && $rusty`.
+5. **The C**: `kinds.scripts = &scripts` once the kinds are there, and
+   `dialog.scripts = &scripts` once a dialog is open. The actor of the rules starts
+   from `dgx_ge_kind`, as any other.
+6. **The settings**: `CONFIG_DGX_GE_TCL` and `CONFIG_DGX_GE_ANIM` leave
+   `sdkconfig.defaults`; `CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192` has to be there
+   ([workflow-en.md, 6](workflow-en.md#the-scripts-in-the-firmware)).
 
 **What was, what is:**
 
-| In `.anim` | In Tcl |
+| In `.anim`, `.dlg` | In Tcl |
 | --- | --- |
 | `script run` | `method run {} {…}` |
 | `goto run` at the end of `run` | nothing: a script begins again by itself |
@@ -1427,12 +1744,30 @@ before the line and says so on the screen: read those places. Then remove
 | `music theme 500ms`, `music >= 0` | `music play theme -fade 500`, `[music playing] >= 0` |
 | `keep` | `world keep` |
 | `tell cell c, open` | `cell tell $c open` |
+| `dialog bridge` | `oo::class create bridge {…}` |
+| `roles knight KNIGHT "Knight" face K` | `enum role game knight`, `cast knight KNIGHT -name "Knight" -face K` |
+| `label friend` | `method Friend {} {…}` |
+| `say! knight "Read." 2s` | `say knight "Read." -ms 2000 -important` |
+| `choose hero 8s -> silent` | `silence 8000 Silent`, `choose hero` |
+| `"Yes." if count(FLASK) > 0 -> drink` | `if {[role has hero FLASK]} {answer "Yes." Drink}` |
+| `"Volume" control SLIDER game_var.volume` | `setting "Volume" SLIDER volume` |
+| `"Name" field name` | `field "Name" name` |
+| `tell knight strike` | `tell role knight strike` |
+| `give hero FLASK 1 to knight` | `role give hero FLASK 1 knight` |
+| `end` | nothing: a method that has ended ends the talk |
+| `game_var.score > 9` | `$::game(score) > 9` |
 
-And four things that Tcl does otherwise: whole numbers divide to a whole number;
-a number too large is an error and does not stop at the limit; so is a division by
-zero; and `hit` lines with other commands between them, but no frame, are one set.
+Some things Tcl does otherwise:
 
-## 19. Where to look further
+- whole numbers divide to a whole number;
+- a number too large is an error and does not stop at the limit, and so is a
+  division by zero;
+- `hit` lines with other commands between them, but no frame, are one set;
+- a setting or a field on a page of settings leads nowhere: the page stays, and an
+  answer closes it;
+- a setting changes a variable of the game and not a param of the one who chooses.
+
+## 22. Where to look further
 
 - [`src/tcl/dgx_ge_actor.tcmd`](../src/tcl/dgx_ge_actor.tcmd): every command with
   its words and limits, in the form the compiler reads. Music and timers are in

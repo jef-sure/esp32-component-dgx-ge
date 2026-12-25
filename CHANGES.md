@@ -1,11 +1,125 @@
 # Changes
 
+## 0.9.0 - not released yet
+
+Everything a game says in words is in one language now, Tcl: the rules of maps, the
+dialogs and the formulas of tiles have joined the scripts of actors. The languages the
+engine had of its own, `.anim`, `.dlg` and the expressions of tiles, are gone, and so
+are the names the sound had up to 0.7. It needs DGX 0.13 or newer, hence the minor
+version: a game that asks for `^0.8.1` stays there.
+
+A translator goes over the files; the comments and the texts with their translations
+stay. The scripts, rules, dialogs and tiles of Prince of Persia went through it with
+nothing left to do by hand, and its 55 scenes and 16 levels played as before, to the
+last pixel. This has been tried on the computer and not yet on a board.
+
+### To go over from 0.8
+
+What to do, step by step, with a table of what was and what is, is in
+`docs/animation-en.md`, section 21. In short:
+
+1. `main/idf_component.yml`: `jef-sure/dgx-ge: "^0.9.0"`, `jef-sure/dgx: "^0.13.0"`.
+2. Every file of the older languages through `tools/dgx_ge_anim_tcl.py`: `<KIND>.anim`,
+   `<dialog>.dlg`, the document of the editor for its tiles. Read what it marks
+   `# TODO:`. The packer names the command at the first file it does not read.
+3. The rules of a map given to `Graph.map()` as a text: into the file of a kind,
+   `add_kinds`, and the name of the kind in `rules=`.
+4. In the script of the pack `add_anim`, `add_anims`, `add_both` become `add_kinds`,
+   and `add_dialog` becomes `add_dialogs`, which takes paths. Exits the rules name go
+   into `add_kinds(..., later={"exit": [...]})` unless the pack is made of a document.
+5. In the C `dialog.scripts = &scripts;` after `dgx_ge_dialog_open()`, or the talk is
+   over at once and the log says why; `kinds.scripts = &scripts;` as for any kind in
+   Tcl; the actor of the rules of a map from `dgx_ge_kind()`.
+6. `CONFIG_DGX_GE_ANIM` out of `sdkconfig.defaults` (ESP-IDF warns of a name it does
+   not know); `CONFIG_DGX_GE_TCL` may stay and does nothing. A game that had no script
+   in Tcl adds `CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192`.
+7. The older names of the sound, if they are still there: the table is in 0.8.0,
+   below.
+
+A pack made by an older packer is refused, and the log says to pack it again; the
+build of a game does that by itself. Old saves are refused with it, as after any
+change of a pack.
+
+### New
+
+- **Dialogs in Tcl.** A dialog is a class in a file of its name, its places are methods,
+  and its lines and answers stand among any `if`, loop and variable: `say`, `answer`,
+  `choose`, `silence`, `setting`, `field`, `style`, `tell role`, `role give`,
+  `[role has]`, `[role param]`. It has variables of its own, may take methods over from
+  a base class, and says an error with its file and line. `Pack.add_dialogs()`, or
+  `dialogs/*.tcl` beside a document. The strings, their contexts and the `.po` files are
+  as they were.
+- **The rules of a map are a kind**, named by the map: `rules="LEVEL"`, `<rules>.tcl`
+  beside a document. Several maps may have the same, each with params of its own. Their
+  scripts leave by `go <exit>`.
+- **Formulas of tiles are those of `expr`**: `"12 - 4 * $mod"`, `"$rusty && $mod > 0"`.
+  The packer works each out for all a cell can be, and the board looks the answer up.
+  One reads 12 bits of a cell at most: a formula that read all of `$variant` names the
+  bits it needs as a field.
+- **The forms of a number** of a language (`Plural-Forms`) are a table too, worked out
+  by the packer from the rule in the `.po`. It warns of a rule that goes on past 199
+  without repeating itself.
+- `docs/animation-en.md` and `docs/animation-ru.md`: three new sections, on tiles, the
+  rules of a map and dialogs, and how to go over. Their examples are built and played by
+  the tests.
+
+### Changed
+
+- A kind made of another by `superclass` has the scripts of that one first, whichever
+  of their files comes first in the pack. Its numbers in the header may be others.
+- A param or a variable of the game that goes past 32 bits is an error of its script,
+  as it was in Tcl before; `.anim` stopped it at the limit.
+- On a page of settings a setting or a field leads nowhere: the page stays, and an
+  answer closes it. A setting changes a variable of the game, not a param of an actor.
+  A line, `tell role`, `role give` or a write before the `choose` of such a page is an
+  error.
+- `{name}` in an answer, a setting or a field is refused by the packer; it was shown as
+  it stood.
+- `dgx_ge_params_of_pack()` is called from `main/CMakeLists.txt`, after
+  `idf_component_register()`, and nowhere else.
+- `sizeof(dgx_ge_talk_t)` on an ESP32 is about 700 bytes, it was 116: a talk is an
+  actor now, with scripts of its own. `sizeof(dgx_ge_dialog_t)` is 44, it was 28.
+- The commands `say`, `answer`, `choose`, `silence`, `setting`, `field`, `style` and
+  `role` are new. A procedure of a game with such a name has to be renamed.
+- A build of one's own over the engine's sources compiles `src/dgx_ge_ask.c` in place of
+  `src/dgx_ge_expr.c`, and `src/dgx_ge_talk_tcl.c` with a game that has dialogs.
+
+### Gone
+
+- The languages `.anim` and `.dlg`, the expressions of tiles with `and`, `or`, `not` and
+  names without `$`; `docs/anim-en.md` and `docs/anim-ru.md`, which stay at
+  [0.8.1](https://github.com/jef-sure/esp32-component-dgx-ge/blob/0.8.1/docs/anim-en.md);
+  `CONFIG_DGX_GE_ANIM` and the macros `DGX_GE_ANIM`, `DGX_GE_TCL`.
+- `tools/dgx_ge_explain.py`, which retold `.anim` in words, and `tools/dgx_ge_music.py`.
+- Of the packer: `add_both`; `add_anim`, `add_anims` and `add_dialog` stop with the
+  command that translates.
+- Of the C: `dgx_ge_anim_open()`, `dgx_ge_actor_eval()`, `DGX_GE_ANIM_TCL_VERSION`,
+  `DGX_GE_DIALOG_TCL_VERSION`, the fields of actors and kinds that only `.anim` had.
+- The names the sound had up to 0.7: `dgx_ge_mixer.h`, `dgx_ge_synth.h`,
+  `dgx_ge_freertos.h`, the older names of `dgx_ge_sound.h`, `dgx_ge_synths()` of CMake,
+  what `tools/dgx_ge_pack.py` had of samples and WAV files. fm-synthesizer has them all.
+
+### Sizes
+
+| | 0.8.1 | 0.9.0 |
+| --- | --- | --- |
+| `examples/hello` for the CYD, `hello.bin` | 647 184 | 647 184 |
+| its pack | 7 644 | 7 644 |
+| Prince of Persia for the CYD, the firmware | 1 693 728 | 1 710 112 |
+| its pack | 920 828 | 935 556 |
+| of the firmware, the engine | 99 848 | 94 684 |
+| static memory | 27 868 | 28 708 |
+
+In bytes. The pack of that game grew by the code of the rules of its 16 levels, 16
+kinds with the same methods; written once as a base class, they would take less.
+
 ## 0.8.1 - 2026-12-24
 
 A frame at a scale of 1.5, 320×200 on a display of 480×320, tested on the computer
-and not yet on a board; and the engine's code of the steps of actors in Tcl in IRAM,
-by request. It takes DGX 0.12.25 and dgx-ui 0.1.23 or newer; fm-synthesizer as in
-0.8.0. The C, the CMake and the data of a game made for 0.8.0 stay as they are.
+and since then run on a board, the JC3248W535; and the engine's code of the steps of
+actors in Tcl in IRAM, by request. It takes DGX 0.12.25 and dgx-ui 0.1.23 or newer;
+fm-synthesizer as in 0.8.0. The C, the CMake and the data of a game made for 0.8.0
+stay as they are.
 
 DGX 0.12.25 has a new format of compiled scripts. The build of a game makes its pack
 again by itself; a pack with scripts in Tcl that was made apart from the build, or is

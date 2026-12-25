@@ -1,12 +1,15 @@
 /*
- * The C of docs/overview-en.md that answers the scripts ("What the game does for its scripts"), as the document shows it:
- * the blocks marked <!-- c --> are taken out of its text into build/doc_c.h, compiled here and played with the kinds of
- * docs/animation-en.md: a question answered, actors that appear with params and go, a floor touched, a neighbour found.
+ * The C of docs/overview-en.md that answers the scripts ("What the game does for its scripts"), asks the rules of a map and
+ * begins a dialog, as the document shows it: the blocks marked <!-- c --> are taken out of its text into build/doc_c.h,
+ * compiled here and played with the kinds, the graph and the dialogs of docs/animation-en.md: a question answered, actors
+ * that appear with params and go, a floor touched, a neighbour found, a hero led back, a knight who draws.
  */
 #include "test_tcl.h"
 
 #include "dgx_ge_anim.h"
+#include "dgx_ge_dialog.h"
 #include "dgx_ge_game.h"
+#include "dgx_ge_graph.h"
 #include "dgx_ge_mask.h"
 #include "dgx_ge_pack.h"
 #include "dgx_ge_pockets.h"
@@ -28,8 +31,15 @@ static int number(const char *name)
 
 #define MYGAME_BLOB_COIN        number("BLOB_COIN")
 #define MYGAME_COIN_GAME_DANGER number("COIN_GAME_DANGER")
+#define MYGAME_BLOB_BRIDGE      number("BLOB_BRIDGE")
+#define MYGAME_STYLE_TALK       number("STYLE_TALK")
+/* the places of an array: constants, and those of the header (talking, below) */
+#define MYGAME_BRIDGE_ROLE_KNIGHT 0
+#define MYGAME_BRIDGE_ROLE_HERO   1
 
 #include "doc_c.h"
+
+static dgx_ge_strings_t strings;
 
 enum { COLS = 20, ROWS = 8, CELL = 8, FLOOR = 6 };
 
@@ -120,6 +130,55 @@ static void sensing(void)
     }
 }
 
+/* the hero dies in the cave, twice of three times back at the gate; the end leads into the tower, whose rules are the same */
+static void led(void)
+{
+    size_t         size;
+    const uint8_t *blob = dgx_ge_pack_blob(&pack, number("BLOB_WORLD"), &size);
+    dgx_ge_go_t    way  = {0};
+    const int      cave = number("WORLD_MAP_CAVE"), tower = number("WORLD_MAP_TOWER"), death = number("EVENT_DEATH");
+    CHECK(blob && dgx_ge_graph_open(&graph, blob, size));
+    place = dgx_ge_graph_find(&graph, cave, 2);
+    CHECK(!rules_told(death, 0, &way)); /* in no map yet */
+    comes_to_map(cave, 0);
+    CHECK(!rules_told(-1, 10, &way));
+    for (int i = 1; i <= 4; i++) {
+        CHECK(rules_told(death, 100u * i, &way));
+        CHECK(way.scene == dgx_ge_graph_find(&graph, cave, i == 3 ? 1 : 2));
+    }
+    CHECK(rules_told(number("EVENT_END"), 1000, &way) && way.scene == dgx_ge_graph_find(&graph, tower, 1));
+    place = way.scene;
+    comes_to_map(tower, 1000);
+    CHECK(rules.anim && rules.params[number("LEVEL_PARAM_DEATHS")] == 0);
+}
+
+/* the knight asked too often draws; the hero with a flask is let through, and has none after */
+static void talking(void)
+{
+    CHECK(MYGAME_BRIDGE_ROLE_KNIGHT == number("BRIDGE_ROLE_KNIGHT") && MYGAME_BRIDGE_ROLE_HERO == number("BRIDGE_ROLE_HERO"));
+    const int flask = number("BLOB_FLASK");
+    for (int has = 0; has <= 1; has++) {
+        dgx_ge_actor_t *knight = put(0, "KNIGHT", "STAND", 50, 20), *hero = put(1, "HERO", "STAND", 30, 20);
+        knight->pockets = dgx_ge_pockets_create(&kinds, 2, DGX_GE_ANIM_CARRIED);
+        hero->pockets   = dgx_ge_pockets_create(&kinds, 2, DGX_GE_ANIM_CARRIED);
+        if (has) hero->pockets->places[0] = (dgx_ge_pocket_t){.kind = (uint16_t)flask, .count = 1};
+        CHECK(meets(knight, hero, 0));
+        CHECK(!strcmp(dgx_ge_string(&strings, talk.string), "Halt! Nobody crosses this bridge."));
+        uint32_t t = 0;
+        for (; t < 60000 && talk.state != DGX_GE_TALK_OVER; t += 100) {
+            if (talk.state == DGX_GE_TALK_CHOOSING && has && talk.pick == 0) dgx_ge_talk_event(&talk, DGX_GE_UI_NEXT, t, t);
+            else dgx_ge_talk_event(&talk, DGX_GE_UI_ACTIVATE, t, t);
+            dgx_ge_talk_play(&talk, t, t, true);
+        }
+        CHECK(talk.state == DGX_GE_TALK_OVER);
+        CHECK((knight->script == number("KNIGHT_SCRIPT_STRIKE")) == !has);
+        CHECK(dgx_ge_pockets_count(hero->pockets, flask) == 0 && dgx_ge_pockets_count(knight->pockets, flask) == has);
+        dgx_ge_pockets_destroy(&knight->pockets);
+        dgx_ge_pockets_destroy(&hero->pockets);
+        clear();
+    }
+}
+
 int main(int argc, char **argv)
 {
     char                    path[512];
@@ -156,11 +215,16 @@ int main(int argc, char **argv)
     for (int i = FLOOR * COLS; i < ROWS * COLS; i++) cells[i] = 1;
     grid   = (dgx_ge_grid_t){.tileset = &tiles, .cells = cells, .cols = COLS, .rows = ROWS};
 
+    blob = dgx_ge_pack_blob(&pack, number("BLOB_STRINGS"), &size);
+    CHECK(dgx_ge_strings_open(&strings, blob, size));
+
     CHECK(begin());
     question(&vars);
     appearing();
     touching();
     sensing();
+    led();
+    talking();
     CHECK(errors == 0);
 
     dgx_ge_collisions_destroy(&bodies);

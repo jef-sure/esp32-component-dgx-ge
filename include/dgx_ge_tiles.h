@@ -41,7 +41,7 @@ extern "C" {
  *   side of a floor where no floor on the right hides it;
  * - by_mod: its picture is chosen by the modifier of the cell, a number the
  *   game keeps there (a door shut, half open, open); its dx, dy may be
- *   expressions of mod (a gate raised by mod / 4);
+ *   expressions of mod (a gate raised by "$mod / 4.0");
  * - cycle: its pictures go round by the time of the scene alone, every cell
  *   in step (water, lava); the game does nothing;
  * - when: an expression (of mod, variant and their fields): drawn only

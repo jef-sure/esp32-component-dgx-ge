@@ -30,8 +30,8 @@ extern "C" {
  *
  * A map has its rules: an animation (dgx_ge_anim.h) whose actor lives while
  * the game is in the map, its params (deaths, a checkpoint passed) and its
- * matrix: an event of the map (death, end) goes to its script, which says
- * which exit of the map is taken by a signal (its number: the exit's name).
+ * matrix: an event of the map (death, end) goes to its script, whose
+ * command go <exit> takes an exit of the map.
  *
  * A map may have a number the game names it by (a level told as another, 0:
  * none).
@@ -126,8 +126,8 @@ int dgx_ge_graph_map_number(const dgx_ge_graph_t *graph, int map);
 /*
  * The rules of a map, its actor (started in script 0 when the game comes
  * into the map: dgx_ge_actor_start), told an event of the map at a moment
- * (-1: none, only moved on to it): the exit of the map its script takes (a
- * signal: the exit's name), -1 none. What else its script says (timers,
+ * (-1: none, only moved on to it): the exit of the map its script takes
+ * (go <exit>: the number of its name), -1 none. What else its script says (timers,
  * sounds, the world of the map: tell cell, press, clear) goes to say, the
  * game's (NULL: nothing).
  */

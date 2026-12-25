@@ -124,7 +124,7 @@ void dgx_ge_input_update(dgx_ge_input_t *input, uint32_t held);
 void dgx_ge_input_spend(dgx_ge_input_t *input, uint32_t keys);
 
 /*
- * These buttons, of those held now, began a move: they stay held (key() of a script sees them), but are not fresh
+ * These buttons, of those held now, began a move: they stay held ([key held] of a script sees them), but are not fresh
  * (fresh() does not) until they are let go and pressed anew, so that one press makes one move. The use of the keys
  * rules of an animation (dgx_ge_actor_control) does the same; a game whose own C begins a move does it so.
  */

@@ -10,8 +10,8 @@ extern "C" {
 /*
  * Timers: sources of events by time. A timer is once (after a time),
  * every so often (until it is stopped), or every so often until a time. It
- * counts milliseconds from its start (an expression reads them by its name:
- * timer(clock)). It belongs to whoever started it (the game, a map, a scene,
+ * counts milliseconds from its start (a script asks for them by its name:
+ * [timer ms clock]). It belongs to whoever started it (the game, a map, a scene,
  * an actor, a thing: the game's numbers), and is told what makes it go: its
  * reset — never (a grenade goes off whether one is there or not), on leaving
  * the scene it was started in (an alarm: one goes out, it stops), on leaving
@@ -130,7 +130,7 @@ void dgx_ge_timers_save(const dgx_ge_timers_t *timers, struct dgx_ge_save *s);
 bool dgx_ge_timers_load(dgx_ge_timers_t *timers, struct dgx_ge_load *l, uint32_t later_ms);
 bool dgx_ge_timers_load_check(const dgx_ge_timers_t *timers, const struct dgx_ge_load *l);
 
-/* The timers an expression reads (timer(name)): the game points it at its own; NULL: timer() is -1. */
+/* The timers scripts ask about ([timer ms <name>]): the game points it at its own; NULL: the answer is -1. */
 extern const dgx_ge_timers_t *dgx_ge_timers_seen;
 
 #ifdef __cplusplus

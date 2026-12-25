@@ -743,7 +743,7 @@ did in code is data here:
 | `by_mod` | picture and offset by the cell's state (its **modifier**) | a door closed or open |
 | `cycle` | pictures in a loop over time | water, a torch |
 | `variant`, `pick` | variety worked out in advance | different cracks on bricks |
-| `when` | a condition as an expression | the piece is there only if… |
+| `when` | a condition as a formula ([animation-en.md, 16](animation-en.md#16-tiles-by-a-formula)) | the piece is there only if… |
 | `with` | the piece is laid together with a neighboring cell | the right edge of a floor |
 | fill, `draw`, `color` | a rectangle of color, a card, a silhouette | — |
 
@@ -862,16 +862,14 @@ one is in [animation-en.md](animation-en.md), every command with its limits in
 
 A script that comes to its end begins again.
 
-Older games have their scripts in the language `.anim`, which works in all versions
-0.8.x and goes away in 0.9.0 ([anim-en.md](anim-en.md)). Kinds of both languages
-live in one pack, and a program translates one into the other
-([animation-en.md, 18](animation-en.md#18-going-over-from-anim)).
+The rules of a map and the dialogs are written in Tcl too
+([animation-en.md, 17 and 18](animation-en.md#17-the-rules-of-a-map)). Up to 0.8
+there were languages of the engine's own for all this, and a program translates them
+([animation-en.md, 21](animation-en.md#21-going-over-from-anim-and-dlg)).
 
 #### Expressions
 
-There are two places for them.
-
-In a script an expression is Tcl's, `[expr {…}]` and the conditions of `if` and
+An expression in a script or in a dialog is Tcl's, `[expr {…}]` and the conditions of `if` and
 `while`, with the dice `[rnd 255]` and lists with a name:
 
 ```tcl
@@ -882,9 +880,9 @@ if {[lindex $strike_chance $skill] > [rnd 255]} {goto strike}  ;# in a script
 This is how a Prince of Persia guard decides whether to strike: by data,
 not by code.
 
-In tiles, in the conditions of dialogs and in `.anim` the engine has expressions
-of its own: comparisons, `and`, `or`, `not`, arithmetic, `rnd(255)`. They are
-described in [anim-en.md](anim-en.md#expressions).
+In a tile a formula is written as in the braces of `expr`, of the numbers of its cell
+alone; the packer works it out beforehand
+([animation-en.md, 16](animation-en.md#16-tiles-by-a-formula)).
 
 #### The transition matrix
 
@@ -918,8 +916,7 @@ if (hero.params[MYGAME_HERO_PARAM_HP] <= 0) dgx_ge_actor_event(&hero, MYGAME_HER
 How many params each actor keeps is worked out by the pack build: as many
 as the greediest animation needs (Part 3, "Try it", `dgx_ge_params_of_pack`).
 A param is a whole number of 32 bits (`int32_t`), 8 bytes of an actor
-with the value it entered its script with. (The starting values of a kind in
-`.anim` are of 16 bits.)
+with the value it entered its script with.
 
 #### The game's variables
 
@@ -946,9 +943,9 @@ if (vars.values[MYGAME_GAME_VAR_SCORE] >= 1000) ...
 
 The scripts are given the same store as they are opened
 (`dgx_ge_scripts_open(…, &vars)`). A script reads a variable as `$::game(score)`
-and writes it with `set ::game(score) 0` and `incr ::game(score) 10`; the
-conditions of dialogs read it too, as `game_var.score`, and a control of a dialog
-edits it (2.12). A variable is a whole number of 32 bits, and a script that goes
+and writes it with `set ::game(score) 0` and `incr ::game(score) 10`; so
+does a dialog, whose lines show it as `{game_var.score}` and whose settings let the
+player change it (2.12). A variable is a whole number of 32 bits, and a script that goes
 past them stops with an error, as with a param. When
 a script changes one, the game's `say` hears `DGX_GE_ANIM_VAR` with its
 number: the music's volume was changed, so the game sets its mixer. A
@@ -1119,30 +1116,6 @@ side here, which is enough for `sense`; a game with blows gives the hero and the
 enemies different ones (2.8). A game with a
 crowd (`dgx_ge_crowd.h`) has all this done by it.
 
-#### Scripts in plain words
-
-`tools/dgx_ge_explain.py` retells scripts in the older language, `.anim`, in
-words, in Russian or in English (it does not read Tcl): what each state does, how long it lasts, where it leads, who sends
-which event and who responds to it. It helps you make sense of someone
-else's animation (and of your own old one).
-
-```
-- “taken” (`taken`): sent by KID (reaching: hit); answered by POTION: lying → in hand; …
-```
-
-It also points out where an answer of the game would be lost. The game may
-answer a signal with an event at once, in its `say`, and the actor is then
-still in the script whose step signalled. A script that signals, then goes
-on into another script (`goto`, `goto … if`), and answers no event itself
-(no `on` rule names it, by itself or in a group) drops that answer, though
-the script it goes on to would take it. The explainer lists such scripts
-under **The game's answer would be lost**, if the kind answers any event at
-all. Whether the game does answer that signal with an event the text cannot
-say: a signal that only reports (the numbers changed, the level is over)
-needs no rule, and the note is then to be read and left. Scripts that stay
-in themselves after a signal (`hold`, a round of their own) are not listed:
-answering nothing there is what they say.
-
 ### 2.8. Collisions
 
 **Masks** are 1-bit zones of a picture, numbered 0..15: body, blade,
@@ -1251,9 +1224,37 @@ enemies on the screen.
   once a tick `dgx_ge_going_play(&going, frame, now)`, which says when to
   arrive (in the dark, for a fade); where to put the hero there is the
   game's. The map can have
-  rules of its own, a kind whose scripts end in `go <exit>`; several maps may share one. The engine tells them
-  that a scene was entered, or left by one of its sides, and the rules decide what
-  follows.
+  rules of its own, a kind whose scripts end in `go <exit>`; several maps may share
+  one ([animation-en.md, 17](animation-en.md#17-the-rules-of-a-map)). The graph names
+  the events the rules are told as a scene is entered, or left by one of its sides;
+  the rest the game tells. A game asks the rules so:
+
+<!-- c -->
+```c
+static dgx_ge_graph_t graph; /* dgx_ge_graph_open with the blob of the graph */
+static dgx_ge_actor_t rules; /* the rules of the map the hero is in; anim NULL: it has none */
+static int            place; /* the scene the hero is in */
+
+static void comes_to_map(int map, uint32_t now) /* called as the hero comes into another map */
+{
+    int kind;
+    rules.anim = NULL;
+    if (!dgx_ge_graph_map(&graph, map, NULL, &kind) || kind < 0) return;
+    const dgx_ge_anim_t *level = dgx_ge_kind(&kinds, kind);
+    if (level) dgx_ge_actor_start(&rules, level, 0, 0, 0, now);
+}
+
+/* An event told to the rules (-1: none, their time moved on, once a pass); true: they lead away, way says where */
+static bool rules_told(int event, uint32_t now, dgx_ge_go_t *way)
+{
+    if (!rules.anim) return false;
+    const int exit = dgx_ge_graph_rule(&rules, event, now, say, NULL);
+    return exit >= 0 && dgx_ge_graph_exit(&graph, place, exit, way);
+}
+```
+
+  An event of a scene entered is `dgx_ge_graph_scene_event`, of one left by a side
+  `dgx_ge_graph_leave_event`. `way` goes to `dgx_ge_going_start`.
 - **World objects** (`dgx_ge_world.h`) are what lies in scenes nobody is
   looking at: a dropped sword, a broken plate. What is kept is not an actor
   but a record of when and where it entered its script, and which way it
@@ -1344,25 +1345,43 @@ script left it.
   first. Important text scrolls; unimportant text is cut off with "...". It
   can be written in a DGX **handwritten font**: a pen writes the letters
   stroke by stroke.
-- **Dialogs** (`dgx_ge_dialog.h`, with the language in
-  `tools/dgx_ge_dialog.py`): who says what, the answers to choose from
+- **Dialogs** (`dgx_ge_dialog.h`): who says what, the answers to choose from
   (each may appear only under a condition), what that changes in the world,
-  things handed over. Lines are translated with ordinary `.po` files, and
-  the language is chosen when the pack is built. Texts are read in NFC (a
-  letter and its accent as one character, the way fonts hold them), so a
-  file saved decomposed on a Mac draws the same; a BOM at the start of a
-  `.po` is skipped. A line can show numbers, the params of whoever says it:
+  things handed over, pages of settings. A dialog is a class in Tcl, in a file of its
+  name; how to write one is in
+  [animation-en.md, 18](animation-en.md#18-dialogs). Lines are translated with
+  ordinary `.po` files, and the language is chosen when the pack is built. Texts are
+  read in NFC (a letter and its accent as one character, the way fonts hold them), so
+  a file saved decomposed on a Mac draws the same; a BOM at the start of a `.po` is
+  skipped. A line can show numbers, the params of whoever says it:
   `"Sound {sound}, volume {volume}."`, or the game's variables:
   `"Score {game_var.score}"` (a line shows the one or the other, not both). A
   translation uses the same names and may put them in its own order
   (`"Громкость {volume}, звук {sound}."`); the packer refuses a name the line
-  does not have. An answer may carry a **control**, a kind of its own whose
-  first param is the value and whose picture shows it (a switch, a slider):
-  `"Volume" control SLIDER game_var.volume` edits a variable of the game,
-  `"Volume" control SLIDER volume` a param of whoever chooses. The conditions
-  of answers read variables as well: `"Gamepad" if game_var.board & BOARD_PAD
-  control SWITCH game_var.pad`. A dialog can **pause the
-  game** while it is open (a `pause` line; a settings menu): the game asks
+  does not have. A dialog is opened and begun so:
+
+<!-- c -->
+```c
+static dgx_ge_dialog_t bridge;
+static dgx_ge_talk_t   talk;
+
+static bool meets(dgx_ge_actor_t *knight, dgx_ge_actor_t *hero, uint32_t now)
+{
+    size_t         size;
+    const uint8_t *blob = dgx_ge_pack_blob(&pack, MYGAME_BLOB_BRIDGE, &size);
+    if (!blob || !dgx_ge_dialog_open(&bridge, blob, size)) return false;
+    bridge.scripts = kinds.scripts; /* the scripts of its pack */
+    dgx_ge_actor_t *const roles[] = {[MYGAME_BRIDGE_ROLE_KNIGHT] = knight, [MYGAME_BRIDGE_ROLE_HERO] = hero};
+    dgx_ge_talk_start(&talk, &bridge, &(dgx_ge_cast_t){.roles = roles, .kinds = &kinds}, MYGAME_STYLE_TALK, now, now, say, NULL);
+    return true;
+}
+```
+
+  From there the talk view leads it (below). `.roles` are the actors of the roles
+  after `game`, in the order of the dialog's `enum role`; NULL is nobody. `.kinds` is
+  there for the kinds that show settings, and a dialog that edits a text wants
+  `.fields` as well. A dialog can **pause the
+  game** while it is open (a line `pause`; a page of settings): the game asks
   `dgx_ge_talk_pauses` and does not advance the world. So a talk has two
   clocks, and every call that moves it on (`dgx_ge_talk_start`,
   `dgx_ge_talk_view_play`, `_event`, `_pointer`, `_type`) takes two moments:
@@ -1404,7 +1423,7 @@ script left it.
   display (`dgx_ge_talk_view_fonts`). A handwritten font is written at the
   heights of the style's scale, in points, the largest the text goes into.
 - An **input field** is a dialog answer that edits a text of the game:
-  `"Name" field name`. The packer declares the field (`Pack.add_field("name",
+  `field "Name" name`. The packer declares the field (`Pack.add_field("name",
   16, keyboard=<layout>.json)`); the text itself belongs to the game, which
   hands it to the talk (`dgx_ge_field_t` in `dgx_ge_cast_t`). Activate on
   that line starts editing. Characters come from a keyboard one at a time
@@ -2145,8 +2164,8 @@ document, [workflow-en.md](workflow-en.md). In short:
    dgx_ge_params_of_pack(assets/mygame_pack.h)
    ```
 
-   Scripts in Tcl want `CONFIG_DGX_GE_TCL=y` in `sdkconfig.defaults`, a larger
-   stack of `app_main` beside it, and DGX 0.12.24 or newer
+   Scripts want a larger stack of `app_main` than ESP-IDF gives,
+   `CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192` in `sdkconfig.defaults`
    ([workflow-en.md, 6](workflow-en.md#the-scripts-in-the-firmware)).
 
    Forget `dgx_ge_params_of_pack`, and the header stops the build with an error that
@@ -2199,13 +2218,12 @@ document, [workflow-en.md](workflow-en.md). In short:
 | Tool | What it does |
 | --- | --- |
 | `tools/dgx_ge_pack.py` | builds the pack and the C header |
-| `tools/dgx_ge_tcl.py` | the scripts in Tcl for the packer: calls the compiler of DGX, gives the scripts the names of the pack |
+| `tools/dgx_ge_tcl.py` | the scripts and the dialogs for the packer: calls the compiler of DGX, gives the scripts the names of the pack |
 | `tools/dgx_ge_synth.py` | finds the component fm-synthesizer for the packer, whose tools make the samples and the songs |
-| `tools/dgx_ge_anim_tcl.py` | translates a script in `.anim` into Tcl: `python3 tools/dgx_ge_anim_tcl.py HERO.anim -o HERO.tcl` |
-| `tools/dgx_ge_anim.py` | the older language of scripts, `.anim`, described at the start of the file |
-| `tools/dgx_ge_dialog.py` | the dialog language |
+| `tools/dgx_ge_talk.py` | the dialogs for the packer: who plays, what is said, the translations |
+| `tools/dgx_ge_anim_tcl.py` | translates scripts, dialogs and formulas of tiles of games up to 0.8 into Tcl: `python3 tools/dgx_ge_anim_tcl.py HERO.anim -o HERO.tcl` |
+| `tools/dgx_ge_anim.py`, `tools/dgx_ge_dialog.py`, `tools/dgx_ge_dialog_tcl.py` | parts of the translator, the grammar of the older languages among them |
 | `tools/dgx_ge_graph.py` | the scene graph |
-| `tools/dgx_ge_explain.py` | retells scripts in `.anim` in words, and shows where an answer of the game would be lost |
 | `font2c/dgx_fonts.py` of DGX | fonts: which face the rules will pick (`pick`, `list`), a font as JSON for editors (`json`), a font file of C made before DGX 0.12.1 rewritten (`upgrade`); the fonts themselves are made by the build from the requests |
 | `tools/dgx_ge_text.py` | text layout as the engine does it, for the editor; the font as `dgx_fonts.py json` of DGX reads it |
 | sprite editor | a separate program, [dgx-ge-editor](https://github.com/jef-sure/dgx-ge-editor): pictures, masks, animations, the state machine, scenes, dialogs, with a live preview in motion. The pack reads its files through `Pack.add_sprites`: sets, masks, animations, tilesets, styles, dialogs, scenes, the scene graph and the game's data (constants, timers, sounds, shows, crops, chases) |
@@ -2213,13 +2231,11 @@ document, [workflow-en.md](workflow-en.md). In short:
 ### If something goes wrong
 
 - **An error while building the pack**: read it carefully; it names the
-  file, the line and the name. A script in `.anim` or a dialog given as a string
-  is named by its name, or by its file when you pass one
-  (`add_anim(name, text, path=...)`, `add_dialog(text, path=...)`). Most
-  often it is a typo or a reference to something that does not exist.
+  file, the line and the name. Most often it is a typo or a reference to
+  something that does not exist.
 - **An actor freezes.** Look at the log of the game: an error in a script has its
   file and line there
-  ([animation-en.md, 16](animation-en.md#16-when-something-is-wrong)).
+  ([animation-en.md, 19](animation-en.md#19-when-something-is-wrong)).
 - **An actor is not visible.** Check, in this order:
   - whether you gave the frame the colors of its set
     (`dgx_ge_frame_pack_colors`, `dgx_ge_frame_add_colors`);

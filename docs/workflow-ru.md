@@ -53,10 +53,10 @@
 | Часть | Что это | Чем кладётся в пакет | Что видит код C |
 | --- | --- | --- | --- |
 | Картинки | PNG с палитрой, 1, 4 или 8 бит на точку, цвет 0 прозрачен; набор — картинки с общими цветами, своими или готовой палитры (`nes`, `gameboy`, `pico8`, палитра проекта); базовая точка («где ноги»); маски столкновений; точки привязки («где рука»); вырезки | `add_set` (`palette=` — готовая палитра), `add_png` (`add_image` для готовых значений), `add_mask`, `name_mask`, `add_meets`, `add_point`, `add_crop` | `<P>_SET_*`, `<P>_IMG_*`, `<P>_MASK_*`, `<P>_POINT_*` |
-| Скрипты актёров | у каждого вида файл `<ВИД>.tcl`: кадры на время, движение, события, параметры, правила переходов ([animation-ru.md](animation-ru.md)); у игр постарше — `<ВИД>.anim`, на прежнем языке ([anim-ru.md](anim-ru.md)) | `add_kinds`; для `.anim` — `add_anim`, `add_anims`; для обоих вместе — `add_both` | `<P>_BLOB_SCRIPTS` — код всех видов на Tcl; `<P>_BLOB_<ВИД>`, `<P>_<ВИД>_SCRIPT_*`, `_EVENT_*`, `_PARAM_*`, `<P>_EVENT_*` |
+| Скрипты актёров | у каждого вида файл `<ВИД>.tcl`: кадры на время, движение, события, параметры, правила переходов ([animation-ru.md](animation-ru.md)) | `add_kinds` | `<P>_BLOB_SCRIPTS` — код всех видов и диалогов; `<P>_BLOB_<ВИД>`, `<P>_<ВИД>_SCRIPT_*`, `_EVENT_*`, `_PARAM_*`, `<P>_EVENT_*` |
 | Плитки и сцены | наборы плиток с правилами; сцены из слоёв, картинок, персонажей, зон, входов и сеток | `add_tileset`; сцены — из документа редактора (`add_sprites`) | `<P>_<НАБОР>_TILE_*`, `_SLOT_*`, `<P>_SCENE_<СЦЕНА>_*` |
 | Граф сцен | какие сцены есть, как из одной попасть в другую, правила карты, связи между клетками | `add_graph` (класс `Graph` из `tools/dgx_ge_graph.py`), `add_links` | `<P>_<ГРАФ>_EXIT_*`, `_ENTRY_*`, `_MAP_*` |
-| Диалоги | `.dlg` на языке `tools/dgx_ge_dialog.py`: кто что говорит, ответы, что от них меняется; переводы `.po`; поля ввода | `add_dialog`, `translate`, `add_field` | `<P>_BLOB_<ДИАЛОГ>`, `<P>_<ДИАЛОГ>_ROLE_*`, `<P>_FIELD_*` |
+| Диалоги | у каждого файл `<имя>.tcl`: кто что говорит, ответы, что от них меняется ([animation-ru.md, 18](animation-ru.md#18-диалоги)); переводы `.po`; поля ввода | `add_dialogs`, `translate`, `add_field` | `<P>_BLOB_<ДИАЛОГ>`, `<P>_<ДИАЛОГ>_ROLE_*`, `<P>_FIELD_*` |
 | Стили и шрифты | как выглядит разговор; какие шрифты нужны, запросами к DGX | `add_style`, `add_font` | `<P>_STYLE_*`, `<P>_FONT_*`, `<P>_FONTS(X)` |
 | Числа игры | константы игры; переменные игры; имена чисел для скриптов; таймеры; звуки; заставки; погони; толпы | `add_game`, `add_variable`, `add_constants`, `add_timer`, `add_sound`, `add_show`, `add_chase`, `add_crowd` | `<P>_GAME_*`, `<P>_GAME_VAR_*`, `<P>_<ИМЯ>` (имена чисел), `<P>_TIMER_*`, `<P>_SOUND_*`, `<P>_BLOB_*` |
 | Музыка | мелодии нотами, текстом на MML (overview-ru.md, 2.16); синтезатор проекта; наборы инструментов | `add_music` (`synth=` — синтезатор одной мелодии), `set_music_synth`, `add_music_set` | `<P>_MUSIC_*` |
@@ -69,8 +69,8 @@
 Путь целиком:
 
 ```
- PNG, .tcl, .dlg, .po,                   документ редактора (JSON, "dgx-ge-sprites"),
- числа игры в самом скрипте              PNG, <ВИД>.tcl, dialogs/*.dlg, po/*.po рядом
+ PNG, .tcl, .po,                         документ редактора (JSON, "dgx-ge-sprites"),
+ числа игры в самом скрипте              PNG, <ВИД>.tcl, dialogs/*.tcl, po/*.po рядом
             │                                          │
             └──────────►  скрипт сборки на Python  ◄───┘
                           (Pack из tools/dgx_ge_pack.py)
@@ -98,12 +98,11 @@
 Упаковщик — это класс `Pack` из `tools/dgx_ge_pack.py`. Он принимает данные
 вызовами `add_...`, проверяет всё, что можно проверить до платы, раздаёт
 номера и пишет пакет и заголовок. Описание каждого вызова — в его docstring,
-там же, в файле; о скриптах актёров рассказано в
-[animation-ru.md](animation-ru.md), язык диалогов описан в начале
-`tools/dgx_ge_dialog.py`, граф сцен — в начале `tools/dgx_ge_graph.py`.
+там же, в файле; о скриптах актёров, правилах карт и диалогах рассказано в
+[animation-ru.md](animation-ru.md), граф сцен — в начале `tools/dgx_ge_graph.py`.
 
 Нужны Python 3 и Pillow (`python3-pil` или `pip install Pillow`): Pillow
-читает PNG. Для скриптов на Tcl нужен ещё компилятор C на компьютере (`cc`):
+читает PNG. Для скриптов нужен ещё компилятор C на компьютере (`cc`):
 им упаковщик один раз собирает компилятор Tcl из DGX. Упаковщик лежит в
 движке; из реестра ESP-IDF он приходит в
 `managed_components/jef-sure__dgx-ge/tools/`.
@@ -122,10 +121,8 @@ engine = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "managed_compo
 sys.path.insert(0, os.path.join(engine, "tools"))
 from dgx_ge_pack import Pack
 
-
 def path(*parts):
     return os.path.join(ROOT, *parts)
-
 
 pack = Pack("MYGAME")
 
@@ -152,8 +149,7 @@ pack.add_style("talk", place=(4, 4, -8, 30), font="text", appear="letters", lett
 lang = os.environ.get("MYGAME_LANG")
 if lang:
     pack.translate(path("po", lang + ".po"))                   # язык пакета, до диалогов
-with open(path("dialogs", "hello.dlg"), encoding="utf-8") as f:
-    pack.add_dialog(f.read(), path=path("dialogs", "hello.dlg"))
+pack.add_dialogs([path("dialogs", "hello.tcl")])               # диалоги на Tcl: файлы
 
 out = path("main", "assets")
 os.makedirs(out, exist_ok=True)
@@ -214,14 +210,20 @@ on go stand walk now
 on halt walk stand branch
 ```
 
-И диалог, `dialogs/hello.dlg`:
+И диалог, `dialogs/hello.tcl`:
 
-```
-dialog hello
-roles hero HERO "Hero"
-style talk
-    say hero "Hello! I am going for a walk."
-    end
+<!-- file dialogs/hello.tcl -->
+```tcl
+enum role game hero
+
+oo::class create hello {
+    method start {} {
+        style talk
+        say hero "Hello! I am going for a walk."
+    }
+}
+
+cast hero HERO -name "Hero"
 ```
 
 Картинки — обычные PNG с палитрой из любого редактора; цвет 0 палитры
@@ -246,21 +248,17 @@ CIELAB), а в набор идут только взятые цвета пали
 | --- | --- |
 | `add_png`, `add_image` | набор (`add_set`) |
 | `add_kinds(kinds, bases, commands, later)` | картинки, которые называют скрипты; точки (`add_point`); имена масок (`name_mask`); имена чисел (`add_constants`); переменные игры (`add_variable`). Виды одного вызова знают друг друга, в каком бы порядке ни стояли |
-| `add_anim` | то же самое и виды, которые он называет (`appear`, `shoot`, `draw`, `sense`). Виды, которые знают друг друга (волк и овцы), добавляются вместе: `add_anims`, а виды на обоих языках — `add_both(anims, kinds, …)` |
 | `add_tileset` с `life` | вид, который живёт в клетке |
-| `add_dialog` | виды, которые играют роли; перевод (`translate`); поля (`add_field`); картинки портретов |
+| `add_dialogs(paths, bases, commands, later)` | виды, которые играют роли; перевод (`translate`); поля (`add_field`); картинки портретов |
 | `add_show`, `add_crowd`, `add_chase` | их виды |
 | `add_style` с рамкой из картинки | сама картинка |
-| `add_graph` | блобы данных его карт |
+| `add_graph` | блобы данных его карт; виды, в которых записаны их правила |
 
 Что ещё принимает `add_kinds`: `bases` — файлы с общими классами, теми, что
 стоят в `superclass`; `commands` — файлы `.tcmd` с описанием собственных
 команд игры («Скрипты», раздел 5); `later` — имена, которые скрипты уже
 называют, а в пакет они попадут позже, `{"talk": ["HELLO"], "timer": […],
 "exit": […], "music": […]}`. Обещанное в `later` надо добавить до `write`.
-
-В `.anim` таймер можно прочитать (`timer(clock)`) раньше, чем он описан
-`add_timer`, и без такого обещания, но описан он должен быть тоже до `write`.
 
 `write` пишет пакет и заголовок вместе и только целиком: если один из
 файлов записать нельзя, оба старых остаются как были. Шрифты, буквы и шаблон
@@ -297,7 +295,7 @@ pack.write("main/assets/mygame.pack", "main/assets/mygame_pack.h")
 | `masks` | `[{index, name}]`: какие маски есть | `name_mask`: `<P>_MASK_<NAME>` |
 | `meets` | текст: какие маски встречаются | `add_meets` |
 | `constants` | `{NAME: число}`: имена чисел для скриптов и условий диалогов | `add_constants`: в заголовке `<P>_<NAME>` с числом |
-| `variables` | `[{name, value}]`: переменные игры, номера — по порядку | `add_variable` для каждой, до диалогов и скриптов документа: в скриптах `$::game(<имя>)`, в диалогах `game_var.<имя>`, в заголовке `<P>_GAME_VAR_<ИМЯ>` |
+| `variables` | `[{name, value}]`: переменные игры, номера — по порядку | `add_variable` для каждой, до диалогов и скриптов документа: в скриптах `$::game(<имя>)`, в реплике диалога `{game_var.<имя>}`, в заголовке `<P>_GAME_VAR_<ИМЯ>` |
 | `sets` | наборы кадров: `{name, defaultMask, palette, frames: [{image, width, height, origin: {x, y}, masks, points, packName}]}` | набор цветов из палитр его PNG; с `palette` (`"nes"`, `"gameboy"`, `"pico8"` или имя одной из `palettes` документа) — набор готовой палитры: каждый цвет кадров приводится к ближайшему её цвету, значения кадров совпадать не обязаны, в наборе — взятые цвета палитры в её порядке; каждый кадр — картинка `<НАБОР>_<ФАЙЛ>` (или `packName`) с базовой точкой, масками (строки битов в шестнадцатеричных цифрах), точками; кадр без масок в наборе с `defaultMask` получает маску этого номера из своих непрозрачных точек |
 | `palettes` | наборы цветов без картинок | `add_set`; `palette` набора может назвать такую |
 | `tilesets` | `{name, cellWidth, cellHeight, tiles: [{name, kind, solid, pieces, ...}]}` | `add_tileset`; имена слоёв кусков становятся слотами |
@@ -319,13 +317,12 @@ pack.write("main/assets/mygame.pack", "main/assets/mygame_pack.h")
 Рядом с документом упаковщик ищет файлы, которых в JSON нет:
 
 - картинки кадров — в `<набор>/<файл>.png` или прямо рядом;
-- скрипты набора — `<набор>.tcl` рядом с JSON или, на прежнем языке,
-  `<набор>.anim`; набор, у которого есть оба, упаковщик не примет. Все они
-  собираются вместе и знают друг друга, на каком бы языке ни были;
+- скрипты набора — `<набор>.tcl` рядом с JSON. Все они собираются вместе и
+  знают друг друга;
 - общие классы (`superclass`) — `scripts/*.tcl`;
 - правила карты, которые она называет, — `<правила>.tcl`: это такой же вид, и
-  его могут назвать несколько карт. На прежнем языке — `<правила>.anim`;
-- диалоги — `dialogs/*.dlg`;
+  его могут назвать несколько карт;
+- диалоги — `dialogs/*.tcl`;
 - ноты мелодий, которые документ называет в `music`, — `music/<имя>.mml`,
   а наборы инструментов, которые мелодии берут (`#set <имя>`), —
   `music/sets/<имя>.mml`;
@@ -333,6 +330,10 @@ pack.write("main/assets/mygame.pack", "main/assets/mygame_pack.h")
   `pack.language = "ru"`;
 - отсчёты звуков — `sounds/<имя>.wav` для каждого звука, который документ
   называет.
+
+Файл `.anim` или `.dlg`, на языках, которые были у движка до версии 0.8
+включительно, упаковщик не читает: он останавливается и называет команду,
+которая этот файл переведёт.
 
 Небольшой документ — один набор, плитки, одна сцена:
 
@@ -436,8 +437,7 @@ already`): у одного звука было бы два источника, �
 ### 2.5. Что упаковщик не пропустит
 
 Упаковщик останавливается на первой ошибке и называет файл, строку и имя.
-Диалог или скрипт на `.anim`, переданные с `path=`, он называет файлом; без
-него — именем. Примеры настоящих отказов:
+Примеры настоящих отказов:
 
 | Что не так | Что он говорит |
 | --- | --- |
@@ -445,8 +445,8 @@ already`): у одного звука было бы два источника, �
 | два ответа на одно событие в одном скрипте | `ValueError: HERO.tcl:26: walk on halt is given otherwise at HERO.tcl:25` |
 | у кадра документа нет PNG | `ValueError: .../mygame.json: no picture jump.png of set HERO` |
 | персонаж сцены начинает со скрипта, которого у вида нет | `ValueError: .../mygame.json: scene field: actor hero: no script run in HERO` |
-| реплика роли, которой нет в диалоге | `DialogError: dialogs/hi.dlg: line 3: no role 'guard'` |
-| перевод показывает число, которого в строке нет | `DialogError: dialogs/hello.dlg: hello: 'Привет, {hero}!' shows {hero}, a number the line 'Hello! I am going for a walk.' has not` |
+| реплика роли, которой нет в диалоге | `ValueError: dialogs/hello.tcl:6: bad role "guard": must be game or hero` |
+| перевод показывает число, которого в строке нет | `ValueError: dialogs/hello.tcl:6: hello: '{n} Привет! Я иду гулять.' shows {n}, a number the line 'Hello! I am going for a walk.' has not` |
 | приставка не заглавными | `ValueError: the prefix of a pack 'mygame': capitals, digits and _, from a capital (MYGAME: MYGAME_SET_HERO)` |
 | блоб с именем того, что упаковщик пишет сам | `ValueError: a blob named GAME: the packer's own blob GAME has that name (an animation, a dialog, a blob)` |
 | PNG не с палитрой | `ValueError: .../rgb.png: not a picture of a palette (RGB)` |
@@ -459,7 +459,7 @@ already`): у одного звука было бы два источника, �
 
 Одна ошибка в скриптах всё же проходит: опечатка в `$имя` находится, только
 когда скрипт до неё дойдёт. Тогда строку назовёт лог игры
-([animation-ru.md, 16](animation-ru.md#16-если-что-то-не-так)).
+([animation-ru.md, 19](animation-ru.md#19-если-что-то-не-так)).
 
 Цвет картинки, которого нет в её наборе, — не ошибка, а предупреждение: он
 заменяется ближайшим, и упаковщик это говорит
@@ -486,7 +486,7 @@ distance 16.7 (CIE76)`).
 | `mygame.typed` | `write_fonts` | что можно набрать в полях игры | шрифт с `typed=True` |
 | `mygame.pot` | `write_pot` | шаблон перевода: все строки диалогов в их контекстах | переводчик |
 | `mygame.sounds` | `write(..., sounds_path=)` | отсчёты звуков отдельно от пакета | игра, если встраивает их сама |
-| `mygame.lines` | `write(..., lines_path=)` | таблицы строк скриптов отдельно от пакета | вы, чтобы найти строку ошибки ([animation-ru.md, 16](animation-ru.md#16-если-что-то-не-так)) |
+| `mygame.lines` | `write(..., lines_path=)` | таблицы строк скриптов отдельно от пакета | вы, чтобы найти строку ошибки ([animation-ru.md, 19](animation-ru.md#19-если-что-то-не-так)) |
 
 **Пакет.** Заголовок в 56 байт (магия `DGPK`, версия, размер, таблицы, два
 отпечатка), затем таблицы наборов, картинок, блобов, масок и точек и данные,
@@ -519,7 +519,7 @@ distance 16.7 (CIE76)`).
 ```c
 /* Made by dgx_ge_pack.py: the numbers of mygame.pack. Do not edit. */
 #pragma once
-#define MYGAME_PACK_NAMES 0x4b0be1bfu
+#define MYGAME_PACK_NAMES 0x24cd25adu
 
 #define MYGAME_SET_HERO 0
 #define MYGAME_SET_GROUND 1
@@ -553,10 +553,9 @@ distance 16.7 (CIE76)`).
 #endif
 
 #define MYGAME_ACTOR_CELLS 1
-#define MYGAME_TCL_COMMANDS "branch,dx,frame,signal,sound"
-#if !DGX_GE_TCL
-#error "the scripts of this pack are in Tcl, the build runs none: CONFIG_DGX_GE_TCL=y"
-...
+#define MYGAME_TCL_COMMANDS "branch,dx,frame,say,signal,sound,style"
+#if DGX_GE_ACTOR_CELLS < MYGAME_ACTOR_CELLS
+#error "the scripts of this pack have 1 local variables, the build keeps fewer (DGX_GE_ACTOR_CELLS): dgx_ge_params_of_pack(<this header>) in the game's main/CMakeLists.txt"
 #endif
 
 #define MYGAME_HERO_SCRIPT_STAND 0
@@ -582,7 +581,7 @@ distance 16.7 (CIE76)`).
 | `<P>_<ВИД>_SCRIPT_*`, `_EVENT_*`, `_PARAM_*`, `_GAME_*` | скрипты, события, параметры вида и вопросы его скриптов к игре (`[game <имя>]`) |
 | `<P>_EVENT_*` | события пакета: одно имя — один номер для всех видов |
 | `<P>_ANIM_PARAMS` | сколько параметров должен хранить каждый актёр (ниже) |
-| `<P>_ACTOR_CELLS`, `<P>_TCL_COMMANDS` | сколько локальных переменных хранит скрипт на Tcl и какие команды вызывают скрипты (ниже) |
+| `<P>_ACTOR_CELLS`, `<P>_TCL_COMMANDS` | сколько локальных переменных хранит скрипт и какие команды вызывают скрипты (ниже) |
 | `<P>_<НАБОР>_TILE_*`, `_SLOT_*` | плитки набора (с 1; 0 — пусто) и его слоты |
 | `<P>_SCENE_<СЦЕНА>_LAYER_*`, `_PICTURE_*`, `_ACTOR_*`, `_ZONE_*`, `_ENTRY_*`, `_GRID_*` | объекты сцены документа |
 | `<P>_ZONE_*`, `<P>_SCREEN_WIDTH`, `_HEIGHT` | слова видов зон; экран игры из документа |
@@ -607,7 +606,7 @@ distance 16.7 (CIE76)`).
 компиляцию останавливает `#error` из самого заголовка. Вид, которому
 нужно больше параметров, чем хранит сборка, на плате просто не откроется.
 
-О скриптах на Tcl заголовок говорит ещё две вещи, и передаёт их сборке тот же
+О скриптах заголовок говорит ещё две вещи, и передаёт их сборке тот же
 вызов. `<P>_ACTOR_CELLS` — сколько локальных переменных хранит скрипт, по 5 байт
 каждая, в каждом актёре. `<P>_TCL_COMMANDS` — какие команды скрипты вызывают:
 только они и попадут в прошивку.
@@ -680,7 +679,7 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
 	if(NOT GAME_PYTHON)
 		find_program(GAME_PYTHON NAMES python3 python REQUIRED)
 	endif()
-	file(GLOB inputs ${game}/art/*.png ${game}/scripts/*.tcl ${game}/dialogs/*.dlg ${game}/po/*.po)
+	file(GLOB inputs ${game}/art/*.png ${game}/scripts/*.tcl ${game}/dialogs/*.tcl ${game}/po/*.po)
 	execute_process(COMMAND ${GAME_PYTHON} ${game}/tools/make_pack.py ${engine} RESULT_VARIABLE packed)
 	if(NOT packed EQUAL 0)
 		message(FATAL_ERROR "the pack could not be made (${GAME_PYTHON} tools/make_pack.py: see above)")
@@ -725,10 +724,9 @@ dgx_fonts_rules(../fonts.rules)
   него нужна `idf.py reconfigure`.
 - `dgx_ge_embed_pack` кладёт пакет в прошивку и следит за ним: изменился —
   встраивается заново. Из `mygame.pack` получаются символы
-  `_binary_mygame_pack_start` и `_end`. Скрипты на Tcl выполняются там, где
+  `_binary_mygame_pack_start` и `_end`. Скрипты выполняются там, где
   лежат, и адрес им нужен кратный 4; этот вызов его даёт. (`EMBED_FILES` у
-  `idf_component_register`, как делали игры постарше, такого не обещает.
-  Пакету без скриптов на Tcl он по-прежнему подходит.)
+  `idf_component_register`, как делали игры постарше, такого не обещает.)
 - `dgx_ge_params_of_pack` передаёт всей сборке то, что сказано в заголовке:
   сколько у актёра параметров, сколько у скрипта локальных переменных и какие
   команды нужны прошивке. Читает он уже свежий заголовок, раз пакет собран до
@@ -762,7 +760,7 @@ COMMAND ${CMAKE_COMMAND} -E env DGX_DIR=$ENV{DGX_DIR} FM_SYNTHESIZER_DIR=$ENV{FM
 ```
 [0/1] Re-running CMake...
 ...
-mygame.pack: 1872 bytes
+mygame.pack: 2228 bytes
 ```
 
 и в той же сборке все команды компиляции прошивки (движок, DGX, ESP-IDF,
@@ -777,10 +775,8 @@ mygame.pack: 1872 bytes
 сцену, заводит актёров и крутит цикл. Всё, что игра знает о данных, она берёт
 из заголовка по именам. Ниже — сокращённая игра `mygame` из раздела 2.1: герой
 говорит реплику, после неё гуляет столько, сколько сказано в числе игры
-`walk_ms`. Со скриптами на `.anim` она была собрана и прогнана целиком. Со
-скриптами на Tcl этот код собран и прогнан на компьютере, с заглушками вместо
-платы и без звука. О строках, которые открывают скрипты, рассказано ниже, в
-«Скриптах».
+`walk_ms`. Этот код собран и прогнан на компьютере на версии 0.8, с заглушками
+вместо платы и без звука; строка `hello.scripts` появилась позже. О строках, которые открывают скрипты, рассказано ниже, в «Скриптах».
 
 ```c
 #include "assets/mygame_pack.h"
@@ -873,6 +869,7 @@ void app_main(void)
     dgx_ge_strings_open(&strings, blob, size);
     blob = dgx_ge_pack_blob(&pack, MYGAME_BLOB_HELLO, &size);
     dgx_ge_dialog_open(&hello, blob, size);
+    hello.scripts = &scripts;                                               /* скрипты пакета: диалог живёт по ним */
     blob = dgx_ge_pack_blob(&pack, MYGAME_BLOB_STYLES, &size);
     dgx_ge_talk_view_init(&view, blob, blob ? size : 0, frame, fonts, MYGAME_FONT_COUNT);
     dgx_ge_talk_view_fonts(&view, made);                                 /* сделанные под масштаб платы — как есть */
@@ -916,7 +913,7 @@ void app_main(void)
 | кадр | `dgx_ge_frame_fit` (или `dgx_ge_frame_create` и `dgx_ge_frame_scale`); цвета наборов — `dgx_ge_frame_pack_colors` | [2.3](overview-ru.md#23-картинки-и-цвета), [2.4](overview-ru.md#24-кадр) |
 | сцена | `dgx_ge_scene_create` (слои, декорации, актёры), декорации между `dgx_ge_scene_set_begin` и `_end` | [2.5](overview-ru.md#25-сцена) |
 | скрипты | `dgx_ge_scripts_open` — один раз, скрипты всех видов пакета; `kinds.scripts = &scripts` | [ниже](#скрипты) |
-| виды и актёры | `dgx_ge_kinds_init` и `dgx_ge_kind(&kinds, <P>_BLOB_<ВИД>)` — вид, на каком бы языке он ни был; `dgx_ge_actor_start` со скриптом из заголовка | [2.7](overview-ru.md#27-актёры-и-скрипты) |
+| виды и актёры | `dgx_ge_kinds_init` и `dgx_ge_kind(&kinds, <P>_BLOB_<ВИД>)` — вид; `dgx_ge_actor_start` со скриптом из заголовка | [2.7](overview-ru.md#27-актёры-и-скрипты) |
 | цикл | ввод (`dgx_ge_input_update`), `dgx_ge_actor_advance`, решения и события (`dgx_ge_actor_event`), что видно (`dgx_ge_scene_actors_begin`, `dgx_ge_scene_show_actor`), `dgx_ge_scene_render`, `dgx_ge_pace` | [2.18](overview-ru.md#218-цикл-игры-целиком) |
 | `say` | что скрипт говорит игре: `signal`, `sound`, таймеры, клетки, появление | [animation-ru.md](animation-ru.md#13-что-слышит-игра) |
 | числа игры | `dgx_ge_game_open` на блобе `GAME`, `dgx_ge_game_value(&game, <P>_GAME_<ИМЯ>, иначе)` | `include/dgx_ge_game.h` |
@@ -951,6 +948,7 @@ kinds.scripts = &scripts; /* до того, как понадобится пер
   `scripts:`.
 - `kinds.scripts` задают до того, как понадобится первый вид. Если вид один раз
   не открылся, движок это запомнит и второй раз открывать не станет.
+- Те же скрипты дают и диалогу, как только он открыт: `hello.scripts = &scripts`.
 - Игра с одним актёром обойдётся без хранилища видов:
   `dgx_ge_scripts_kind(&scripts, &anim, MYGAME_BLOB_HERO)`.
 
@@ -1150,15 +1148,13 @@ mygame/
    Свой `sdkconfig.defaults` игры идёт последним и пересиливает файл
    платы. У `hello` в нём `CONFIG_FREERTOS_HZ=1000` (цикл спит
    миллисекундами) и `CONFIG_COMPILER_OPTIMIZATION_PERF=y`. Там же
-   включают скрипты на Tcl (раздел 6.3):
+   нужна строка для скриптов (раздел 6.3):
 
    ```
-   CONFIG_DGX_GE_TCL=y
-   CONFIG_DGX_GE_ANIM=n
    CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
    ```
 
-   Последняя строка — стек `app_main`, где выполняются скрипты. Компьютеру
+   Это стек `app_main`, где они выполняются. Компьютеру
    нужен другой, и для него есть `sdkconfig.defaults.linux`: этот файл ESP-IDF
    читает сразу после `sdkconfig.defaults`.
 
@@ -1176,12 +1172,12 @@ mygame/
    выбранной платы даёт jef-sure/boards). Масштаб шрифтов должен совпадать
    с тем, во сколько раз игра увеличит кадр на этой плате: тогда шрифт
    нарисуется как сделан (`DGX_FONT_<ИМЯ>_MADE`), а не увеличенным.
-   `main/idf_component.yml` (строка про DGX нужна ради скриптов на Tcl):
+   `main/idf_component.yml`:
 
    ```yaml
    dependencies:
      jef-sure/dgx-ge: "*"
-     jef-sure/dgx: "^0.12.24"
+     jef-sure/dgx: "^0.13.0"
      jef-sure/boards: "^0.2.3"
    ```
 5. **Сборка и прошивка** (ESP-IDF 6 читает пресеты):
@@ -1200,17 +1196,10 @@ mygame/
    `board_touch_start`, как `examples/hello`, а как его сделать, сказано в
    [README примера](../examples/hello/README.md).
 
-Сборка `mygame` для CYD, ещё на собственных платах движка, до jef-sure/boards,
-и со скриптами на `.anim`, кончалась так:
+Сборка `examples/hello` для CYD, вместе с тачем и звуком, кончается так:
 
 ```
-mygame.bin binary size 0x44140 bytes. Smallest app partition is 0x100000 bytes. 0xbbec0 bytes (73%) free.
-```
-
-`examples/hello` со скриптом на Tcl, вместе с тачем и звуком CYD:
-
-```
-hello.bin binary size 0x97080 bytes. Smallest app partition is 0x100000 bytes. 0x68f80 bytes (41%) free.
+hello.bin binary size 0x9e010 bytes. Smallest app partition is 0x100000 bytes. 0x61ff0 bytes (38%) free.
 ```
 
 ### 6.2. Для компьютера
@@ -1233,34 +1222,11 @@ idf.py --preset host_cyd_s028r build
 
 ### 6.3. Скрипты в прошивке
 
-Скрипты на каждом из двух языков выполняет своя машина. Какие из них есть в
-прошивке, говорят две настройки (`idf.py menuconfig` или `sdkconfig.defaults`):
-
-| Настройка | По умолчанию | Что это |
-| --- | --- | --- |
-| `CONFIG_DGX_GE_TCL` | нет | скрипты на Tcl. Включает интерпретатор DGX |
-| `CONFIG_DGX_GE_ANIM` | да | скрипты на прежнем языке, `.anim`. Выключить можно, только когда включён Tcl; в 0.9.0 этой настройки не будет |
-
-Вот размер `hello.bin` примера `examples/hello` для CYD:
-
-| | Байт |
-| --- | --- |
-| робот на `.anim`, Tcl выключен | 462 496 |
-| робот на Tcl, `.anim` выключен | 618 624 |
-| робот на Tcl, включены оба | 635 808 |
-
-Выходит, первый скрипт на Tcl стоит около 156 КБ flash: это интерпретатор и те
-команды, которые скрипты вызывают. Каждый следующий стоит лишь столько, сколько
-занимает сам. Команд, которых скрипты пакета не вызывают, в прошивке нет. Со
-всеми командами Tcl и движка `hello` занял бы 865 104 байт.
-
-Если в игре есть виды на обоих языках, включены обе машины. Когда все виды уже
-на Tcl, `.anim` выключают. Настройка, которая не подходит пакету,
-останавливает сборку:
-
-```text
-#error "the scripts of this pack are in Tcl, the build runs none: CONFIG_DGX_GE_TCL=y"
-```
+Скрипты выполняет интерпретатор DGX, и в прошивке он есть, но только с теми
+командами, своими и движка, которые вызывают скрипты пакета: их список и передаёт
+сборке `dgx_ge_params_of_pack`. `examples/hello` для CYD занимает 647 184 байта, из
+них около 150 КБ — интерпретатор и команды. Каждый следующий скрипт стоит лишь
+столько, сколько занимает сам.
 
 **Как ускорить шаг.** Актёры делают шаг раз в тик. Между тиками рисуется кадр, и
 рисование вытесняет их код из кэша. Поэтому каждый тик этот код снова читается из
@@ -1288,7 +1254,7 @@ CONFIG_DGX_TCL_IN_IRAM=y
 У ESP32 IRAM — отдельные 128 КБ, поэтому куча остаётся прежней. Если места не
 хватит, сборка остановится с сообщением `IRAM0 segment data does not fit`. На
 ESP32-S3, S31 и P4 эта память берётся из кучи. Код движка занимает до 18 КБ, когда
-скрипты вызывают все команды. Скриптам на `.anim` настройки ничего не дают.
+скрипты вызывают все команды.
 
 Вместе с Wi-Fi обе настройки на ESP32 не помещаются: `hello`, который подключается к
 точке доступа, не хватает 17 КБ. Дело в том, что Wi-Fi и сам держит часть кода в
@@ -1333,13 +1299,11 @@ SDL. `board_select.py` пишет его в файл платы, но `sdkconfig
 `sdkconfig.defaults.linux`, который ESP-IDF читает последним. В
 `sdkconfig.<плата>`, сделанном раньше, останется старое число: удалите этот файл.
 
-**DGX.** Скриптам на Tcl нужен DGX 0.12.24 или новее. С более старым сборка
-остановится и скажет `scripts in Tcl need DGX 0.12.24 or newer`. То же скажет и
-упаковщик и назовёт каталог DGX, а если в том DGX и компилятора Tcl ещё нет, то
-`the DGX in … has no compiler of Tcl (tools/dgx_tclc_build.py): the scripts of
-kinds in Tcl need DGX 0.12.24 or newer`. Из реестра движок просит DGX 0.12.25
-или новее, поэтому более старый встретится, только если DGX лежит копией
-своего репозитория в `components/` проекта или игра собирается без ESP-IDF.
+**DGX.** Движку нужен DGX 0.13 или новее, и из реестра он просит именно такой,
+поэтому более старый встретится, только если DGX лежит копией своего репозитория в
+`components/` проекта или игра собирается без ESP-IDF. Тогда сборка остановится и
+скажет `DGX-GE needs DGX 0.13 or newer (jef-sure/dgx), and this build has an older
+one`. То же скажет и упаковщик и назовёт каталог этого DGX.
 
 ### 6.4. Пакет в своём разделе flash
 
@@ -1457,30 +1421,7 @@ the pack is of another build of the game: its names are 2c8d0276, the program's 
    Первое нажатие A показывает реплику целиком (она появлялась по буквам),
    второе закрывает разговор, и герой идёт. Время в игре настоящее, поэтому
    надёжнее проверять состояние (лог, NVS), чем сравнивать снимки бит в бит.
-4. **Скрипты словами.** Скрипты на прежнем языке, `.anim`, пересказывает
-   `tools/dgx_ge_explain.py` ([«Скрипты человеческим
-   языком»](overview-ru.md#скрипты-человеческим-языком)). Tcl он не читает.
-   Вот что он говорил о герое `mygame`, пока его скрипты были на `.anim`:
-
-   ```
-   $ python3 tools/dgx_ge_explain.py --lang ru anim/hero.anim
-   ## HERO
-   **Параметры:** `strides` — в начале 0
-
-   ### Состояния
-
-   - **stand**: 1 кадр HERO_STAND, 1000 мс; по кругу.
-   - **walk**: «stride»: звук 0; 2 кадра HERO_STEP, HERO_STAND по 120 мс, шаг 2 вперёд; шаг 2 вперёд; strides += 1; сигнал игре 1; здесь можно прервать; повторяет с «stride».
-
-   ### Переходы
-
-   - `walk`: stand → walk, сразу
-   - `stop`: walk → stand, в точке ветвления
-   ```
-
-   Несколько файлов сразу — и он скажет ещё, кто какое событие шлёт и кто на
-   него отвечает. Как его звать, печатает `--help`.
-5. **Плата.** `idf.py build flash monitor`. То, чего компьютер не покажет
+4. **Плата.** `idf.py build flash monitor`. То, чего компьютер не покажет
    ([host-ru.md, раздел 8](host-ru.md#8-чего-компьютер-не-покажет-и-чего-у-него-пока-нет)),
    смотрят здесь: сколько RAM свободно (`idf.py size` — статическая память;
    кадр, сцена и актёры берутся из кучи при старте, поэтому полезно
@@ -1494,7 +1435,7 @@ po/ru.po` сразу делает перевод в UTF-8; можно и люб�
 gettext или руками. Перевод может переставлять числа строки (`{volume}`),
 но не может показать имя, которого в строке нет: такой перевод упаковщик
 не пропустит (раздел 2.5). Скрипт пакета говорит
-`pack.translate("po/ru.po")` до `add_dialog` (документ — `pack.language =
+`pack.translate("po/ru.po")` до `add_dialogs` (документ — `pack.language =
 "ru"` до `add_sprites`), и строки пакета становятся русскими. Вместе со
 строками меняются буквы, которые пакет печатает, а за ними — шрифты:
 сборка делает их заново сама.
@@ -1506,7 +1447,7 @@ msgid "Hello! I am going for a walk."
 msgstr "Привет! Я иду гулять."
 ...
 $ MYGAME_LANG=ru idf.py reconfigure build
-mygame.pack: 1868 bytes
+mygame.pack: 2244 bytes
 ...
 text: DejaVu Sans Book 20 px (10 pt x 2), 19 glyphs
 $ cat main/assets/mygame.letters
@@ -1517,7 +1458,7 @@ $ cat main/assets/mygame.letters
 сборки. Два пакета в одной прошивке сделаны из одних и тех же скриптов и
 диалогов и отличаются только текстами, поэтому заголовок у них одинаковый:
 `main/CMakeLists.txt` встраивает оба, а `dgx_ge_params_of_pack` вызывает один
-раз, с любым из заголовков. Два пакета с разными скриптами на Tcl в одной сборке
+раз, с любым из заголовков. Два пакета с разными скриптами в одной сборке
 быть не могут, и второй вызов об этом скажет.
 
 **Шрифты.** Игра заказывает шрифт размером в точках кадра
@@ -1542,12 +1483,13 @@ allow "DejaVu Sans" 8..
 | --- | --- | --- |
 | `ModuleNotFoundError: No module named 'dgx_ge_pack'` | скрипт пакета не нашёл инструменты движка | проверить путь к движку, который сборка передаёт скрипту (`GAME_ENGINE`) |
 | `No module named 'PIL'` | `python3` без Pillow — часто это Python, который активировал ESP-IDF | `python3-pil` или `pip install Pillow` для системного `python3`; в CMake искать системный (раздел 4) |
-| `ValueError: HERO.tcl:13: …` | ошибка в скрипте, в этой строке | [animation-ru.md, 16](animation-ru.md#16-если-что-то-не-так) |
-| `ValueError: the scripts in Tcl need DGX 0.12.24 or newer, and … is older: …` или `ValueError: the DGX in … has no compiler of Tcl (tools/dgx_tclc_build.py): the scripts of kinds in Tcl need DGX 0.12.24 or newer` | DGX в этом каталоге старее, чем нужно движку для Tcl | взять DGX поновее (раздел 6.3) |
+| `ValueError: animation HERO: scripts and dialogs are in Tcl from 0.9 on: python3 …` | скрипт или диалог на языке, который был у движка до версии 0.8 включительно | команда из сообщения его переведёт ([animation-ru.md, 21](animation-ru.md#21-переход-с-anim-и-dlg)) |
+| `ValueError: HERO.tcl:13: …` | ошибка в скрипте, в этой строке | [animation-ru.md, 19](animation-ru.md#19-если-что-то-не-так) |
+| `ValueError: the scripts in Tcl need DGX 0.13 or newer, and … is older: …` или `ValueError: the DGX in … has no compiler of Tcl (tools/dgx_tclc_build.py): the scripts of kinds in Tcl need DGX 0.13 or newer` | DGX в этом каталоге старее, чем нужно движку для Tcl | взять DGX поновее (раздел 6.3) |
 | `ValueError: the compiler of the scripts in Tcl cannot be kept in … (Permission denied): …` | упаковщик один раз собирает компилятор из DGX и хранит его в `~/.cache/dgx-ge`, а писать туда нельзя | назвать другой каталог: `XDG_CACHE_HOME=<каталог>` |
 | `ValueError`, в котором назван `DGX_DIR` | упаковщик запущен вручную и не знает, где DGX | `DGX_DIR=<dgx> python3 tools/make_pack.py` |
 | `ValueError: no fm-synthesizer beside the engine (…): FM_SYNTHESIZER_DIR says where it is; …` | в пакете есть звуки или музыка, а упаковщик запущен вручную или командой сборки и не знает, где fm-synthesizer | `FM_SYNTHESIZER_DIR=<fm-synthesizer> python3 tools/make_pack.py` (раздел 2.1; для команды сборки — раздел 4) |
-| `AnimError`, `DialogError`, `ValueError` с файлом и строкой | ошибка в данных | раздел 2.5; обычно опечатка или ссылка на то, чего нет (или ещё нет: порядок вызовов, раздел 2.1) |
+| `ValueError` с файлом и строкой | ошибка в данных | раздел 2.5; обычно опечатка или ссылка на то, чего нет (или ещё нет: порядок вызовов, раздел 2.1) |
 | `the pack could not be made (... tools/make_pack.py: see above)` | так `main/CMakeLists.txt` из раздела 4 передаёт отказ упаковщика | читать сообщение выше |
 | `warning: ... is not in set ..., taken as ...` | цвет картинки не из её набора | поправить палитру картинки или набор |
 | `warning: set SHIP: 3 colors of its pictures not in palette nes, each taken as the nearest; the farthest ...` | набор готовой палитры, а картинки нарисованы не только её цветами | расстояние меньше 5 глазу почти не видно, 20 и больше — уже другой цвет: его стоит перерисовать цветом палитры |
@@ -1558,10 +1500,10 @@ allow "DejaVu Sans" 8..
 | Что видно | Почему | Что делать |
 | --- | --- | --- |
 | `#error "the actors of this pack keep N params, the build fewer (DGX_GE_ANIM_PARAMS): dgx_ge_params_of_pack(<this header>) in the game's main/CMakeLists.txt"` | сборка хранит меньше параметров, чем нужно пакету | `dgx_ge_params_of_pack` после `idf_component_register`; пакет — до чтения заголовка (раздел 4: `execute_process`), а не обычным правилом |
-| `#error "the scripts of this pack are in Tcl, the build runs none: CONFIG_DGX_GE_TCL=y"` или такой же, где назван `CONFIG_DGX_GE_ANIM=y` | в пакете есть скрипты на языке, чья машина выключена | включить её (раздел 6.3) |
-| `dgx_ge_params_of_pack(…): the pack has scripts in Tcl, and the configuration … is not read before project()` | вызов стоит в `CMakeLists.txt` проекта | перенести его в `main/CMakeLists.txt`, после `idf_component_register` |
-| `dgx_ge_params_of_pack(…): … is told already, and a build has one pack with scripts in Tcl` | в одной сборке два пакета со скриптами на Tcl | один пакет на все скрипты; пакетам с одними скриптами на разных языках хватает одного вызова (раздел 7) |
-| `<header>: no _ANIM_PARAMS (made by dgx_ge_pack.py with animations?)` | `dgx_ge_params_of_pack` на пакете без видов | игре без видов этот вызов не нужен |
+| `dgx_ge_params_of_pack(…): call it from main/CMakeLists.txt, after idf_component_register()` | вызов стоит в `CMakeLists.txt` проекта или раньше, чем зарегистрирован компонент | перенести его в `main/CMakeLists.txt`, после `idf_component_register` |
+| `dgx_ge_params_of_pack(…): the pack is made by an engine older than 0.9: pack it again` | пакет и заголовок собраны до того, как сменился движок | запустить скрипт пакета |
+| `dgx_ge_params_of_pack(…): … is told already, and a build has one pack with scripts; …` | в одной сборке два пакета с разными скриптами | один пакет на все скрипты; пакетам с одними скриптами на разных языках хватает одного вызова (раздел 7) |
+| `<header>: no _ANIM_PARAMS (made by dgx_ge_pack.py, with a kind of actors?)` | `dgx_ge_params_of_pack` на пакете без видов | игре без видов этот вызов не нужен |
 | `'MYGAME_..._...' undeclared` | имя поменялось в данных | поправить код: заголовок следует за данными |
 | `__component_get_property Function invoked with incorrect arguments` из `main/CMakeLists.txt` | в первом чтении компонентов ESP-IDF их свойства недоступны (например, `idf_component_get_property` ради каталога движка) | передавать каталог движка свойством сборки, как в разделе 6 |
 | `dgx_ge_fonts(...): DGX 0.7.2 or later is needed` | DGX старее нужного | обновить DGX |
@@ -1581,15 +1523,16 @@ allow "DejaVu Sans" 8..
 | Что видно | Почему | Что делать |
 | --- | --- | --- |
 | `dgx_ge_scripts_open` возвращает `false`, в логе `scripts: …` | причина в той же строке: адрес пакета не кратен 4; переменные игры не открыты раньше скриптов; не хватило памяти | `dgx_ge_embed_pack` вместо `EMBED_FILES`; порядок вызовов («Скрипты», раздел 5); больший предел |
-| `dgx_ge_kind` возвращает `NULL` | причина в логе: вид на Tcl, а у `kinds` нет скриптов (`kinds.scripts`); блоб — не вид или вид другой версии; виду нужно больше параметров, чем хранит сборка; или кончились места видов (`kinds: no place for the kind of blob N, the game said M kinds`) | номер `<P>_BLOB_<ВИД>`; параметры (выше); ёмкость `dgx_ge_kinds_init` — из констант игры |
+| `dgx_ge_kind` возвращает `NULL` | причина в логе: у `kinds` нет скриптов (`kinds.scripts`); блоб — не вид или вид другой версии; виду нужно больше параметров, чем хранит сборка; или кончились места видов (`kinds: no place for the kind of blob N, the game said M kinds`) | номер `<P>_BLOB_<ВИД>`; параметры (выше); ёмкость `dgx_ge_kinds_init` — из констант игры |
 | `dgx_ge_layout_actor_start` возвращает `false` | нет такого персонажа или вид не открывается | номер `<P>_SCENE_<СЦЕНА>_ACTOR_*`; как выше |
 | актёр не виден | цвета его набора не отданы кадру; не тот слой или закрыт более поздним; элемент не добавлен между `dgx_ge_scene_actors_begin` и `dgx_ge_scene_render`; кадр `none` | обзор, часть 3, [«Если что-то пошло не так»](overview-ru.md#если-что-то-пошло-не-так) |
-| актёр замер, в логе строка вроде `HERO.tcl:14: can't read "stesp": no such variable` | ошибка в его скрипте, в этой строке | [animation-ru.md, 16](animation-ru.md#16-если-что-то-не-так) |
-| актёр стоит | событие, на которое у его текущего скрипта нет правила `on`, он не замечает; `dgx_ge_actor_advance` не зовётся; время не в миллисекундах; скрипт стоит в `hold` | посмотреть строки `on` этого скрипта (у `.anim` их покажет `tools/dgx_ge_explain.py`) |
+| разговор сразу кончается, в логе `a dialog without its scripts: set dialog.scripts, open, before a talk begins` | диалогу не дали скрипты | `hello.scripts = &scripts` (раздел 5) |
+| актёр замер, в логе строка вроде `HERO.tcl:14: can't read "stesp": no such variable` | ошибка в его скрипте, в этой строке | [animation-ru.md, 19](animation-ru.md#19-если-что-то-не-так) |
+| актёр стоит | событие, на которое у его текущего скрипта нет правила `on`, он не замечает; `dgx_ge_actor_advance` не зовётся; время не в миллисекундах; скрипт стоит в `hold` | посмотреть строки `on` этого скрипта |
 | движение зависит от платы | решение принимается «в момент вызова», а не по событию | обзор, [«Время настоящее»](overview-ru.md#время-настоящее) |
 | реплика обрезана `...` | текст не влез в место стиля | больше `place` у стиля, или `important` (длинное прокручивается) |
 | памяти не хватает | кадр — ширина × высота байт и около 1,5 КБ сверх; декорация — 32 байта; актёр — около двухсот байт; запись мира — 28 байт | меньше кадр или ёмкости сцены (`dgx_ge_scene_create`), записи мира вместо актёров для того, чего не видно; на P4 — PSRAM |
-| `A stack overflow in task main has been detected` или перезапуск, когда идёт скрипт | стека `app_main` не хватает скриптам на Tcl | `CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192` (раздел 6.3) |
+| `A stack overflow in task main has been detected` или перезапуск, когда идёт скрипт | стека `app_main` не хватает скриптам | `CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192` (раздел 6.3) |
 | прошивка падает при старте, на компьютере всё хорошо | стек задачи `app_main` на плате мал, на компьютере слово стека 8 байт и стек больше | большие массивы — `static` или из кучи ([host-ru.md, раздел 8](host-ru.md#8-чего-компьютер-не-покажет-и-чего-у-него-пока-нет)) |
 | дисплей чёрный или прошивка не стартует на ESP32-P4 | прошивка собрана для другой ревизии чипа, чем у платы | `board_select.py --revision` ([2.17](overview-ru.md#217-плата)) |
 
@@ -1601,9 +1544,9 @@ allow "DejaVu Sans" 8..
 По этому тексту с нуля, в пустом каталоге, собраны две маленькие игры на
 движке из репозитория, DGX 0.8.0 и DGX-DI 0.1.2. Тогда платы были
 собственные у движка, а компьютер собирался `make` через его `host.mk`;
-вывод `mygame` в разделах 6 и 7 — оттуда. Скрипты в них были ещё на `.anim`.
-Те же скрипты на Tcl собраны потом упаковщиком: размеры пакета, заголовок и
-отказы скриптов в этом тексте — уже с ними. Сборка на jef-sure/boards
+вывод `mygame` в разделе 7 — оттуда. Скрипты и диалоги в них были ещё на прежних
+языках движка. Те же на Tcl собраны потом упаковщиком: размеры пакета, заголовок и
+отказы в этом тексте — уже с ними. Сборка на jef-sure/boards
 (разделы 4, 6, 7) проверена на `examples/hello` и на игре, которую из него
 сделал `tools/dgx_ge_new.py`: для компьютера и CYD ESP-IDF 6.0.1 и 5.5.5,
 для 4.3″, 7″ и 10″ — 6.0.1, на jef-sure/boards 0.0.4, `examples/hello` —
@@ -1622,8 +1565,8 @@ jef-sure/boards 0.1.4 с DGX 0.11.0 и DGX-DI 0.1.6 (ESP-IDF 6.0.1)
   вид с параметром, диалог со стилем и запрошенным шрифтом, звук,
   число игры), `main.c` из раздела 5, `Makefile` и CMake из разделов 4 и 6.
   Она собрана для компьютера и прогнана без окна (вывод — в разделе 7), с
-  переводом на русский и без него, и собрана ESP-IDF 6.0.1 для CYD
-  (раздел 6.1). Рост числа параметров с двух до трёх в обеих сборках
+  переводом на русский и без него, и собрана ESP-IDF 6.0.1 для CYD.
+  Рост числа параметров с двух до трёх в обеих сборках
   проходит за один запуск: и `idf.py build`, и `make` с `GAME_PACK_MAKE`
   сами собирают пакет заново и всё с новым числом. `make clean` пакета не
   делает; упаковщик, который не нашёл движок, останавливает `make` с

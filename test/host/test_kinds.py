@@ -676,29 +676,32 @@ RUNNER_RUN_3 RUNNER_LEAP HERO_STAND HERO_STEP HERO_RUN_1 HERO_RUN_2 HERO_RUN_3 H
 WALKER_WALK_1 WALKER_WALK_2 WALKER_FALLS WALKER_LANDS KNIGHT_STAND KNIGHT_STRIKE_1 KNIGHT_STRIKE_2 KNIGHT_STRIKE_3 KNIGHT_STAGGERS FLASK
 FLASK_SHARDS THROWER_STAND THROWER_THROW_1 THROWER_THROW_2 THROWER_THROW_3 DAGGERS_1 DAGGERS_2 DAGGERS_3 SWORD_1 SWORD_2 SWORD_3
 WOLF_STANDS WOLF_RUNS_1 WOLF_RUNS_2 LANTERN BOMB BOMB_BURNS_1 BOMB_BURNS_2 BOMB_BURSTS_1 BOMB_BURSTS_2 SPARK COIN_1 COIN_2 COIN_3
-COIN_4 COIN_GOES PAC_LEFT_1 PAC_LEFT_2 PAC_FULL PAC_DIE_1 PAC_DIE_2 PAC_DIE_3""".split()
+COIN_4 COIN_GOES SPIKES_OUT RUST SLIDER_1 SLIDER_2 SLIDER_3 SLIDER_4 PAC_LEFT_1 PAC_LEFT_2 PAC_FULL PAC_DIE_1 PAC_DIE_2 PAC_DIE_3""".split()
 
 
 def examples_in(text):
     """
-    The examples of a document that a comment above them marks, [(line, kind or None, text)]: <!-- file KIND.tcl -->, a
-    whole file (scripts/ in its name: one that kinds share); <!-- steps -->, a piece of a script, put into one here.
+    The examples of a document that a comment above them marks, [(line, mark, text)]: <!-- file KIND.tcl -->, a whole file
+    (scripts/ in its name: one that kinds share; dialogs/: a dialog); <!-- steps -->, a piece of a script, and
+    <!-- lines -->, of a dialog, put into one here; <!-- python -->, what a game's script of the pack does after its kinds.
     """
-    found = []
-    for m in re.finditer(r"^<!-- (file (\S+)\.tcl|steps) -->\n```tcl\n(.*?)^```$", text, flags=re.M | re.S):
-        line = text[:m.start()].count("\n") + 1
-        found.append((line, m.group(2), m.group(3)))
-    return found
+    return [(text[:m.start()].count("\n") + 1, m.group(1), m.group(2))
+            for m in re.finditer(r"^<!-- (file \S+\.tcl|steps|lines|python) -->\n```(?:tcl|python)\n(.*?)^```$", text, flags=re.M | re.S)]
 
 
-def example_pack(files_of, name):
-    """A pack of the files of some examples, {name: text}, and its lines for test_examples.c."""
+def example_pack(files_of, name, more=()):
+    """
+    A pack of the files of some examples, {name: text}, and its lines for test_examples.c: (of its scripts, of its
+    dialogs). more: Python that adds to the pack, which it has as pack, and its pictures by their names in small letters.
+    """
     p = new_pack(PICTURES)
     for mask, called in enumerate(("BODY", "FEET", "BLADE", "SHIELD", "TIP")):
         p.name_mask(mask, called)
     p.add_point(PICTURES.index("THROWER_THROW_1"), "HAND", 0, 0)
     p.add_constants(WIDTH=320, STEP=3, STRIDE=1)
     p.add_variable("score", 0)
+    p.add_variable("volume", 2)
+    p.add_field("name", 16)
     p.add_timer("fuse", once="3s", event="burst")
     p.add_music("theme", TUNE)
     # a floor, and the feet it is felt with: for the C of the overview (test_doc_c.c)
@@ -706,14 +709,20 @@ def example_pack(files_of, name):
     for i, called in enumerate(PICTURES):
         if called.startswith("WALKER"):
             p.add_mask(i, 1, 0, 0, 1, 1, [1])
-    kinds, bases = [], []
+    kinds, bases, dialogs = [], [], []
     for file, text in files_of.items():
         path = os.path.join(out, "examples", name + "_files", file + ".tcl")
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as f:
             f.write(text)
-        bases.append(path) if file.startswith("scripts/") else kinds.append((file, path))
-    p.add_kinds(kinds, bases)
+        if file.startswith("dialogs/"):
+            dialogs.append(path)
+        else:
+            bases.append(path) if file.startswith("scripts/") else kinds.append((file, path))
+    p.add_kinds(kinds, bases, later={"exit": ["start", "checkpoint", "next"]} if "LEVEL" in files_of else None)
+    p.add_dialogs(dialogs)
+    for line, code in more:
+        exec(compile("\n" * line + code, name, "exec"), {"pack": p, **{called.lower(): i for i, called in enumerate(PICTURES)}})  # noqa: S102
     blobs = list(written(p, os.path.join("examples", name)))
     lines = []
     for kind, scripts, _, _ in p.anims:
@@ -722,7 +731,7 @@ def example_pack(files_of, name):
         asked = [name for pair in asked for name in pair]
         lines += [f"{name} {blobs.index('SCRIPTS')} {blobs.index('VARIABLES')} {kind} {blobs.index(kind)} {script} {i} {len(p.events)}"
                   for i, script in enumerate(scripts) if script not in asked]
-    return lines
+    return lines, [f"{name} {blobs.index('SCRIPTS')} {blobs.index('VARIABLES')} {dialog} {blobs.index(dialog.upper())}" for dialog, _ in p.dialogs]
 
 
 def code_of(language, body):
@@ -760,28 +769,34 @@ def same_examples():
 def examples():
     """The examples of the documents compile as they stand there, a reader's copy as well; test_examples.c plays them."""
     os.makedirs(os.path.join(out, "examples"))
-    runs, count = [], 0
+    runs, talks, count = [], [], 0
     for document in ("animation-en", "workflow-en", "overview-en", "animation-ru", "workflow-ru", "overview-ru"):
         with open(os.path.join(DOCS, document + ".md"), encoding="utf-8") as f:
             text = f.read()
-        marks = len(re.findall(r"^<!-- (?:file|steps)\b", text, flags=re.M))
+        marks = len(re.findall(r"^<!-- (?:file|steps|lines|python)\b", text, flags=re.M))
         found = examples_in(text)
         equal(len(found), marks, f"{document}: each mark has an example under it")
-        whole = {name: "\n" * line + body for line, name, body in found if name}
-        equal(len(whole), sum(1 for _, name, _ in found if name), f"{document}: a file is shown once")
-        for i, (_, _, body) in enumerate(e for e in found if e[1] is None):
+        whole = {mark[5:-4]: "\n" * line + body for line, mark, body in found if mark.startswith("file ")}
+        equal(len(whole), sum(1 for _, mark, _ in found if mark.startswith("file ")), f"{document}: a file is shown once")
+        for i, (_, _, body) in enumerate(e for e in found if e[1] == "steps"):
             whole[f"STEPS_{i + 1}"] = f"oo::class create STEPS_{i + 1} {{\n    variable hp n\n    method stand {{}} {{\n{body}        frame LAMP_ON 1\n    }}\n}}\n"
+        for i, (_, _, body) in enumerate(e for e in found if e[1] == "lines"):
+            whole[f"dialogs/lines_{i + 1}"] = (f"enum role game knight hero\noo::class create lines_{i + 1} {{\n    method start {{}} {{\n{body}    }}\n}}\n"
+                                               'cast knight KNIGHT -name "Knight"\ncast hero HERO\n')
         count += len(whole)
         if not whole:
             check(False, f"{document}: no example is marked")
             continue
         try:
-            runs += example_pack(whole, document.replace("-", "_"))
+            made = example_pack(whole, document.replace("-", "_"), [(line, body) for line, mark, body in found if mark == "python"])
+            runs, talks = runs + made[0], talks + made[1]
         except ValueError as e:
             check(False, f"{document}.md, an example: {e}")
-    check(count > 40, f"examples of the documents: {count}")
+    check(count > 40 and len(talks) >= 6, f"examples of the documents: {count}, dialogs {len(talks)}")
     with open(os.path.join(out, "examples", "examples.txt"), "w", encoding="utf-8") as f:
         f.write("\n".join(runs) + "\n")
+    with open(os.path.join(out, "examples", "dialogs.txt"), "w", encoding="utf-8") as f:
+        f.write("\n".join(talks) + "\n")
 
 
 def same_bytes():
