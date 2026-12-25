@@ -121,7 +121,8 @@ bool dgx_ge_dialog_open(dgx_ge_dialog_t *dialog, const void *data, size_t size);
  * The strings of a pack in its language: the blob "DGSS", little-endian:
  * "DGSS", version u16, count u16, the offset of the rule of forms u32 (0
  * none: n != 1), offsets u32 of each string, the strings (UTF-8, each ending
- * in 0), the rule (an expression, n its param 0: which form a number takes).
+ * in 0), the rule: 201 bytes, the form each number 0..199 takes (a larger one
+ * goes by 100 + n % 100), then the form of every number below 0.
  */
 #define DGX_GE_STRINGS_MAGIC 0x53534744u /* "DGSS" */
 typedef struct {

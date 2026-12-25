@@ -387,6 +387,33 @@ def assemble_dialog(text, strings, kinds=None, params=None, events=None, styles=
     return Dialog(blob, name, roles, labels)
 
 
+def plural_table(count, text):
+    """
+    A rule of forms (Plural-Forms of a .po: C, of n) worked out: the table of a blob of strings and the warnings of it. The
+    rules of languages go round by 100; one that does not (French has a form for whole millions) is told of.
+    """
+    from dgx_ge_tcl import run_tcl
+    where = f"Plural-Forms: plural={text}"
+    wrong = re.sub(r"\bn\b|\b\d+\b|[\s()%!=<>&|?:+*/-]", "", text)
+    if wrong:
+        raise ValueError(f"{where}: a rule of n and numbers, not of {re.search(r'[A-Za-z_]+|.', wrong)[0]}")
+    far = list(range(200, 10000)) + [k * 10 ** e + more for e in range(4, 10) for k in (1, 2) for more in (0, 1)]
+    # a rest below 0 is below 0 in C, not in Tcl: of -1 it is -1
+    rules = [(re.sub(r"\bn\b", "$n", text), list(range(200)) + far), (re.sub(r"\bn\b", "$n", re.sub(r"\bn\s*%\s*\d+", "n", text)), [-1])]
+    try:
+        said = run_tcl("".join(f"foreach n {{{' '.join(map(str, numbers))}}} {{puts [expr {{{rule}}}]}}\n" for rule, numbers in rules), "Plural-Forms").split()
+    except ValueError as e:
+        raise ValueError(f"{where}: {re.sub(r'^Plural-Forms:[0-9]+: ', '', str(e))}") from None
+    forms = [int(f) for f in said]
+    bad = next((i for i, f in enumerate(forms) if not 0 <= f < count), None)
+    if bad is not None:
+        raise ValueError(f"{where}: {(list(range(200)) + far + [-1])[bad]} is given form {forms[bad]}, the forms are 0..{count - 1}")
+    table = bytes(forms[:200] + forms[-1:])
+    other = [n for n, f in zip(far, forms[200:]) if f != table[100 + n % 100]]
+    return table, [f"{where}: {other[0]}, and maybe others past 199, is shown in the form of {100 + other[0] % 100}: "
+                   "a number past 199 goes by its last two digits"] if other else []
+
+
 class Strings:
     """
     The strings of a pack in one language: msgid in a context (the name of a
@@ -398,16 +425,18 @@ class Strings:
     goes with them. The blob ("DGSS", little-endian): "DGSS", version u16,
     count u16, the offset of the rule u32 (0: none, n != 1), then offsets u32
     of each string from the start of the blob, then the strings, UTF-8, each
-    ending in 0, then the rule (an expression of the engine, n its param 0).
+    ending in 0, then the rule: 201 bytes, the form of each number 0..199 (a larger
+    one goes by 100 + n % 100) and the form of every number below 0.
     """
 
     MAGIC = 0x53534744  # "DGSS"
-    VERSION = 2
+    VERSION = 3
 
     def __init__(self, translations=None):
         self.translations = translations or {}  # (context, msgid) -> msgstr, or the list of its forms; ("", "") the header
         self.texts = []   # the strings, in the language
         self.index = {}   # string -> its number
+        self.ruled = {}   # a rule of forms (how many, its text) -> its table and the warnings of it
         self.used = []    # (context, msgid, msgid_plural or None) in the order met: the template of translations
 
     def id(self, context, msgid, shape=None):
@@ -455,15 +484,18 @@ class Strings:
         return "".join(sorted(set("".join(self.texts))))
 
     def rule(self):
-        """The rule of forms as an expression of the engine (n its param 0), None for n != 1."""
-        from dgx_ge_anim import Expr
-        _, text = self.forms()
-        if re.fullmatch(r"\(?\s*n\s*!=\s*1\s*\)?", text):
-            return None
-        # C as gettext writes it into the words of the engine's expressions
-        text = text.replace("&&", " and ").replace("||", " or ")
-        text = re.sub(r"!(?!=)", " not ", text)
-        return Expr(text, {}, {"n": (0, 0)}, False, "Plural-Forms").code()
+        """The rule of forms as a table (see the blob), None for n != 1."""
+        return self._ruled()[0]
+
+    def warnings(self):
+        """What a person is told of the rule: a number the table gives another form than the rule does."""
+        return self._ruled()[1]
+
+    def _ruled(self):
+        count, text = self.forms()
+        if (count, text) not in self.ruled:
+            self.ruled[count, text] = (None, []) if re.fullmatch(r"\(?\s*n\s*!=\s*1\s*\)?", text) else plural_table(count, text)
+        return self.ruled[count, text]
 
     def blob(self):
         data = [t.encode("utf-8") + b"\0" for t in self.texts]

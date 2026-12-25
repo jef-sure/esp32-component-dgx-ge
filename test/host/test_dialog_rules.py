@@ -1,11 +1,15 @@
 """The assembler of dialogs refuses what is wrong; strings by context, translated or as they are; .po in, .pot out."""
 import os
+import re
 import struct
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "tools"))
+from dgx_ge_anim import Expr  # noqa: E402
 from dgx_ge_dialog import DialogError, Strings, assemble_dialog, read_po  # noqa: E402
+from dgx_ge_tcl import run_tcl  # noqa: E402
 
 failed = []
 
@@ -82,7 +86,7 @@ check(b.roles == [] and a.roles == ["kid"], "roles")
 blob = s.blob()
 magic, version, count, rule = struct.unpack_from("<IHHI", blob, 0)
 first = struct.unpack_from("<I", blob, 12)[0]
-check(magic == 0x53534744 and version == 2 and rule == 0, "the header of the strings blob")
+check(magic == 0x53534744 and version == 3 and rule == 0, "the header of the strings blob")
 check(count == 3 and blob[first:first + len("Спасибо.".encode())].decode() == "Спасибо.", "the strings blob")
 # strings of a number: the forms of the language in a row (Russian: three) and its rule after the strings
 ru = Strings({("", ""): "Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && "
@@ -94,7 +98,45 @@ check(ru.texts == ["{hp} жизнь", "{hp} жизни", "{hp} жизней", "{
 code = d.blob[16 + 6:]
 check(code[:9] == bytes([8, 0, 0]) + struct.pack("<HHBB", 0, 1000, 3, 0), f"say_n kid string 0, 1s, 3 forms, param hp: {code[:9].hex()}")
 _, _, _, rule = struct.unpack_from("<IHHI", ru.blob(), 0)
-check(rule and ru.blob()[rule] == len(ru.blob()) - rule - 1, "the rule at its offset, to the end")
+check(rule and ru.blob()[rule:] == ru.rule() and len(ru.rule()) == 201, "the rule at its offset, to the end")
+# the rule is a table: the form of 0..199, by which every larger number goes, and of the numbers below 0
+RULES = {
+    "Russian": (3, "(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2)"),
+    "Polish": (3, "(n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<12 || n%100>14) ? 1 : 2)"),
+    "Arabic": (6, "n==0 ? 0 : n==1 ? 1 : n==2 ? 2 : n%100>=3 && n%100<=10 ? 3 : n%100>=11 ? 4 : 5"),
+    "French": (2, "(n > 1)"),
+    "Czech": (3, "!(n!=1) ? 0 : n>=2 && n<=4 ? 1 : 2"),
+}
+
+
+def formed(table, n):
+    return table[200 if n < 0 else n if n < 200 else 100 + n % 100]
+
+
+tables = {language: Strings({("", ""): f"Plural-Forms: nplurals={count}; plural={text};\n"}) for language, (count, text) in RULES.items()}
+script = []
+for language, strings in tables.items():
+    table, text = strings.rule(), RULES[language][1]
+    check(not strings.warnings(), f"{language}: {strings.warnings()}")
+    words = re.sub(r"!(?!=)", " not ", text.replace("&&", " and ").replace("||", " or "))
+    wrong = [n for n in range(-5, 1001) if formed(table, n) != Expr(words, {"n": n}, {}, False, language).constant()]
+    check(not wrong, f"{language}: the forms of {wrong[:5]}")
+    script.append(f"set forms {{{' '.join(map(str, table))}}}\nfor {{set n 0}} {{$n <= 1000000}} {{incr n}} {{\n"
+                  "if {[lindex $forms [expr {$n < 200 ? $n : 100 + $n % 100}]] != (" + text.replace("n", "$n") + f")}} {{puts \"{language} $n\"; break}}\n}}\n")
+with ThreadPoolExecutor() as pool:
+    wrong = "".join(pool.map(lambda text: run_tcl(text, "forms.tcl"), script))
+check(not wrong, f"forms up to a million: {wrong}")
+check(Strings({("", ""): "Plural-Forms: nplurals=2; plural=(n != 1);\n"}).rule() is None, "the rule of English needs no table")
+# a rule that goes on otherwise past 199 is told, one that is none refused
+for text, number in (("n == 1000 ? 1 : 0", "1000"), ("n == 1 ? 0 : n != 0 && n % 1000000 == 0 ? 2 : 1", "1000000")):
+    said = Strings({("", ""): f"Plural-Forms: nplurals=3; plural={text};\n"}).warnings()
+    check(len(said) == 1 and number in said[0].replace(",", " ").split() and "Plural-Forms" in said[0], f"{text}: {said}")
+for text, word in (("n == ", "missing operand"), ("m > 1", "m"), ("[exit]", "[exit]"), ("n % 10", "form 3")):
+    try:
+        Strings({("", ""): f"Plural-Forms: nplurals=3; plural={text};\n"}).rule()
+        failed.append(f"the rule {text} was taken")
+    except ValueError as e:
+        check("Plural-Forms" in str(e) and word in str(e), f"the rule {text}: {e}")
 check(ru.forms() == (3, "(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2)"), "the forms of the header")
 pot = ru.pot()
 check('msgid "{hp} life"\nmsgid_plural "{hp} lives"\nmsgstr[0] ""\nmsgstr[1] ""' in pot, "a string of a number in the template")

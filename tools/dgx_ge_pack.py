@@ -2351,6 +2351,7 @@ class Pack:
             self._number_talks(talk, known[0])
         if self.strings.texts:
             self._own_blob("STRINGS", self.strings.blob())  # the strings of the dialogs, once, last
+            self.warnings += self.strings.warnings()
         if self.game:
             self._own_blob("GAME", struct.pack("<IHH", 0x4D474744, 1, len(self.game)) + b"".join(struct.pack("<i", v) for _, v in self.game))
         if self.chases:

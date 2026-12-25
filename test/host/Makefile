@@ -59,6 +59,9 @@ UI_LIB  := $(BUILD)/libdgx_ui.a
 ENGINE_SRCS := $(addprefix $(ROOT)/src/, dgx_ge_image.c dgx_ge_frame.c dgx_ge_scene.c) $(UI_LIB)
 HEADERS := $(wildcard $(ROOT)/include/*.h) $(wildcard $(ROOT)/src/*.h) $(wildcard $(FM_SYNTH_ROOT)/include/*.h) check.h
 
+# the tools that make or run scripts in Tcl: with the compiler of this DGX, built once here
+TCL_PYTHON = CC=$(CC) DGX_DIR=$(abspath $(DGX)) XDG_CACHE_HOME=$(abspath $(BUILD))/cache $(PYTHON)
+
 all: $(addprefix run-, $(TESTS)) run-rules run-sprites run-scenes run-explain run-dialog-rules run-text-layout run-pack-rules run-palettes run-music-rules run-now-rules run-game-vars run-orient-rules run-keys-rules run-going-rules run-take-rules run-kinds run-translate run-new run-build-of-game run-old-names run-new-names run-log-statement
 
 $(BUILD)/dgx_ui/%.o: $(DGX_UI_ROOT)/src/%.c | $(BUILD)
@@ -183,7 +186,7 @@ run-%: $(BUILD)/%
 	./$<
 
 $(BUILD)/test.pack $(BUILD)/test_pack.h $(BUILD)/test_sounds.h &: make_test_pack.py test.po $(SYNTH_TOOLS) $(ROOT)/tools/dgx_ge_pack.py $(ROOT)/tools/dgx_ge_anim.py $(ROOT)/tools/dgx_ge_dialog.py | $(BUILD)
-	$(PYTHON) -I make_test_pack.py $(BUILD)/test.pack $(BUILD)/test_pack.h
+	$(TCL_PYTHON) -I make_test_pack.py $(BUILD)/test.pack $(BUILD)/test_pack.h
 
 $(BUILD)/test_pack: test_pack.c $(ROOT)/src/dgx_ge_pack.c $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) test_pack.c $(ROOT)/src/dgx_ge_pack.c -o $@
@@ -296,7 +299,7 @@ run-now-rules:
 	$(PYTHON) -I test_now_events.py
 
 run-pack-rules: | $(BUILD)
-	CC=$(CC) $(PYTHON) -I test_pack_rules.py
+	$(TCL_PYTHON) -I test_pack_rules.py
 
 # a set of a ready palette (tools/palettes/, a document's palettes): the packer brings the pictures' colors to it
 run-palettes: | $(BUILD)
@@ -306,7 +309,7 @@ run-text-layout: $(BUILD)/text_lay
 	DGX=$(DGX) $(PYTHON) -I test_text_layout.py $(BUILD)/text_lay
 
 run-dialog-rules:
-	$(PYTHON) -I test_dialog_rules.py
+	$(TCL_PYTHON) -I test_dialog_rules.py
 
 # the game's variables in the tools: the packer, scripts, dialogs, the explainer
 run-game-vars: | $(BUILD)
@@ -333,7 +336,7 @@ run-take-rules:
 # kinds whose scripts are Tcl: the packer compiles them with the compiler of DGX, which it builds into the cache of the
 # tests; the pack of kinds/ in build/kinds/. The kinds shown in the documents of docs/ are packed with them, then played
 run-kinds: $(BUILD)/test_examples $(BUILD)/test_doc_c | $(BUILD)
-	CC=$(CC) DGX_DIR=$(abspath $(DGX)) XDG_CACHE_HOME=$(abspath $(BUILD))/cache $(PYTHON) -I test_kinds.py
+	$(TCL_PYTHON) -I test_kinds.py
 	./$(BUILD)/test_examples $(BUILD)/kinds/examples
 	./$(BUILD)/test_doc_c $(BUILD)/kinds/examples
 
@@ -535,7 +538,7 @@ HELLO_DATA  := $(ROOT)/examples/hello/game_data
 HELLO_FILES := $(addprefix $(BUILD)/hello/, hello.pack hello_pack.h hello_bot.h hello.tcmd)
 $(HELLO_FILES) &: make_hello_bot.py hello_bot.anim $(shell find $(HELLO_DATA) -type f) $(PACK_TOOLS) $(wildcard $(ROOT)/src/tcl/*.tcmd) | $(BUILD)
 	mkdir -p $(BUILD)/hello
-	CC=$(CC) DGX_DIR=$(abspath $(DGX)) XDG_CACHE_HOME=$(abspath $(BUILD))/cache $(PYTHON) -I make_hello_bot.py $(HELLO_DATA)/hello.json hello_bot.anim $(BUILD)/hello
+	$(TCL_PYTHON) -I make_hello_bot.py $(HELLO_DATA)/hello.json hello_bot.anim $(BUILD)/hello
 
 # the lives of cells assembled, for the same lives of Tcl to be played beside them
 $(BUILD)/lives/lives.h: make_lives.py tcl_spike.anim tcl_gate.anim $(ROOT)/tools/dgx_ge_anim.py | $(BUILD)
@@ -573,7 +576,7 @@ run-test_tcl_parity: $(BUILD)/test_tcl_parity $(BUILD)/tcl_parity.dgxt $(BUILD)/
 # run-kinds compiles its own; a command of the game beside those of the engine
 SCRIPTS_PACKS := $(BUILD)/scripts/scripts.pack $(BUILD)/scripts/scripts_pack.h $(BUILD)/scripts/own_pack.h $(BUILD)/scripts/fails_pack.h $(BUILD)/scripts/ruled_pack.h
 $(SCRIPTS_PACKS) &: make_scripts_pack.py lamp.tcmd $(shell find kinds -type f) $(PACK_TOOLS) $(wildcard $(ROOT)/src/tcl/*.tcmd) | $(BUILD)
-	CC=$(CC) DGX_DIR=$(abspath $(DGX)) XDG_CACHE_HOME=$(abspath $(BUILD))/cache $(PYTHON) -I make_scripts_pack.py $(BUILD)/scripts
+	$(TCL_PYTHON) -I make_scripts_pack.py $(BUILD)/scripts
 
 $(BUILD)/lamp_tcl.h $(BUILD)/lamp_tcl.c &: lamp.tcmd $(TCLC) | $(BUILD)
 	$(TCLC) -H $< -o $(BUILD)/lamp_tcl
@@ -590,7 +593,7 @@ run-test_scripts: $(BUILD)/test_scripts $(BUILD)/scripts/scripts.pack
 # the same translated, played by both machines; and the tapes of test_tcl_parity.c on its scripts translated
 TRANSLATED := $(addprefix $(BUILD)/translate/, was.pack now.pack kinds.txt tcl_parity.tcl)
 $(TRANSLATED) &: test_translate.py tcl_parity.tcl $(wildcard *.anim) $(ROOT)/tools/dgx_ge_anim_tcl.py $(PACK_TOOLS) $(wildcard $(ROOT)/src/tcl/*.tcmd) | $(BUILD)
-	CC=$(CC) DGX_DIR=$(abspath $(DGX)) XDG_CACHE_HOME=$(abspath $(BUILD))/cache $(PYTHON) -I test_translate.py $(BUILD)/translate
+	$(TCL_PYTHON) -I test_translate.py $(BUILD)/translate
 
 $(BUILD)/test_translate: test_translate.c test_tcl.h $(SCRIPTS_SRCS) $(TCL_GEN) $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) $(CFLAGS) test_translate.c $(SCRIPTS_SRCS) -lm -o $@

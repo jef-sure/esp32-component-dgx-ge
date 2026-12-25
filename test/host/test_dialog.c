@@ -288,9 +288,22 @@ int main(int argc, char **argv)
     }
 
     /* lines of a number: the form the language gives it (three in Russian), the number as it was when said */
-    const int forms[][2] = {{1, 0}, {2, 1}, {4, 1}, {5, 2}, {11, 2}, {12, 2}, {14, 2}, {21, 0}, {22, 1}, {25, 2}, {101, 0}, {111, 2}, {0, 2}};
+    const int forms[][2] = {{1, 0}, {2, 1}, {4, 1}, {5, 2}, {11, 2}, {12, 2}, {14, 2}, {21, 0}, {22, 1}, {25, 2}, {101, 0}, {111, 2}, {0, 2},
+                           {199, 2}, {200, 2}, {201, 0}, {211, 2}, {1000001, 0}, {INT32_MAX, 2}, {-1, 2}, {-2, 2}, {INT32_MIN, 2}};
     for (unsigned i = 0; i < sizeof forms / sizeof forms[0]; ++i) CHECK(dgx_ge_strings_form(&strings, forms[i][0], 3) == forms[i][1]);
     CHECK(dgx_ge_strings_form(&strings, 1, 1) == 0 && dgx_ge_strings_form(&(dgx_ge_strings_t){0}, 1, 2) == 0 && dgx_ge_strings_form(NULL, 7, 2) == 1);
+    {
+        /* strings whose rule does not lie in them whole */
+        blob          = dgx_ge_pack_blob(&pack, TEST_BLOB_STRINGS, &n);
+        uint8_t *copy = malloc(n);
+        memcpy(copy, blob, n);
+        dgx_ge_strings_t cut;
+        CHECK(dgx_ge_strings_open(&cut, copy, n) && !dgx_ge_strings_open(&cut, copy, n - 1));
+        const uint32_t past = (uint32_t)n - 200;
+        for (int i = 0; i < 4; ++i) copy[8 + i] = (uint8_t)(past >> 8 * i);
+        CHECK(!dgx_ge_strings_open(&cut, copy, n));
+        free(copy);
+    }
     dgx_ge_dialog_t clock;
     blob = dgx_ge_pack_blob(&pack, TEST_BLOB_CLOCK, &n);
     CHECK(blob && dgx_ge_dialog_open(&clock, blob, n));

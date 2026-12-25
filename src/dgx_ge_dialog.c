@@ -61,13 +61,15 @@ int dgx_ge_dialog_role_face(const dgx_ge_dialog_t *d, int role)
     return f == 0xFFFF ? -1 : f;
 }
 
+#define FORMS_BYTES 201u /* the rule of forms: of the numbers 0..199, and of those below 0 */
+
 bool dgx_ge_strings_open(dgx_ge_strings_t *s, const void *data, size_t size)
 {
     memset(s, 0, sizeof(*s));
     const uint8_t *p = data;
-    if (!p || size < 12 || u32_at(p) != DGX_GE_STRINGS_MAGIC || u16_at(p + 4) != 2 || 12u + 4u * u16_at(p + 6) > size) return false;
+    if (!p || size < 12 || u32_at(p) != DGX_GE_STRINGS_MAGIC || u16_at(p + 4) != 3 || 12u + 4u * u16_at(p + 6) > size) return false;
     const uint32_t rule = u32_at(p + 8);
-    if (rule && (rule >= size || rule + 1u + p[rule] > size)) return false;
+    if (rule && (rule >= size || size - rule < FORMS_BYTES)) return false;
     s->base  = p;
     s->count = u16_at(p + 6);
     s->size  = size;
@@ -84,10 +86,8 @@ const char *dgx_ge_string(const dgx_ge_strings_t *s, int id)
 
 int dgx_ge_strings_form(const dgx_ge_strings_t *s, int n, int forms)
 {
-    const int32_t           param = n;
-    const dgx_ge_expr_ctx_t c     = {.params = &param, .param_count = 1};
-    const int               form  = s && s->rule ? (int)dgx_ge_expr_eval(s->rule, &c) : n != 1;
-    return form < 0 ? 0 : form >= forms ? forms - 1 : form;
+    const int form = s && s->rule ? s->rule[n < 0 ? 200 : n < 200 ? n : 100 + n % 100] : n != 1;
+    return form >= forms ? forms - 1 : form;
 }
 
 const char *dgx_ge_strings_number(const dgx_ge_strings_t *s, int first, int forms, int n, char *out, size_t size)
