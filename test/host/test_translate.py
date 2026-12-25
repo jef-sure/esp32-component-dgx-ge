@@ -692,35 +692,30 @@ def pack_of(events):
 
 
 def built(events):
-    """Both packs, their kinds of the same numbers."""
-    was, now = pack_of(events), pack_of(events)
-    was.add_anims([(name, text) for name, text, _ in kinds])
-    os.makedirs(os.path.join(out, "now"), exist_ok=True)
+    """The pack of the translated texts."""
+    pack = pack_of(events)
+    os.makedirs(os.path.join(out, "kinds"), exist_ok=True)
     files = []
     for name, _, made in kinds:
-        files.append((name, os.path.join(out, "now", name + ".tcl")))
+        files.append((name, os.path.join(out, "kinds", name + ".tcl")))
         with open(files[-1][1], "w", encoding="utf-8") as f:
             f.write(made)
-    now.add_kinds(files)
-    return was, now
+    pack.add_kinds(files)
+    return pack
 
 
 try:
-    was, now = built([])
-    if was.events != now.events:  # numbered as the texts come: once more in one order
-        was, now = built(sorted(set(was.events) | set(now.events)))
-    for pack, name in ((was, "was"), (now, "now")):
-        pack.write(os.path.join(out, name + ".pack"), os.path.join(out, name + "_pack.h"))
-    blobs = [n for n, _ in now.blobs]
-    check(was.events == now.events, f"the events: {was.events}, {now.events}")
-    lines = [f"{blobs.index('SCRIPTS')} {blobs.index('VARIABLES')} {len(was.timers)}"]
-    for (name, scripts, _, params), (_, methods, _, variables) in zip(was.anims, now.anims):
+    pack = built(sorted(built([]).events))  # the events numbered by their names, whatever text is the first to name them
+    pack.write(os.path.join(out, "translated.pack"), os.path.join(out, "translated_pack.h"))
+    blobs = [n for n, _ in pack.blobs]
+    lines = [f"{blobs.index('SCRIPTS')} {blobs.index('VARIABLES')} {len(pack.timers)}"]
+    for (name, text, _), (_, methods, _, variables) in zip(kinds, pack.anims):
+        scripts, params = (re.findall(rf"^{word} (\w+)", text, flags=re.M) for word in ("script", "param"))
         names = {"NAMES": ["set_", "next_"] + scripts[2:], "TWICE": ["set_", "set_2"]}.get(name, scripts)
         check(methods[:len(names)] == names, f"{name}: the scripts {methods}, not {names} first")
         check(variables == [p + "_" if p == "amount" else p for p in params], f"{name}: the params {variables}, not {params}")
-        check([n for n, _ in was.blobs].index(name) == blobs.index(name), f"{name}: its number")
         # those made by dice have no event of theirs: each is played once
-        lines.append(f"{name} {blobs.index(name)} {len(scripts)} {0 if name.startswith('DICE_') else len(was.events)}")
+        lines.append(f"{name} {blobs.index(name)} {len(scripts)} {0 if name.startswith('DICE_') else len(pack.events)}")
     with open(os.path.join(out, "kinds.txt"), "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
 except (ValueError, AnimError) as e:

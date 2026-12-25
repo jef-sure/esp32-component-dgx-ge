@@ -1,0 +1,8 @@
+# the names of the pack for tcl_parity.tcl, as test_tcl_parity.c has them
+enum image {STAND 1} {WALK_1 2} {WALK_2 3} {TURN 4} {FALLEN 5} {BLADE_1 6} {BLADE_2 7} {none -1}
+enum point {hand 4} {off 0} {belt 255}
+enum mask {BODY 0} {FEET 1} {TIP 2}
+enum kind {any -1} {cell -2} {WALKER 7}
+enum exit {door 3} {lift 4}
+enum timer {clock 0} {bomb 1}
+enum music {theme 0} {boss 1}

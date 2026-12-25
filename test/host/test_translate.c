@@ -1,16 +1,16 @@
 /*
- * Scripts of .anim beside their translation into Tcl (tools/dgx_ge_anim_tcl.py), as test_translate.py puts them into two
- * packs of the same names and numbers: was.pack has the kinds in .anim, now.pack the same kinds translated. Every script of
- * every kind is played for five seconds, alone and then with each event of the pack sent to it again and again (kinds.txt
- * says how many of them: a kind that has none of its own is played alone), by 5 ms at a time, a player pressing buttons all
- * the while: the two actors are the same in all a game sees of them at every moment, with the dice, the variables of the
- * game and the pockets of their machines, and they tell the game the same.
+ * Scripts translated from .anim into Tcl (tools/dgx_ge_anim_tcl.py), as test_translate.py puts them into a pack
+ * (translated.pack). Every script of every kind is played for five seconds, alone and then with each event of the pack sent
+ * to it again and again (kinds.txt says how many of them: a kind that has none of its own is played alone), by 5 ms at a
+ * time, a player pressing buttons all the while: all a game sees of the actor at every moment, with the dice, the variables
+ * of the game and the pockets, and what the game is told is as traces/translated.txt has it (trace.h).
  */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "test_tcl.h"
+#include "trace.h"
 #include "dgx_ge_game.h"
 #include "dgx_ge_input.h"
 #include "dgx_ge_mask.h"
@@ -28,7 +28,7 @@ typedef struct {
     int32_t params[DGX_GE_ANIM_PARAMS];
 } message_t;
 
-/* a machine: its pack, its kinds, and what its scripts change of the game */
+/* the pack, its kinds, and what the scripts change of the game */
 typedef struct {
     uint8_t          *data;
     dgx_ge_pack_t     pack;
@@ -44,7 +44,7 @@ typedef struct {
     int               count;
 } machine_t;
 
-static machine_t was, now;
+static machine_t now;
 static int       scripts_blob, vars_blob, timer_names;
 static int       steps, waits; /* the pictures shown in all runs, and the moments an actor held */
 
@@ -73,7 +73,7 @@ static bool touches(const dgx_ge_actor_t *actor, int32_t x, int32_t y, dgx_ge_co
 /* one cell and one body, 20 points on and 10 up from the one that looks */
 static bool sense(const dgx_ge_actor_t *actor, const dgx_ge_sense_t *query, dgx_ge_sensed_t *found, void *ctx)
 {
-    dgx_ge_actor_t *other = actor->anim->is_tcl ? &now.other : &was.other;
+    dgx_ge_actor_t *other = &now.other;
     *found = (dgx_ge_sensed_t){.dx = 20, .dy = -10, .actor = query->cells ? NULL : other, .col = 3, .row = 4, .tile = 5, .mod = 6, .cell = 77};
     if (query->radius < 22 || (!query->cells && query->kind != 0xFFFF && query->kind != other->anim->id)) return false;
     return dgx_ge_actor_sees(actor, query->where, found, query->cells);
@@ -105,11 +105,12 @@ static int numbers_of(dgx_ge_anim_say_t what)
     }
 }
 
-/* what an actor tells the game, but for the changes of numbers: Tcl tells of those at another moment of the step (dgx_ge_scripts.h) */
+/* what an actor tells the game */
 static void hear(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
 {
     machine_t *m = ctx;
-    if (what == DGX_GE_ANIM_PARAM || what == DGX_GE_ANIM_VAR || m->count == MESSAGES) return;
+    CHECK(m->count < MESSAGES);
+    if (m->count == MESSAGES) return;
     message_t *told = &m->told[m->count++];
     *told           = (message_t){.what = what, .value = value};
     for (int i = 0; i < numbers_of(what); i++) told->said[i] = dgx_ge_anim_said(i);
@@ -124,48 +125,32 @@ static void hear(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, u
     }
 }
 
-static int field_differs(const char *run, uint32_t t, const char *field, long a, long b)
+/* the fields a game sees, and what it was told */
+static void seen(void)
 {
-    if (a == b) return 0;
-    fprintf(stderr, "%s at %u: %s %ld in .anim, %ld in Tcl\n", run, (unsigned)t, field, a, b);
-    return 1;
-}
-
-/* how many of the fields a game sees differ */
-static int differ(const char *run, uint32_t t)
-{
-    const dgx_ge_actor_t *a = &was.actor, *b = &now.actor;
-    int                   n = 0;
-#define SAME(field) (n += field_differs(run, t, #field, (long)a->field, (long)b->field))
-    SAME(script), SAME(image), SAME(image_dx), SAME(image_dy), SAME(due_ms), SAME(entered_ms), SAME(holding), SAME(keep);
-    SAME(x), SAME(y), SAME(vx), SAME(vy), SAME(ax), SAME(ay), SAME(flip), SAME(turn), SAME(masks), SAME(amount);
-    SAME(contact), SAME(contact_event), SAME(touching), SAME(released.image), SAME(shot.kind);
-    for (int i = 0; i < a->anim->params; i++) SAME(params[i]);
-    for (int i = 0; i < DGX_GE_ANIM_CONTACTS; i++) SAME(contacts[i].mask), SAME(contacts[i].from), SAME(contacts[i].on), SAME(contacts[i].off), SAME(contacts[i].was);
-    for (int i = 0; i < DGX_GE_ANIM_CARRIED; i++) SAME(carried[i]), SAME(carried_at[i]);
-#undef SAME
-    n += field_differs(run, t, "a path goes", a->path != 0, b->path != 0);
+    const dgx_ge_actor_t *a = &now.actor;
+    TRACE(a->script, a->image, a->image_dx, a->image_dy, (int32_t)a->due_ms, (int32_t)a->entered_ms, a->holding, a->keep);
+    TRACE(a->x, a->y, a->vx, a->vy, a->ax, a->ay, a->flip, a->turn, a->masks, a->amount);
+    TRACE(a->contact, a->contact_event, a->touching, a->released.image, a->shot.kind, a->path != 0);
+    trace_ints(a->params, a->anim->params);
+    for (int i = 0; i < DGX_GE_ANIM_CONTACTS; i++) TRACE(a->contacts[i].mask, a->contacts[i].from, a->contacts[i].on, a->contacts[i].off, a->contacts[i].was);
+    for (int i = 0; i < DGX_GE_ANIM_CARRIED; i++) TRACE(a->carried[i], a->carried_at[i]);
     for (int mask = 0; mask < 16; mask++)
         for (int on = 0; on < 16; on++) {
-            dgx_ge_hit_t x = {0}, y = {0};
-            n += field_differs(run, t, "a mask does something", dgx_ge_actor_hit(a, mask, on, &x), dgx_ge_actor_hit(b, mask, on, &y));
-            n += field_differs(run, t, "what a mask does", x.damage * 65536L + x.event * 256 + x.recoil, y.damage * 65536L + y.event * 256 + y.recoil);
+            dgx_ge_hit_t hit = {0};
+            if (dgx_ge_actor_hit(a, mask, on, &hit)) TRACE(mask, on, hit.damage, hit.event, hit.recoil);
         }
-    n += field_differs(run, t, "the dice", was.dice, now.dice);
-    for (int i = 0; i < was.vars.count; i++) n += field_differs(run, t, "a variable of the game", dgx_ge_var(&was.vars, i), dgx_ge_var(&now.vars, i));
-    for (int i = 0; i < PLACES; i++) n += field_differs(run, t, "the count of a pocket", was.pockets->places[i].count, now.pockets->places[i].count);
-    n += field_differs(run, t, "the buttons used", was.input.used, now.input.used);
-    n += field_differs(run, t, "how much it told", was.count, now.count);
-    for (int i = 0; i < was.count && i < now.count; i++)
-        if (memcmp(&was.told[i], &now.told[i], sizeof was.told[i])) {
-            n++;
-            fprintf(stderr, "%s at %u: it told %d %d (%d %d) in .anim, %d %d (%d %d) in Tcl\n", run, (unsigned)t, was.told[i].what, was.told[i].value,
-                    (int)was.told[i].said[0], (int)was.told[i].said[1], now.told[i].what, now.told[i].value, (int)now.told[i].said[0], (int)now.told[i].said[1]);
-        }
-    return n;
+    TRACE((int32_t)now.dice, (int32_t)now.input.used, now.count);
+    for (int i = 0; i < now.vars.count; i++) TRACE(dgx_ge_var(&now.vars, i));
+    for (int i = 0; i < PLACES; i++) TRACE(now.pockets->places[i].count);
+    for (int i = 0; i < now.count; i++) {
+        const message_t *m = &now.told[i];
+        TRACE(m->what, m->value, m->said[0], m->said[1], m->said[2], m->said[3], m->given);
+        trace_ints(m->params, DGX_GE_ANIM_PARAMS);
+    }
 }
 
-static bool opened(machine_t *m, const char *folder, const char *name, int timers)
+static bool opened(machine_t *m, const char *folder, const char *name)
 {
     char   path[512];
     size_t size;
@@ -221,29 +206,25 @@ static void moves(machine_t *m, uint32_t t, int event)
     dgx_ge_actor_advance(&m->actor, t, hear, m);
 }
 
-/* a script of a kind played in both machines; false when they came to differ, told once */
+/* a script of a kind played; false when it could not be */
 static bool played(const char *kind, int blob, int script, int event)
 {
-    char                 run[128];
-    const dgx_ge_anim_t *a = dgx_ge_kind(&was.kinds, blob), *b = dgx_ge_kind(&now.kinds, blob);
-    int                  music = -1;
+    const dgx_ge_anim_t    *k     = dgx_ge_kind(&now.kinds, blob);
+    int                     music = -1;
     const fm_synth_output_t sound = {.ctx = &music, .music_now = music_now};
 
-    snprintf(run, sizeof run, "%s script %d event %d", kind, script, event);
-    if (!a || !b || a->is_tcl || !b->is_tcl) return fprintf(stderr, "%s: not a kind of each machine\n", kind), false;
+    if (!k || !k->is_tcl) return fprintf(stderr, "%s: not a kind\n", kind), false;
     dgx_ge_expr_sound = &sound;
-    begins(&was, a, script);
-    begins(&now, b, script);
+    begins(&now, k, script);
+    errors = 0;
     for (uint32_t t = 0; t <= UNTIL_MS; t += EVERY_MS) {
         const int image = now.actor.image;
         music = (int)(t / 700 % 3) - 1;
-        errors = 0;
-        moves(&was, t, event);
         moves(&now, t, event);
-        if (differ(run, t) || errors) return false;
+        seen();
         steps += now.actor.image != image, waits += now.actor.holding;
     }
-    return true;
+    return errors == 0;
 }
 
 int main(int argc, char **argv)
@@ -256,37 +237,44 @@ int main(int argc, char **argv)
     int   events, blob, scripts, kinds = 0, runs = 0, wrong = 0;
     FILE *list;
 
-    if (argc < 2) {
-        fprintf(stderr, "usage: %s <directory of was.pack, now.pack and kinds.txt>\n", argv[0]);
+    if (argc < 3) {
+        fprintf(stderr, "usage: %s <directory of translated.pack and kinds.txt> <trace>\n", argv[0]);
         return EXIT_FAILURE;
     }
     snprintf(path, sizeof path, "%s/kinds.txt", argv[1]);
     list = fopen(path, "r");
     CHECK(list && fscanf(list, "%d %d %d", &scripts_blob, &vars_blob, &timer_names) == 3);
-    if (!list || !opened(&was, argv[1], "was", timer_names) || !opened(&now, argv[1], "now", timer_names)) return EXIT_FAILURE;
+    if (!list || !opened(&now, argv[1], "translated")) return EXIT_FAILURE;
     CHECK(dgx_tcl_init(&tcl, &config) == DGX_TCL_OK);
     CHECK(dgx_ge_scripts_load(&now.scripts, &tcl, &now.pack, scripts_blob, vars_blob >= 0 ? &now.vars : NULL));
     now.kinds.scripts = &now.scripts;
     dgx_ge_expr_ask   = answer_to;
 
+    trace_open(argv[2]);
     while (fscanf(list, "%63s %d %d %d", kind, &blob, &scripts, &events) == 4) {
         kinds++;
-        for (int script = 0; script < scripts; script++)
-            for (int event = -1; event < events; event++, runs++)
+        for (int script = 0; script < scripts; script++) {
+            char run[96];
+            snprintf(run, sizeof run, "%s %d", kind, script);
+            trace_begin(run);
+            for (int event = -1; event < events; event++, runs++) {
                 if (!played(kind, blob, script, event)) wrong++;
+                trace_mark((uint32_t)(event + 1));
+            }
+            wrong += !trace_end();
+        }
     }
+    trace_close();
     CHECK(wrong == 0);
     CHECK(kinds > 0 && steps > 0 && waits > 0);
-    printf("%d kinds translated, %d runs, %d of them other than in .anim\n", kinds, runs, wrong);
+    printf("%d kinds translated, %d runs, %d of them other than recorded\n", kinds, runs, wrong);
     fclose(list);
-    for (machine_t *m = &was;; m = &now) {
-        dgx_ge_pockets_destroy(&m->pockets);
-        dgx_ge_kinds_free(&m->kinds);
-        if (m == &now) dgx_ge_scripts_close(&m->scripts), dgx_tcl_deinit(&tcl);
-        if (vars_blob >= 0) dgx_ge_vars_free(&m->vars);
-        dgx_ge_timers_free(&m->timers);
-        free(m->data);
-        if (m == &now) break;
-    }
+    dgx_ge_pockets_destroy(&now.pockets);
+    dgx_ge_kinds_free(&now.kinds);
+    dgx_ge_scripts_close(&now.scripts);
+    dgx_tcl_deinit(&tcl);
+    if (vars_blob >= 0) dgx_ge_vars_free(&now.vars);
+    dgx_ge_timers_free(&now.timers);
+    free(now.data);
     CHECK_DONE();
 }

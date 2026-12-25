@@ -1,6 +1,6 @@
 /*
- * Dialogs in Tcl (dgx_ge_dialog.h): each of three beside the same one in the language of .dlg, which go alike whatever is
- * pressed and however the time goes; what a dialog in Tcl does besides lines; what ends one, with its cause told once;
+ * Dialogs in Tcl (dgx_ge_dialog.h): those written by hand and those translated from .dlg, each pressed by dice while the
+ * time goes, as traces/talks.txt has it (trace.h); what a dialog in Tcl does besides lines; what ends one, with its cause told once;
  * pages of settings, whose method is run again as a setting changes. The pack is of make_talks_pack.py.
  */
 #include <stdio.h>
@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "test_tcl.h"
+#include "trace.h"
 #include "dgx_ge_dialog.h"
 #include "dgx_ge_game.h"
 #include "dgx_ge_pack.h"
@@ -118,7 +119,7 @@ static const char *line_of(const dgx_ge_talk_t *t, char *out, size_t size)
     return dgx_ge_strings_numbers(&strings, t->string, t->forms, n, t->count, out, size);
 }
 
-/* all one can see of a talk and of what it does, as text: what the two must have alike */
+/* all one can see of a talk and of what it does, as text */
 static void picture_of(const world_t *w, char *out, size_t size)
 {
     const dgx_ge_talk_t *t = &w->talk;
@@ -168,47 +169,43 @@ static void done_to(world_t *w, int what, uint32_t now, uint32_t world, bool fla
     else dgx_ge_talk_play(&w->talk, now, world, flag);
 }
 
-/* a dialog of Tcl beside the same one of .dlg: whatever is done to both, they show and do the same */
-static void twins(const char *name, int in_tcl, int in_dlg, int wine, int board)
+/* a dialog, whatever is done to it */
+static void played(const char *name, int blob, int wine, int board)
 {
-    static world_t w[2];
-    static char    seen[2][2048], before[2048];
+    static world_t w;
+    static char    seen[2048];
     uint32_t       now = 1000, world = 500;
     int            states[3] = {0}, edits = 0;
 
     errors = 0;
-    for (int i = 0; i < 2; i++) {
-        begin_world(&w[i], i ? in_dlg : in_tcl, wine);
-        CHECK(w[i].dialog.roles == w[0].dialog.roles && !((w[i].dialog.flags ^ w[0].dialog.flags) & DGX_GE_DIALOG_PAUSE));
-        for (int r = -1; r <= w[0].dialog.roles; r++)
-            CHECK(dgx_ge_dialog_role_face(&w[i].dialog, r) == dgx_ge_dialog_role_face(&w[0].dialog, r) &&
-                  !strcmp(dgx_ge_string(&strings, dgx_ge_dialog_role_name(&w[i].dialog, r)), dgx_ge_string(&strings, dgx_ge_dialog_role_name(&w[0].dialog, r))));
-        vars.values[TALKS_GAME_VAR_BOARD] = board;
-        leave_world(&w[i]);
-        w[i].talk.state = DGX_GE_TALK_OVER; /* the first thing done begins it */
+    trace_begin(name);
+    begin_world(&w, blob, wine);
+    TRACE(w.dialog.roles, w.dialog.flags & DGX_GE_DIALOG_PAUSE);
+    for (int r = -1; r <= w.dialog.roles; r++) {
+        TRACE(dgx_ge_dialog_role_face(&w.dialog, r));
+        trace_text(dgx_ge_string(&strings, dgx_ge_dialog_role_name(&w.dialog, r)));
     }
-    dice = 7;
+    vars.values[TALKS_GAME_VAR_BOARD] = board;
+    leave_world(&w);
+    w.talk.state = DGX_GE_TALK_OVER; /* the first thing done begins it */
+    dice         = 7;
     for (int n = 0; n < 4000; n++) {
         const int  what = throw_dice(14);
         const bool flag = throw_dice(3) != 0;
         now += (uint32_t)throw_dice(700);
         if (throw_dice(4)) world += (uint32_t)throw_dice(300); /* the world stands at times */
-        strcpy(before, seen[0]);
-        for (int i = 0; i < 2; i++) {
-            done_to(&w[i], what, now, world, flag);
-            picture_of(&w[i], seen[i], sizeof seen[i]);
-            leave_world(&w[i]);
-        }
-        states[w[0].talk.state]++;
-        edits += w[0].talk.editing;
-        if (!strcmp(seen[0], seen[1])) continue;
-        fprintf(stderr, "%s, %d after %d:\nbefore %s\nTcl    %s\n.dlg   %s\n", name, what, n, before, seen[0], seen[1]);
-        CHECK(!"the two dialogs go otherwise");
-        break;
+        done_to(&w, what, now, world, flag);
+        picture_of(&w, seen, sizeof seen);
+        leave_world(&w);
+        trace_text(seen);
+        if (n % 200 == 199) trace_mark((uint32_t)n);
+        states[w.talk.state]++;
+        edits += w.talk.editing;
     }
+    CHECK(trace_end());
     CHECK(states[DGX_GE_TALK_SAYING] > 100 && states[DGX_GE_TALK_CHOOSING] > 100 && states[DGX_GE_TALK_OVER] > 10 && errors == 0);
     CHECK((edits > 10) == (strstr(name, "settings") || strstr(name, "loud")));
-    end_world(&w[0]), end_world(&w[1]);
+    end_world(&w);
 }
 
 static world_t one; /* the talk of the tests below */
@@ -409,7 +406,9 @@ static void inside_a_step(void)
 int main(int argc, char **argv)
 {
     size_t size;
-    CHECK(argc == 2);
+    CHECK(argc == 3);
+    if (argc != 3) return EXIT_FAILURE;
+    trace_open(argv[2]);
     file = read_file(argv[1], &size);
     CHECK(file && dgx_ge_pack_open(&pack, file, size));
     const uint8_t *blob = dgx_ge_pack_blob(&pack, TALKS_BLOB_STRINGS, &size);
@@ -423,12 +422,13 @@ int main(int argc, char **argv)
     CHECK(dgx_ge_kinds_init(&kinds, &pack, 8));
     kinds.scripts = &scripts;
 
-    twins("guard_post", TALKS_BLOB_GUARD_POST, TALKS_BLOB_GUARD_OLD, 2, 0);
-    twins("settings", TALKS_BLOB_SETTINGS, TALKS_BLOB_SETTINGS_OLD, 0, 2);
-    twins("settings of another board", TALKS_BLOB_SETTINGS, TALKS_BLOB_SETTINGS_OLD, 0, 1);
-    twins("numbers", TALKS_BLOB_NUMBERS, TALKS_BLOB_NUMBERS_OLD, 0, 0);
-#define TWINS(name, in_tcl, in_dlg) twins(name " translated", in_tcl, in_dlg, 2, 2);
-    TALKS_MADE(TWINS)
+    played("guard_post", TALKS_BLOB_GUARD_POST, 2, 0);
+    played("settings", TALKS_BLOB_SETTINGS, 0, 2);
+    played("settings of another board", TALKS_BLOB_SETTINGS, 0, 1);
+    played("numbers", TALKS_BLOB_NUMBERS, 0, 0);
+#define PLAYED(name, blob) played(name " translated", blob, 2, 2);
+    TALKS_MADE(PLAYED)
+    trace_close();
     refused();
     begin_world(&one, TALKS_BLOB_FOUND, 0);
     CHECK(log_lines_with(begin_without, NULL, "scripts") == 1);

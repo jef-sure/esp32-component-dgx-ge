@@ -1,6 +1,6 @@
 """
-The pack of test_talk_tcl.c (talks.pack): dialogs in Tcl, those of twins/ each beside the same one in the language of
-.dlg, which are to go alike whatever is pressed; the rest are dialogs that do what a dialog may not.
+The pack of test_talk_tcl.c (talks.pack): dialogs in Tcl written by hand, others translated from the language of
+.dlg (dgx_ge_dialog_tcl.py), some the same as those by hand, and dialogs that do what a dialog may not.
 """
 import os
 import sys
@@ -86,7 +86,7 @@ oo::class create guard_post {
 }
 cast guard GUARD -name "Guard" -face A
 cast kid KID -name "Prince"
-""", """dialog guard_old
+""", """dialog guard
 roles guard GUARD "Guard" face A, kid KID "Prince"
 label start
     style talk
@@ -127,7 +127,7 @@ oo::class create settings {
     method back {} {say game "Clear {game_var.clear}, sound {game_var.sound}" -ms 1000}
 }
 pause
-""", """dialog settings_old
+""", """dialog settings
 pause
 label start
     style menu
@@ -161,7 +161,7 @@ oo::class create numbers {
 }
 cast guard GUARD
 cast kid KID
-""", """dialog numbers_old
+""", """dialog numbers
 roles guard GUARD, kid KID
 label start
     say guard "{hp} life" "{hp} lives"
@@ -181,9 +181,9 @@ label enough
 }
 
 
-# dialogs of .dlg, each beside its translation (dgx_ge_dialog_tcl.py), as are those of TWINS
+# dialogs of .dlg to be translated, as are those of TWINS
 TRANSLATED = {
-    "swap": """dialog swap_old
+    "swap": """dialog swap
 roles guard GUARD "Guard", kid KID "Prince"
 style talk
 label ask
@@ -202,7 +202,7 @@ label back
 label out
     end
 """,
-    "rest": """dialog rest_old
+    "rest": """dialog rest
 roles guard GUARD, kid KID
 pause
     tell guard hit             # before the first line: as the talk begins
@@ -220,7 +220,7 @@ label more
 label even
     say game "Clear {game_var.clear}" "Clears {game_var.clear}" 700ms
 """,
-    "loud": """dialog loud_old
+    "loud": """dialog loud
 say game "Now." 300ms
 choose game 9s -> late
     "Volume" control SLIDER game_var.clear
@@ -240,7 +240,7 @@ label out
 label last
     end
 """,
-    "own": """dialog own_old
+    "own": """dialog own
 roles guard GUARD
 game KID
 label only
@@ -324,11 +324,10 @@ old = {name: text for name, (_, text) in TWINS.items()} | TRANSLATED
 made = {}
 for name, text in old.items():
     named = text.split(None, 2)[1]
-    pack.add_dialog(text)
     made[name], told = translate_dialog(text.replace(named, name + "_made", 1), named + ".dlg")
     assert told == [], told
 pack.add_dialogs([written(f"dialogs/{name}_made.tcl", text) for name, text in made.items()])
 with open(os.path.join(out, "talks_made.h"), "w", encoding="utf-8") as f:
-    f.write("/* made by make_talks_pack.py: the dialogs translated, each beside that it is of */\n#define TALKS_MADE(X)"
-            + "".join(f' \\\n    X("{name}", TALKS_BLOB_{name.upper()}_MADE, TALKS_BLOB_{old[name].split(None, 2)[1].upper()})' for name in made) + "\n")
+    f.write("/* made by make_talks_pack.py: the dialogs translated */\n#define TALKS_MADE(X)"
+            + "".join(f' \\\n    X("{name}", TALKS_BLOB_{name.upper()}_MADE)' for name in made) + "\n")
 pack.write(os.path.join(out, "talks.pack"), os.path.join(out, "talks_pack.h"))

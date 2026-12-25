@@ -283,11 +283,9 @@ $(BUILD)/test_anim: test_anim.c pack_scripts.h $(SCRIPTED) $(BUILD)/test_pack.h 
 $(BUILD)/test_hits: test_hits.c pack_scripts.h $(SCRIPTED) $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) test_hits.c $(SCRIPTED) -lm -o $@
 
-# events at once from an actor's own say: with the queue the Makefile says, and with one of 2
+# events at once from an actor's own say, with the queue the Makefile says (and with one of 2: test_now_2, below)
 $(BUILD)/test_now: test_now.c pack_scripts.h $(SCRIPTED) $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) test_now.c $(SCRIPTED) -lm -o $@
-$(BUILD)/test_now_2: test_now.c pack_scripts.h $(SCRIPTS_SRCS) $(TCL_GEN) $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
-	$(CC) $(CPPFLAGS) -UDGX_GE_ANIM_NOW_EVENTS -DDGX_GE_ANIM_NOW_EVENTS=2 $(TCL_CPPFLAGS) $(CFLAGS) test_now.c $(SCRIPTS_SRCS) -lm -o $@
 
 # a sheet of the pictures of a pack, to look at: build/pack_sheet <pack> <first> <count> <set> <out.ppm>
 $(BUILD)/pack_sheet: pack_sheet.c $(ROOT)/src/dgx_ge_pack.c $(ROOT)/src/dgx_ge_image.c $(HEADERS) | $(BUILD)
@@ -384,7 +382,7 @@ $(BUILD)/test_timers: test_timers.c pack_scripts.h $(SCRIPTED) $(BUILD)/test_pac
 	$(CC) $(CPPFLAGS) $(CFLAGS) test_timers.c $(SCRIPTED) -lm -o $@
 
 # the scenes of the editor's file: the packer's checks (test_scenes.py), and the pack the engine's test opens
-$(BUILD)/layout/layout.pack $(BUILD)/layout/layout_pack.h &: test_scenes.py $(wildcard $(ROOT)/tools/*.py) $(ACTOR_TCMD) $(TCLC) | $(BUILD)
+$(BUILD)/layout/layout.pack $(BUILD)/layout/layout_pack.h &: test_scenes.py $(wildcard $(ROOT)/tools/*.py) $(wildcard $(ROOT)/src/tcl/*.tcmd) | $(BUILD)
 	$(TCL_PYTHON) -I test_scenes.py
 
 run-scenes: $(BUILD)/layout/layout.pack
@@ -396,7 +394,7 @@ $(BUILD)/test_crowd: test_crowd.c pack_scripts.h $(ROOT)/src/dgx_ge_crowd.c $(RO
 	$(CC) $(CPPFLAGS) $(CFLAGS) test_crowd.c $(ROOT)/src/dgx_ge_crowd.c $(ROOT)/src/dgx_ge_tiles.c $(SCRIPTED) $(ENGINE_SRCS) $(DGX_SRCS) -lm -o $@
 
 # an actor's orientation, its mirror and its quarter turn: drawn, its masks, its scripts, what keeps it (a pack of its own)
-$(BUILD)/orient/orient.pack $(BUILD)/orient/orient_pack.h &: make_orient_pack.py $(wildcard kinds/orient/*.tcl) $(wildcard $(ROOT)/tools/*.py) $(ACTOR_TCMD) $(TCLC) | $(BUILD)
+$(BUILD)/orient/orient.pack $(BUILD)/orient/orient_pack.h &: make_orient_pack.py $(wildcard kinds/orient/*.tcl) $(wildcard $(ROOT)/tools/*.py) $(wildcard $(ROOT)/src/tcl/*.tcmd) | $(BUILD)
 	mkdir -p $(BUILD)/orient
 	$(TCL_PYTHON) -I make_orient_pack.py $(BUILD)/orient/orient.pack $(BUILD)/orient/orient_pack.h
 ORIENT_SRCS := $(ROOT)/src/dgx_ge_crowd.c $(ROOT)/src/dgx_ge_tiles.c $(ROOT)/src/dgx_ge_show.c $(ROOT)/src/dgx_ge_glue.c $(SCRIPTED) $(ENGINE_SRCS)
@@ -416,7 +414,7 @@ $(BUILD)/test_going: test_going.c pack_scripts.h $(ENGINE_SRCS) $(SCRIPTED) $(BU
 	$(CC) $(CPPFLAGS) $(CFLAGS) test_going.c $(ENGINE_SRCS) $(SCRIPTED) $(DGX_SRCS) -lm -o $@
 
 # the keys rules of an animation: what the buttons make of an actor once a tick (a pack of its own)
-$(BUILD)/keys/keys.pack $(BUILD)/keys/keys_pack.h &: make_keys_pack.py $(wildcard kinds/keys/*.tcl) $(wildcard $(ROOT)/tools/*.py) $(ACTOR_TCMD) $(TCLC) | $(BUILD)
+$(BUILD)/keys/keys.pack $(BUILD)/keys/keys_pack.h &: make_keys_pack.py $(wildcard kinds/keys/*.tcl) $(wildcard $(ROOT)/tools/*.py) $(wildcard $(ROOT)/src/tcl/*.tcmd) | $(BUILD)
 	mkdir -p $(BUILD)/keys
 	$(TCL_PYTHON) -I make_keys_pack.py $(BUILD)/keys/keys.pack $(BUILD)/keys/keys_pack.h
 $(BUILD)/test_keys: test_keys.c pack_scripts.h $(SCRIPTED) $(BUILD)/keys/keys_pack.h $(HEADERS) | $(BUILD)
@@ -450,7 +448,7 @@ $(BUILD)/test_sounds: test_sounds.c $(FM_SYNTH_HOST_SRCS) $(ROOT)/src/dgx_ge_pac
 	$(CC) $(CPPFLAGS) -I$(BUILD)/synth $(CFLAGS) test_sounds.c $(FM_SYNTH_HOST_SRCS) $(ROOT)/src/dgx_ge_pack.c -o $@
 
 # music and scripts: a pack (the songs with the sounds, apart), a script playing its musics and waiting on one
-$(BUILD)/music/music.pack $(BUILD)/music/music_pack.h $(BUILD)/music/music.sounds &: make_music_pack.py $(wildcard kinds/music/*.tcl) $(wildcard $(ROOT)/tools/*.py) $(SYNTH_TOOLS) $(ACTOR_TCMD) $(TCLC) | $(BUILD)
+$(BUILD)/music/music.pack $(BUILD)/music/music_pack.h $(BUILD)/music/music.sounds &: make_music_pack.py $(wildcard kinds/music/*.tcl) $(wildcard $(ROOT)/tools/*.py) $(SYNTH_TOOLS) $(wildcard $(ROOT)/src/tcl/*.tcmd) | $(BUILD)
 	$(TCL_PYTHON) -I make_music_pack.py $(BUILD)/music
 
 $(BUILD)/test_music: test_music.c pack_scripts.h $(FM_SYNTH_HOST_SRCS) $(SCRIPTED) $(BUILD)/music/music_pack.h $(HEADERS) | $(BUILD)
@@ -554,23 +552,17 @@ $(BUILD)/tcl_hop.dgxt $(BUILD)/tcl_hop.procs &: tcl_hop.tcl tcl_bitten.tcl tcl_l
 $(BUILD)/tcl_big.dgxt: tcl_big.tcl $(BIG_TCMD) $(ROOT)/src/tcl/dgx_ge_music.tcmd $(ROOT)/src/tcl/dgx_ge_timer.tcmd $(TCLC) | $(BUILD)
 	$(TCLC) -c $(BIG_TCMD) -c $(ROOT)/src/tcl/dgx_ge_music.tcmd -c $(ROOT)/src/tcl/dgx_ge_timer.tcmd -o $@ tcl_big.tcl
 
-# the robot of hello: the pack of the example, and the same robot in .anim, for the two to step alike; the pictures of the
-# pack by their names
+# the example hello: its pack, and the pictures of the pack by their names
 HELLO_DATA  := $(ROOT)/examples/hello/game_data
-HELLO_FILES := $(addprefix $(BUILD)/hello/, hello.pack hello_pack.h hello_bot.h hello.tcmd)
-$(HELLO_FILES) &: make_hello_bot.py hello_bot.anim $(shell find $(HELLO_DATA) -type f) $(PACK_TOOLS) $(wildcard $(ROOT)/src/tcl/*.tcmd) | $(BUILD)
+HELLO_FILES := $(addprefix $(BUILD)/hello/, hello.pack hello_pack.h hello.tcmd)
+$(HELLO_FILES) &: make_hello.py $(shell find $(HELLO_DATA) -type f) $(PACK_TOOLS) $(wildcard $(ROOT)/src/tcl/*.tcmd) | $(BUILD)
 	mkdir -p $(BUILD)/hello
-	$(TCL_PYTHON) -I make_hello_bot.py $(HELLO_DATA)/hello.json hello_bot.anim $(BUILD)/hello
-
-# the lives of cells assembled, for the same lives of Tcl to be played beside them
-$(BUILD)/lives/lives.h: make_lives.py tcl_spike.anim tcl_gate.anim $(ROOT)/tools/dgx_ge_anim.py | $(BUILD)
-	mkdir -p $(BUILD)/lives
-	$(PYTHON) -I make_lives.py tcl_spike.anim tcl_gate.anim $@
+	$(TCL_PYTHON) -I make_hello.py $(HELLO_DATA)/hello.json $(BUILD)/hello
 
 TCL_ACTOR_SRCS := $(ROOT)/src/dgx_ge_scripts.c $(ROOT)/src/dgx_ge_shots.c $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(ROOT)/src/dgx_ge_input.c
-TCL_ACTOR_DEPS := test_tcl_actor.c test_tcl.h $(TCL_ACTOR_SRCS) $(BUILD)/test_pack.h $(TCL_GEN) tcl_game.h $(GAME_GEN) $(HELLO_FILES) $(BUILD)/lives/lives.h $(ROOT)/src/dgx_ge_script.h $(HEADERS)
-TCL_ACTOR_CC    = $(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) -I$(BUILD)/hello -I$(BUILD)/lives -I. $(CFLAGS) test_tcl_actor.c $(BUILD)/tcl_game_desc.c $(TCL_ACTOR_SRCS) -lm
-TCL_ACTOR_ARGS := $(BUILD)/tcl_hop.dgxt $(BUILD)/tcl_hop.procs $(BUILD)/tcl_big.dgxt $(BUILD)/test.pack $(BUILD)/hello/hello.pack
+TCL_ACTOR_DEPS := test_tcl_actor.c test_tcl.h trace.h $(TCL_ACTOR_SRCS) $(BUILD)/test_pack.h $(TCL_GEN) tcl_game.h $(GAME_GEN) $(HELLO_FILES) $(ROOT)/src/dgx_ge_script.h $(HEADERS)
+TCL_ACTOR_CC    = $(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) -I$(BUILD)/hello -I. $(CFLAGS) test_tcl_actor.c $(BUILD)/tcl_game_desc.c $(TCL_ACTOR_SRCS) -lm
+TCL_ACTOR_ARGS := $(BUILD)/tcl_hop.dgxt $(BUILD)/tcl_hop.procs $(BUILD)/tcl_big.dgxt $(BUILD)/test.pack $(BUILD)/hello/hello.pack traces/actor.txt
 $(BUILD)/test_tcl_actor: $(TCL_ACTOR_DEPS) | $(BUILD)
 	$(TCL_ACTOR_CC) -o $@
 # the same with no machine of .anim, as a game whose scripts are all in Tcl is built (CONFIG_DGX_GE_ANIM=n)
@@ -580,19 +572,15 @@ $(BUILD)/test_tcl_actor_alone: $(TCL_ACTOR_DEPS) | $(BUILD)
 run-test_tcl_actor run-test_tcl_actor_alone: run-%: $(BUILD)/% $(TCL_ACTOR_ARGS)
 	./$< $(TCL_ACTOR_ARGS)
 
-# the same scripts on both machines of actors: an animation, assembled with the names its class of Tcl is compiled with
-$(BUILD)/parity/parity_anim.h $(BUILD)/parity/parity.tcmd &: make_parity.py parity.anim $(ROOT)/tools/dgx_ge_anim.py | $(BUILD)
-	mkdir -p $(BUILD)/parity
-	$(PYTHON) -I make_parity.py parity.anim $(BUILD)/parity
+# the scripts of tcl_parity.tcl by tapes, against the recorded trace (trace.h)
+$(BUILD)/tcl_parity.dgxt $(BUILD)/tcl_parity.procs &: tcl_parity.tcl tcl_parity.tcmd tcl_game.tcmd $(TCMDS) $(TCLC) | $(BUILD)
+	$(TCLC) $(addprefix -c ,$(TCMDS)) -c tcl_parity.tcmd -c tcl_game.tcmd -g -p $(BUILD)/tcl_parity.procs -o $(BUILD)/tcl_parity.dgxt tcl_parity.tcl
 
-$(BUILD)/tcl_parity.dgxt $(BUILD)/tcl_parity.procs &: tcl_parity.tcl $(BUILD)/parity/parity.tcmd tcl_game.tcmd $(TCMDS) $(TCLC) | $(BUILD)
-	$(TCLC) $(addprefix -c ,$(TCMDS)) -c $(BUILD)/parity/parity.tcmd -c tcl_game.tcmd -g -p $(BUILD)/tcl_parity.procs -o $(BUILD)/tcl_parity.dgxt tcl_parity.tcl
+$(BUILD)/test_tcl_parity: test_tcl_parity.c test_tcl.h $(ENGINE_SRCS) $(ROOT)/src/dgx_ge_tiles.c $(BUILD)/test_pack.h $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(ROOT)/src/dgx_ge_input.c $(TCL_GEN) tcl_game.h $(GAME_GEN) tcl_parity_kind.h trace.h $(ROOT)/src/dgx_ge_script.h $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) -I. $(CFLAGS) test_tcl_parity.c $(BUILD)/tcl_game_desc.c $(ENGINE_SRCS) $(ROOT)/src/dgx_ge_tiles.c $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(ROOT)/src/dgx_ge_input.c $(DGX_SRCS) -lm -o $@
 
-$(BUILD)/test_tcl_parity: test_tcl_parity.c test_tcl.h $(ENGINE_SRCS) $(ROOT)/src/dgx_ge_tiles.c $(BUILD)/test_pack.h $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(ROOT)/src/dgx_ge_input.c $(TCL_GEN) tcl_game.h $(GAME_GEN) $(BUILD)/parity/parity_anim.h $(ROOT)/src/dgx_ge_script.h $(HEADERS) | $(BUILD)
-	$(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) -I$(BUILD)/parity -I. $(CFLAGS) test_tcl_parity.c $(BUILD)/tcl_game_desc.c $(ENGINE_SRCS) $(ROOT)/src/dgx_ge_tiles.c $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(ROOT)/src/dgx_ge_input.c $(DGX_SRCS) -lm -o $@
-
-run-test_tcl_parity: $(BUILD)/test_tcl_parity $(BUILD)/tcl_parity.dgxt $(BUILD)/tcl_parity.procs $(BUILD)/test.pack
-	./$(BUILD)/test_tcl_parity $(BUILD)/tcl_parity.dgxt $(BUILD)/tcl_parity.procs $(BUILD)/test.pack
+run-test_tcl_parity: $(BUILD)/test_tcl_parity $(BUILD)/tcl_parity.dgxt $(BUILD)/tcl_parity.procs $(BUILD)/test.pack traces/parity.txt
+	./$(BUILD)/test_tcl_parity $(BUILD)/tcl_parity.dgxt $(BUILD)/tcl_parity.procs $(BUILD)/test.pack traces/parity.txt
 
 # the scripts of a pack opened by one call: the packs of the kinds of kinds/, in a directory of their own, compiled as
 # run-kinds compiles its own; a command of the game beside those of the engine
@@ -604,6 +592,11 @@ $(BUILD)/lamp_tcl.h $(BUILD)/lamp_tcl.c &: lamp.tcmd $(TCLC) | $(BUILD)
 	$(TCLC) -H $< -o $(BUILD)/lamp_tcl
 
 SCRIPTS_SRCS := $(ROOT)/src/dgx_ge_scripts.c $(ROOT)/src/dgx_ge_dialog.c $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(ROOT)/src/dgx_ge_input.c
+
+# test_now with a queue of 2
+$(BUILD)/test_now_2: test_now.c pack_scripts.h $(SCRIPTS_SRCS) $(TCL_GEN) $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) -UDGX_GE_ANIM_NOW_EVENTS -DDGX_GE_ANIM_NOW_EVENTS=2 $(TCL_CPPFLAGS) $(CFLAGS) test_now.c $(SCRIPTS_SRCS) -lm -o $@
+
 # the local variables of a script as the pack needs them (SCRIPTS_ACTOR_CELLS), as a game's build takes them from its pack
 $(BUILD)/test_scripts: test_scripts.c test_tcl.h $(SCRIPTS_SRCS) $(TCL_GEN) $(BUILD)/lamp_tcl.h $(BUILD)/lamp_tcl.c $(SCRIPTS_PACKS) $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) -DDGX_GE_ACTOR_CELLS=5 -I$(BUILD)/scripts $(CFLAGS) test_scripts.c $(BUILD)/lamp_tcl.c $(SCRIPTS_SRCS) -lm -o $@
@@ -612,11 +605,11 @@ $(BUILD)/test_scripts: test_scripts.c test_tcl.h $(SCRIPTS_SRCS) $(TCL_GEN) $(BU
 $(BUILD)/talk_tcl/talks.pack $(BUILD)/talk_tcl/talks_pack.h &: make_talks_pack.py $(ROOT)/tools/dgx_ge_dialog_tcl.py $(ROOT)/tools/dgx_ge_anim_tcl.py $(PACK_TOOLS) $(wildcard $(ROOT)/src/tcl/*.tcmd) | $(BUILD)
 	$(TCL_PYTHON) -I make_talks_pack.py $(BUILD)/talk_tcl
 
-$(BUILD)/test_talk_tcl: test_talk_tcl.c test_tcl.h $(SCRIPTS_SRCS) $(TCL_GEN) $(BUILD)/talk_tcl/talks_pack.h $(HEADERS) | $(BUILD)
+$(BUILD)/test_talk_tcl: test_talk_tcl.c test_tcl.h trace.h $(SCRIPTS_SRCS) $(TCL_GEN) $(BUILD)/talk_tcl/talks_pack.h $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) -I$(BUILD)/talk_tcl $(CFLAGS) test_talk_tcl.c $(SCRIPTS_SRCS) -lm -o $@
 
 run-test_talk_tcl: $(BUILD)/test_talk_tcl $(BUILD)/talk_tcl/talks.pack
-	./$(BUILD)/test_talk_tcl $(BUILD)/talk_tcl/talks.pack
+	./$(BUILD)/test_talk_tcl $(BUILD)/talk_tcl/talks.pack traces/talks.txt
 
 run-test_scripts: $(BUILD)/test_scripts $(BUILD)/scripts/scripts.pack
 	./$(BUILD)/test_scripts $(BUILD)/scripts
@@ -625,13 +618,13 @@ run-test_scripts: $(BUILD)/test_scripts $(BUILD)/scripts/scripts.pack
 run-translate-talks: | $(BUILD)
 	$(TCL_PYTHON) -I test_translate_talks.py $(BUILD)/translate_talks
 
-# scripts of .anim translated into Tcl (tools/dgx_ge_anim_tcl.py): what the translator writes; the kinds in .anim beside
-# the same translated, played by both machines; and the tapes of test_tcl_parity.c on its scripts translated
-TRANSLATED := $(addprefix $(BUILD)/translate/, was.pack now.pack kinds.txt tcl_parity.tcl)
+# scripts of .anim translated into Tcl (tools/dgx_ge_anim_tcl.py): what the translator writes; the kinds translated, played
+# against the recorded trace (trace.h); and the tapes of test_tcl_parity.c on its scripts translated
+TRANSLATED := $(addprefix $(BUILD)/translate/, translated.pack kinds.txt tcl_parity.tcl)
 $(TRANSLATED) &: test_translate.py tcl_parity.tcl $(wildcard *.anim) $(ROOT)/tools/dgx_ge_anim_tcl.py $(PACK_TOOLS) $(wildcard $(ROOT)/src/tcl/*.tcmd) | $(BUILD)
 	$(TCL_PYTHON) -I test_translate.py $(BUILD)/translate
 
-$(BUILD)/test_translate: test_translate.c test_tcl.h $(SCRIPTS_SRCS) $(TCL_GEN) $(HEADERS) | $(BUILD)
+$(BUILD)/test_translate: test_translate.c test_tcl.h trace.h $(SCRIPTS_SRCS) $(TCL_GEN) $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) $(CFLAGS) test_translate.c $(SCRIPTS_SRCS) -lm -o $@
 
 $(BUILD)/test_examples: test_examples.c test_tcl.h $(SCRIPTS_SRCS) $(TCL_GEN) $(HEADERS) | $(BUILD)
@@ -644,12 +637,12 @@ $(BUILD)/doc_c.h: $(ROOT)/docs/overview-en.md | $(BUILD)
 $(BUILD)/test_doc_c: test_doc_c.c test_tcl.h $(BUILD)/doc_c.h $(ROOT)/src/dgx_ge_tiles.c $(SCRIPTS_SRCS) $(UI_LIB) $(TCL_GEN) $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) $(CFLAGS) test_doc_c.c $(ROOT)/src/dgx_ge_tiles.c $(SCRIPTS_SRCS) $(ENGINE_SRCS) $(DGX_SRCS) -lm -o $@
 
-$(BUILD)/translate/tcl_parity.dgxt $(BUILD)/translate/tcl_parity.procs &: $(TRANSLATED) $(BUILD)/parity/parity.tcmd tcl_game.tcmd $(TCMDS) $(TCLC)
-	$(TCLC) $(addprefix -c ,$(TCMDS)) -c $(BUILD)/parity/parity.tcmd -c tcl_game.tcmd -g -p $(BUILD)/translate/tcl_parity.procs -o $(BUILD)/translate/tcl_parity.dgxt $(BUILD)/translate/tcl_parity.tcl
+$(BUILD)/translate/tcl_parity.dgxt $(BUILD)/translate/tcl_parity.procs &: $(TRANSLATED) tcl_parity.tcmd tcl_game.tcmd $(TCMDS) $(TCLC)
+	$(TCLC) $(addprefix -c ,$(TCMDS)) -c tcl_parity.tcmd -c tcl_game.tcmd -g -p $(BUILD)/translate/tcl_parity.procs -o $(BUILD)/translate/tcl_parity.dgxt $(BUILD)/translate/tcl_parity.tcl
 
 run-translate: $(BUILD)/test_translate $(BUILD)/test_tcl_parity $(TRANSLATED) $(BUILD)/translate/tcl_parity.dgxt $(BUILD)/translate/tcl_parity.procs $(BUILD)/test.pack
-	./$(BUILD)/test_translate $(BUILD)/translate
-	./$(BUILD)/test_tcl_parity $(BUILD)/translate/tcl_parity.dgxt $(BUILD)/translate/tcl_parity.procs $(BUILD)/test.pack
+	./$(BUILD)/test_translate $(BUILD)/translate traces/translated.txt
+	./$(BUILD)/test_tcl_parity $(BUILD)/translate/tcl_parity.dgxt $(BUILD)/translate/tcl_parity.procs $(BUILD)/test.pack traces/parity.txt
 
 # every source of the engine compiled, no more than checked, with a log that is a statement as ESP-IDF's is, with the Tcl
 # of the engine and without, and with no machine of actors but that of Tcl; the touch of the display only with DGX-DI, as its test
