@@ -533,6 +533,19 @@ has("a script that ends the text holds", made, "frame STAND 20", "# TODO: the sc
 made = translated("RUNS_OFF", "event hit\nscript s\n    frame STAND 20ms\nkeys s\n    event hit\n", "TODO: the script s, the last, ends", play=False)
 has("one that ran on into the code of the rules of keys", made, "# TODO: the script ended with no goto and no hold: see where it is to go", "hold", "}")
 
+made = translated("RULES", """
+event end
+script rest
+    hold
+script ended
+    press 9
+    go next    # up the stairs
+    goto rest
+on end: rest -> ended now
+""", play=False)
+has("the rules of a map", made, "cell press 9", "go next  ;# up the stairs", "goto rest")
+refused("no exit", "script s\n    go\n    hold\n", "k.anim:2")
+
 refused("a path of the velocity", "script s\n    path x: now * t, y: 0\n    hold\n", "k.anim:2", "now in a path")
 refused("a path of dice", "script s\n    path x: rnd(3) * t, y: 0\n    hold\n", "k.anim:2", "rnd in a path")
 refused("a constant of a function not known here", "define a min(TICK, 3)\n", "k.anim:1", "min(TICK, 3)", "with no function")

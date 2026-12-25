@@ -31,6 +31,7 @@ How the language goes over:
     contact 1 below on e off f   contact watch 1 below -on e -off f;  contact 1 off: contact unwatch 1
     draw, stow, count(K)         pocket draw, pocket stow, [pocket count K]
     keep                         world keep
+    go next (the rules of a map) go next
     tell cell c, e, v            cell tell c e v;  press, clear: cell press, cell clear
     appear K, e, x, y, left with p = v      appear K e x y -left -with [list p v]
     sense K within r where C into d, dx, p = its.q
@@ -109,7 +110,7 @@ SHAPES = {
     "hit": rf"(\S+)\s+on((?:\s+{MASK_WORD})+)((?:\s+(?:damage|event|recoil)\s+\S+)*)",
     "release": r"\w+(\s+\S.*)?",
     "shoot": r"\w+\s+\w+(\s+\S.*)?",
-    "stow": r"\w+",
+    **dict.fromkeys(("stow", "go"), r"\w+"),
     "timer": rf"({'|'.join(TIMER_ACTIONS)})\s+\w+",
     "music": rf"volume\s+\d+%({MS})?|(?!volume(?:\s|$))\w+({MS})?",
     "tell": r"holder\s+\w+|cell\s+\S.*",
@@ -942,6 +943,8 @@ class Translator:
             return [" ".join(["cell tell", w(cell, True), self.event(event)] + [w(v, True) for v in value])]
         if word == "tell":
             return [f"tell holder {self.event(args[1])}"]
+        if word == "go":
+            return [f"go {rest}"]
         if word in ("press", "clear"):
             return [f"cell {word} {w(rest, True)}"]
         if word == "appear":
