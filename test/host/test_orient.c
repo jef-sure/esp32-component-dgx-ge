@@ -13,6 +13,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "pack_scripts.h"
 #include "dgx_ge_anim.h"
 #include "dgx_ge_crowd.h"
 #include "dgx_ge_game.h"
@@ -110,8 +111,10 @@ int main(int argc, char **argv)
     uint8_t      *data = read_file(argc > 1 ? argv[1] : "build/orient/orient.pack", &size);
     dgx_ge_pack_t pack;
     CHECK(data && dgx_ge_pack_open(&pack, data, size));
+    open_pack_scripts(&pack, OR_BLOB_SCRIPTS, OR_BLOB_VARIABLES);
     dgx_ge_kinds_t kinds;
     CHECK(dgx_ge_kinds_init(&kinds, &pack, 8));
+    kinds.scripts = &pack_scripts;
     const dgx_ge_anim_t *anim = dgx_ge_kind(&kinds, OR_BLOB_TURNER);
     CHECK(anim != NULL);
     if (!anim) CHECK_DONE();
@@ -278,11 +281,6 @@ int main(int argc, char **argv)
     }
 
     /* rotate by a number, a param, a variable of the game: degrees to the nearest quarter turn (a half away from zero), round the circle */
-    dgx_ge_vars_t  vars;
-    size_t         vars_size;
-    const uint8_t *vars_blob = dgx_ge_pack_blob(&pack, OR_BLOB_VARIABLES, &vars_size);
-    CHECK(dgx_ge_vars_open(&vars, vars_blob, vars_size));
-    dgx_ge_game_vars = &vars;
     static const struct {
         int script, degrees, turn;
     } by[] = {
@@ -291,7 +289,7 @@ int main(int argc, char **argv)
     };
     for (size_t i = 0; i < sizeof by / sizeof by[0]; ++i) {
         const dgx_ge_actor_t c = run(anim, by[i].script, 0, 0), p = run(anim, OR_TURNER_SCRIPT_BY_PARAM, by[i].degrees, 0);
-        vars.values[OR_GAME_VAR_FACING] = by[i].degrees;
+        pack_vars.values[OR_GAME_VAR_FACING] = by[i].degrees;
         const dgx_ge_actor_t v = run(anim, OR_TURNER_SCRIPT_BY_VAR, 0, 0);
         dgx_ge_actor_t       g = c;
         dgx_ge_actor_set_rotation(&g, by[i].degrees);
@@ -474,13 +472,13 @@ int main(int argc, char **argv)
         uint8_t       *old  = malloc(n);
         memcpy(old, blob, n);
         dgx_ge_anim_t opened;
-        CHECK(dgx_ge_anim_open(&opened, old, n));
+        CHECK(open_kind(&opened, old, n));
         old[4] = 10;
-        CHECK(!dgx_ge_anim_open(&opened, old, n));
+        CHECK(!open_kind(&opened, old, n));
         free(old);
     }
-    dgx_ge_vars_free(&vars);
     dgx_ge_kinds_free(&kinds);
+    close_pack_scripts();
     free(data);
     CHECK_DONE();
 }

@@ -30,11 +30,24 @@ im = Image.new("P", (4, 3))
 im.putpalette([0, 0, 0, 255, 0, 0, 0, 255, 0] + [0] * 759)
 im.putdata([0, 1, 1, 0, 0, 1, 1, 0, 2, 2, 2, 2])
 im.save(os.path.join(out, "hero", "stand-1.png"))
-with open(os.path.join(out, "hero.anim"), "w") as f:
-    f.write("event second, go\nparam hp 3\nparam speed 1\nscript stand\n    frame HERO_STAND_1 100ms\n    hold\nscript walk\n"
-            "    frame HERO_STAND_1 100ms\n    hold\n")
-with open(os.path.join(out, "rules.anim"), "w") as f:
-    f.write("event death\nscript rest\n    hold\n")
+for old in ("hero.anim", "rules.anim"):
+    if os.path.exists(os.path.join(out, old)):
+        os.remove(os.path.join(out, old))  # a build made before: its scripts are in Tcl now
+with open(os.path.join(out, "hero.tcl"), "w") as f:
+    f.write("""enum event second go
+oo::class create HERO {
+    variable hp speed
+    constructor {} {set hp 3; set speed 1}
+    method stand {} {frame HERO_STAND_1 100; hold}
+    method walk {} {frame HERO_STAND_1 100; hold}
+}
+""")
+with open(os.path.join(out, "rules.tcl"), "w") as f:
+    f.write("""enum event death
+oo::class create RULES {
+    method rest {} {hold}
+}
+""")
 
 doc = {
     "format": "dgx-ge-sprites", "formatVersion": 1, "name": "layout", "synth": "chip",
@@ -180,7 +193,7 @@ for line in ("LAY_SCENE_ROOM1_PICTURE_TORCH 0", "LAY_SCENE_ROOM1_ACTOR_GUARD 0",
              "LAY_ZONE_EXIT 0", "LAY_ZONE_TRAP 1", "LAY_SCREEN_WIDTH 64", "LAY_SCREEN_HEIGHT 32",
              "LAY_WORLD_ENTRY_START 0", "LAY_WORLD_ENTRY_IN 1", "LAY_WORLD_EXIT_DOOR_OUT 0", "LAY_WORLD_EXIT_NEXT 1", "LAY_WORLD_MAP_LEVEL 0",
              "LAY_GAME_KINDS 0", "LAY_GAME_LIVES 1", "LAY_TIMER_CLOCK 0", "LAY_SOUND_STEP 0", "LAY_IMG_HEAD", "LAY_BLOB_TITLE",
-             "LAY_BLOB_WORLD", "LAY_BLOB_WORLD_LEVEL_RULES", "LAY_BLOB_WORLD_LEVEL_LINKS"):
+             "LAY_BLOB_WORLD", "LAY_BLOB_RULES", "LAY_BLOB_WORLD_LEVEL_LINKS"):
     check(f"#define {line}" in h, f"the header: {line}")
 check("PICTURE__" not in h and "_PICTURE_ 1" not in h, "an unnamed picture has no constant")
 # the graph: its scenes, sides, exits and entries as the editor gives them

@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "pack_scripts.h"
 #include "dgx_ge_pack.h"
 #include "dgx_ge_pockets.h"
 #include "test_pack.h"
@@ -48,16 +49,20 @@ int main(int argc, char **argv)
     uint8_t *data = read_file(argc > 1 ? argv[1] : "build/test.pack", &size);
     dgx_ge_pack_t pack;
     CHECK(data && dgx_ge_pack_open(&pack, data, size));
+    open_pack_scripts(&pack, TEST_BLOB_SCRIPTS, TEST_BLOB_VARIABLES);
     CHECK(sizeof(dgx_ge_pocket_t) == 12);
 
     /* kinds: opened once, by the number of the blob; what the header says of them */
     dgx_ge_kinds_t kinds;
     CHECK(dgx_ge_kinds_init(&kinds, &pack, 16));
+    kinds.scripts = &pack_scripts;
     const dgx_ge_anim_t *knife = dgx_ge_kind(&kinds, TEST_BLOB_KNIFE), *carrier = dgx_ge_kind(&kinds, TEST_BLOB_CARRIER);
     CHECK(knife && carrier && dgx_ge_kind(&kinds, TEST_BLOB_KNIFE) == knife);
     /* as many places as the game says: one more kind is refused (and said once), the ones there stay */
     dgx_ge_kinds_t one;
-    CHECK(dgx_ge_kinds_init(&one, &pack, 1) && dgx_ge_kind(&one, TEST_BLOB_KNIFE));
+    CHECK(dgx_ge_kinds_init(&one, &pack, 1));
+    one.scripts = &pack_scripts;
+    CHECK(dgx_ge_kind(&one, TEST_BLOB_KNIFE));
     CHECK(!dgx_ge_kind(&one, TEST_BLOB_CARRIER) && one.told && dgx_ge_kind(&one, TEST_BLOB_KNIFE) == &one.anims[0]);
     dgx_ge_kinds_free(&one);
     CHECK(!dgx_ge_kinds_init(&one, &pack, 0));
@@ -232,6 +237,7 @@ int main(int argc, char **argv)
     dgx_ge_pockets_destroy(&p);
     CHECK(p == NULL);
     dgx_ge_kinds_free(&kinds);
+    close_pack_scripts();
     free(data);
     CHECK_DONE();
 }

@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "pack_scripts.h"
 #include "dgx_ge_crowd.h"
 #include "dgx_vscreen.h"
 #include "test_pack.h"
@@ -51,8 +52,10 @@ int main(int argc, char **argv)
     uint8_t *data = read_file(argc > 1 ? argv[1] : "build/test.pack", &size);
     dgx_ge_pack_t pack;
     CHECK(data && dgx_ge_pack_open(&pack, data, size));
+    open_pack_scripts(&pack, TEST_BLOB_SCRIPTS, TEST_BLOB_VARIABLES);
     dgx_ge_kinds_t kinds;
     CHECK(dgx_ge_kinds_init(&kinds, &pack, 16));
+    kinds.scripts = &pack_scripts;
 
     /* not a crowd; one of more kinds than a byte names */
     dgx_ge_crowd_t c;
@@ -214,6 +217,7 @@ int main(int argc, char **argv)
     dgx_ge_frame_destroy(&frame);
     dgx_screen_destroy(&display);
     dgx_ge_kinds_free(&kinds);
+    close_pack_scripts();
     free(data);
     CHECK_DONE();
 }

@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "pack_scripts.h"
 #include "dgx_ge_game.h"
 #include "dgx_ge_graph.h"
 #include "dgx_ge_pack.h"
@@ -37,6 +38,7 @@ int main(int argc, char **argv)
     uint8_t *data = read_file(argc > 1 ? argv[1] : "build/test.pack", &size);
     dgx_ge_pack_t pack;
     CHECK(data && dgx_ge_pack_open(&pack, data, size));
+    open_pack_scripts(&pack, TEST_BLOB_SCRIPTS, TEST_BLOB_VARIABLES);
     size_t         n;
     const uint8_t *blob = dgx_ge_pack_blob(&pack, TEST_BLOB_WORLD, &n);
     dgx_ge_graph_t g;
@@ -102,11 +104,11 @@ int main(int argc, char **argv)
 
     /* the rules of the hall: died twice, back at the mark; the third time the start, and counting anew; the end leads on */
     int data_blob, rules;
-    CHECK(dgx_ge_graph_map(&g, TEST_WORLD_MAP_HALL, &data_blob, &rules) && data_blob == TEST_BLOB_LEVEL && rules == TEST_BLOB_WORLD_HALL_RULES);
+    CHECK(dgx_ge_graph_map(&g, TEST_WORLD_MAP_HALL, &data_blob, &rules) && data_blob == TEST_BLOB_LEVEL && rules == TEST_BLOB_HALL);
     CHECK(dgx_ge_graph_map(&g, TEST_WORLD_MAP_CELLAR, &data_blob, &rules) && data_blob == -1 && rules == -1);
-    const uint8_t *rb = dgx_ge_pack_blob(&pack, rules = TEST_BLOB_WORLD_HALL_RULES, &n);
+    const uint8_t *rb = dgx_ge_pack_blob(&pack, rules = TEST_BLOB_HALL, &n);
     dgx_ge_anim_t  anim;
-    CHECK(rb && dgx_ge_anim_open(&anim, rb, n));
+    CHECK(rb && open_kind(&anim, rb, n));
     dgx_ge_actor_t hall;
     dgx_ge_actor_start(&hall, &anim, 0, 0, 0, 0);
     CHECK(dgx_ge_graph_rule(&hall, TEST_EVENT_DEATH, 100, NULL, NULL) == TEST_WORLD_EXIT_CHECKPOINT);
@@ -128,6 +130,7 @@ int main(int argc, char **argv)
     CHECK(dgx_ge_game_value(&game, TEST_GAME_KINDS, 0) == 16 && dgx_ge_game_value(&game, TEST_GAME_LIVES, 0) == 4);
     CHECK(TEST_GAME_MINUTES == 2 && dgx_ge_game_value(&game, TEST_GAME_MINUTES, 0) == 60 && dgx_ge_game_value(&game, 7, -5) == -5);
     CHECK(!dgx_ge_game_open(&game, data, 4) && dgx_ge_game_value(&game, 0, 9) == 9);
+    close_pack_scripts();
     free(data);
     CHECK_DONE();
 }

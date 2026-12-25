@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "pack_scripts.h"
 #include "dgx_ge_anim.h"
 #include "dgx_ge_mask.h"
 #include "test_pack.h"
@@ -94,9 +95,10 @@ int main(int argc, char **argv)
     size_t   size = 0;
     uint8_t *data = read_file(argc > 1 ? argv[1] : "build/test.pack", &size);
     CHECK(data && dgx_ge_pack_open(&pack, data, size));
+    open_pack_scripts(&pack, TEST_BLOB_SCRIPTS, TEST_BLOB_VARIABLES);
     size_t         n;
     const uint8_t *b = dgx_ge_pack_blob(&pack, TEST_BLOB_BRAWLER, &n);
-    CHECK(b && dgx_ge_anim_open(&anim, b, n));
+    CHECK(b && open_kind(&anim, b, n));
 
     /*
      * The right one is body 0, the left one 1: the meetings go by the handles, the lower first, then by masks. Body 0's
@@ -157,6 +159,7 @@ int main(int argc, char **argv)
     removing = NULL;
     done(&c);
 
+    close_pack_scripts();
     free(data);
     CHECK_DONE();
 }

@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "pack_scripts.h"
 #include "dgx_ge_frame.h"
 #include "dgx_ge_pack.h"
 #include "dgx_lut.h"
@@ -132,10 +133,11 @@ int main(int argc, char **argv)
     uint8_t *data = read_file(argc > 1 ? argv[1] : "build/test.pack", &size);
     dgx_ge_pack_t pack;
     CHECK(data && dgx_ge_pack_open(&pack, data, size));
+    open_pack_scripts(&pack, TEST_BLOB_SCRIPTS, TEST_BLOB_VARIABLES);
     size_t         n;
     const uint8_t *blob = dgx_ge_pack_blob(&pack, TEST_BLOB_TINTER, &n);
     dgx_ge_anim_t  anim;
-    CHECK(blob && dgx_ge_anim_open(&anim, blob, n));
+    CHECK(blob && open_kind(&anim, blob, n));
     dgx_ge_actor_t a;
     dgx_ge_actor_start(&a, &anim, 0, 0, 0, 0);
     dgx_ge_actor_advance(&a, 0, say, NULL);
@@ -147,6 +149,7 @@ int main(int argc, char **argv)
     /* what is no tint is not the frame's */
     CHECK(!dgx_ge_frame_said(frame, DGX_GE_ANIM_SIGNAL, 1));
 
+    close_pack_scripts();
     free(data);
     CHECK_DONE();
 }

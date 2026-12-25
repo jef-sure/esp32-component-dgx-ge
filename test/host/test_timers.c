@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "pack_scripts.h"
 #include "dgx_ge_anim.h"
 #include "dgx_ge_game.h"
 #include "dgx_ge_pack.h"
@@ -48,9 +49,10 @@ int main(int argc, char **argv)
     uint8_t *data = read_file(argc > 1 ? argv[1] : "build/test.pack", &size);
     dgx_ge_pack_t pack;
     CHECK(data && dgx_ge_pack_open(&pack, data, size));
+    open_pack_scripts(&pack, TEST_BLOB_SCRIPTS, TEST_BLOB_VARIABLES);
 
     /* names: read by the watch first, then described; as many as the game says */
-    CHECK(TEST_TIMER_CLOCK == 0 && TEST_TIMER_ALARM == 1 && TEST_TIMER_BOMB == 2);
+    CHECK(TEST_TIMER_CLOCK == 0 && TEST_TIMER_BOMB == 1 && TEST_TIMER_ALARM == 2);
     size_t         n;
     dgx_ge_game_t  game;
     const uint8_t *blob = dgx_ge_pack_blob(&pack, TEST_BLOB_GAME, &n);
@@ -159,7 +161,7 @@ int main(int argc, char **argv)
     /* a script reads a timer at the moment of its step: started at 2000 (called at 5000), the clock 1 s old; at 4100, over 3 s: lost */
     dgx_ge_anim_t anim;
     blob = dgx_ge_pack_blob(&pack, TEST_BLOB_WATCH, &n);
-    CHECK(blob && dgx_ge_anim_open(&anim, blob, n));
+    CHECK(blob && open_kind(&anim, blob, n));
     CHECK(dgx_ge_timers_start_game(&t, 1000) == 1);
     dgx_ge_actor_t w;
     dgx_ge_actor_start(&w, &anim, TEST_WATCH_SCRIPT_LOOK, 0, 0, 2000);
@@ -183,6 +185,7 @@ int main(int argc, char **argv)
     dgx_ge_timers_free(&t);
     CHECK(t.timers == NULL && t.capacity == 0);
     CHECK(!dgx_ge_timers_init(&t, 0, NULL, NULL));
+    close_pack_scripts();
     free(data);
     CHECK_DONE();
 }

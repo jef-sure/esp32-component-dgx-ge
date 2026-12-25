@@ -666,7 +666,7 @@ def later_of(doc, folder):
     scenes = doc.get("scenes", [])
     return {"talk": talks, "timer": [t["name"] for t in doc.get("timers", [])],
             "exit": [ex["name"] for of in scenes + doc.get("maps", []) for ex in of.get("exits", []) if not ex.get("edge")] if doc.get("graph") else [],
-            "music": doc.get("music", []) + [sc["music"] for sc in scenes if sc.get("music") and sc["music"] != "stop"]}
+            "music": doc.get("music", []) + [sc["music"] for sc in scenes if isinstance(sc.get("music"), str) and sc["music"] not in ("", "stop")]}
 
 
 def named_in(texts):

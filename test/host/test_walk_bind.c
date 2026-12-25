@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "pack_scripts.h"
 #include "dgx_ge_anim.h"
 #include "dgx_ge_graph.h"
 #include "dgx_ge_pack.h"
@@ -135,10 +136,11 @@ int main(int argc, char **argv)
     uint8_t *data = read_file(argc > 1 ? argv[1] : "build/test.pack", &size);
     dgx_ge_pack_t pack;
     CHECK(data && dgx_ge_pack_open(&pack, data, size));
+    open_pack_scripts(&pack, TEST_BLOB_SCRIPTS, TEST_BLOB_VARIABLES);
     size_t         n;
     const uint8_t *blob = dgx_ge_pack_blob(&pack, TEST_BLOB_GRIDDER, &n);
     dgx_ge_anim_t  anim;
-    CHECK(blob && dgx_ge_anim_open(&anim, blob, n));
+    CHECK(blob && open_kind(&anim, blob, n));
     const dgx_ge_walk_grid_t g = {.cols = 9, .rows = 5, .cell_w = 8, .cell_h = 8, .wrap_x = true, .open = open_cell};
     dgx_ge_actor_t           a;
     int                      x, y;
@@ -320,6 +322,7 @@ int main(int argc, char **argv)
     dgx_ge_walk_bind_play(&b, &g, 265, arrive_stand, say, NULL);
     CHECK(a.x == (5 + 30) * 256 && at_walker(&a, &b.walker, &g));
 
+    close_pack_scripts();
     free(data);
     CHECK_DONE();
 }

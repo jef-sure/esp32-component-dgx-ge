@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "pack_scripts.h"
 #include "dgx_ge_anim.h"
 #include "dgx_ge_pack.h"
 #include "fm_synth_mixer.h"
@@ -61,10 +62,11 @@ int main(int argc, char **argv)
     /* a script plays a music and waits for its end on the expression music, then says so; music stop stops it */
     dgx_ge_pack_t pack;
     CHECK(dgx_ge_pack_open(&pack, file, psize));
+    open_pack_scripts(&pack, MU_BLOB_SCRIPTS, -1);
     size_t         n;
     const uint8_t *anim_blob = dgx_ge_pack_blob(&pack, MU_BLOB_PLAYER, &n);
     dgx_ge_anim_t  anim;
-    CHECK(anim_blob && dgx_ge_anim_open(&anim, anim_blob, n));
+    CHECK(anim_blob && open_kind(&anim, anim_blob, n));
     dgx_ge_expr_sound = &output;
     dgx_ge_actor_t a;
     dgx_ge_actor_start(&a, &anim, MU_PLAYER_SCRIPT_GO, 0, 0, 0);
@@ -95,6 +97,7 @@ int main(int argc, char **argv)
     CHECK(!dgx_ge_anim_said_sound(&output, DGX_GE_ANIM_SIGNAL, 1)); /* not of sound: the game's */
     dgx_ge_expr_sound = NULL;
     fm_synth_mixer_free(&m);
+    close_pack_scripts();
     free(blob), free(file);
     CHECK_DONE();
 }

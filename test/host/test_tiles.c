@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "pack_scripts.h"
 #include "dgx_ge_tiles.h"
 #include "dgx_vscreen.h"
 #include "test_pack.h"
@@ -251,6 +252,7 @@ int main(void)
     }
     dgx_ge_pack_t pack;
     CHECK(data && dgx_ge_pack_open(&pack, data, size));
+    open_pack_scripts(&pack, TEST_BLOB_SCRIPTS, TEST_BLOB_VARIABLES);
     size_t            n;
     const uint8_t    *blob = dgx_ge_pack_blob(&pack, TEST_BLOB_TILES, &n);
     dgx_ge_tileset_t  tiles;
@@ -704,7 +706,7 @@ int main(void)
         size_t         hn;
         const uint8_t *hb = dgx_ge_pack_blob(&pack, TEST_BLOB_HERO, &hn);
         dgx_ge_anim_t  hero;
-        CHECK(hb && dgx_ge_anim_open(&hero, hb, hn));
+        CHECK(hb && open_kind(&hero, hb, hn));
         uint16_t               gcells[3] = {TEST_TILES_TILE_FLOOR, TEST_TILES_TILE_BLOCK, TEST_TILES_TILE_FLOOR};
         uint8_t                gmods[3]  = {1, 0, 3};
         dgx_ge_grid_t          field     = {.tileset = &tiles, .cells = gcells, .mods = gmods, .cols = 3, .rows = 1};
@@ -877,6 +879,7 @@ int main(void)
     dgx_ge_frame_destroy(&frame);
     dgx_screen_destroy(&display);
     dgx_ge_tileset_close(&tiles);
+    close_pack_scripts();
     free(data);
     CHECK_DONE();
 }

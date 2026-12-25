@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "pack_scripts.h"
 #include "dgx_ge_cells.h"
 #include "dgx_ge_pack.h"
 #include "dgx_ge_pockets.h"
@@ -39,8 +40,10 @@ int main(int argc, char **argv)
     uint8_t      *data = read_file(argv[1], &size);
     dgx_ge_pack_t pack;
     CHECK(data && dgx_ge_pack_open(&pack, data, size));
+    open_pack_scripts(&pack, TEST_BLOB_SCRIPTS, TEST_BLOB_VARIABLES);
     dgx_ge_kinds_t kinds;
     CHECK(dgx_ge_kinds_init(&kinds, &pack, 8));
+    kinds.scripts = &pack_scripts;
 
     /* the blob itself: chunks by tags, values back as they went, an unknown tag none, a chunk read past its end 0 and failed */
     uint8_t       buf[512];
@@ -94,8 +97,8 @@ int main(int argc, char **argv)
 
     dgx_ge_cells_t cells;
     CHECK(dgx_ge_cells_init(&cells, &kinds, 3, &(dgx_ge_cells_io_t){.get = nothing_get, .set = nothing_set}));
-    cells.lives[0] = (dgx_ge_life_t){.cell = 31, .kind = TEST_BLOB_KNIFE, .script = 1, .pending = 2, .pending_when = 1, .pc = 77, .due_ms = 4800, .own = {3, 40000}};
-    cells.lives[1] = (dgx_ge_life_t){.cell = 32, .kind = TEST_BLOB_KNIFE, .due_ms = 5000};
+    cells.lives[0] = (dgx_ge_life_t){.cell = 31, .kind = TEST_BLOB_KNIFE, .script = 1, .pending = 2, .pending_when = 1, .entering = true, .due_ms = 4800, .own = {3, 40000}};
+    cells.lives[1] = (dgx_ge_life_t){.cell = 32, .kind = TEST_BLOB_KNIFE, .entering = true, .due_ms = 5000};
     cells.count    = 2;
 
     dgx_ge_timers_t timers;
@@ -139,7 +142,7 @@ int main(int argc, char **argv)
     CHECK(dgx_ge_world_next(w2, 1, -1) == c && dgx_ge_world_next(w2, 1, c) == -1); /* the order of the ring as it was */
     const int32_t d = dgx_ge_world_add(w2, &(dgx_ge_object_t){.scene = 3});
     CHECK(d >= 0 && d == dgx_ge_world_add(w, &(dgx_ge_object_t){.scene = 3})); /* the next handle the same as the saved world would give */
-    CHECK(cells2.count == 2 && cells2.lives[0].cell == 31 && cells2.lives[0].pc == 77 && cells2.lives[0].due_ms == 5800 && cells2.lives[0].own[1] == 40000 && cells2.lives[1].due_ms == 6000);
+    CHECK(cells2.count == 2 && cells2.lives[0].cell == 31 && cells2.lives[0].entering && cells2.lives[0].due_ms == 5800 && cells2.lives[0].own[1] == 40000 && cells2.lives[1].due_ms == 6000);
     CHECK(dgx_ge_cells_set(&cells2, 32, 0, 70000) && cells2.lives[1].own[0] == 70000);
     CHECK(timers2.count == 1 && timers2.timers[0].owner == 500 && timers2.timers[0].held && timers2.timers[0].start_ms == 5000 && timers2.timers[0].next_ms == 6000 && timers2.timers[0].held_ms == 5900 && timers2.timers[0].limit_ms == 60000);
     CHECK(dgx_ge_pockets_count(mine2, TEST_BLOB_KNIFE) == 5 && mine2->places[0].script == 3 && mine2->places[0].params[1] == 2000010);
@@ -155,7 +158,8 @@ int main(int argc, char **argv)
     dgx_ge_save_chunk(&s, "CELL");
     dgx_ge_save_u16(&s, 1), dgx_ge_save_u8(&s, DGX_GE_CELL_OWN);
     dgx_ge_save_u16(&s, 12), dgx_ge_save_u16(&s, TEST_BLOB_KNIFE), dgx_ge_save_u8(&s, 0), dgx_ge_save_u8(&s, 0), dgx_ge_save_u8(&s, 0);
-    dgx_ge_save_u16(&s, 0), dgx_ge_save_u32(&s, 4000), dgx_ge_save_i16(&s, -2), dgx_ge_save_i16(&s, 7);
+    dgx_ge_save_u16(&s, 1), dgx_ge_save_u32(&s, 4000), dgx_ge_save_i16(&s, -2), dgx_ge_save_i16(&s, 7); /* 1: its method about to be entered */
+    dgx_ge_save_u16(&s, (uint16_t)sizeof((dgx_ge_life_t *)0)->steps), dgx_ge_save_bytes(&s, &(dgx_ge_life_t){0}.steps, sizeof((dgx_ge_life_t *)0)->steps);
     dgx_ge_save_chunk_end(&s);
     dgx_ge_save_chunk(&s, "MINE");
     dgx_ge_save_u8(&s, 4), dgx_ge_save_u8(&s, DGX_GE_POCKET_PARAMS);
@@ -208,10 +212,10 @@ int main(int argc, char **argv)
     few.lives[0] = (dgx_ge_life_t){.cell = 5, .kind = TEST_BLOB_KNIFE, .due_ms = 100};
     few.count    = 1;
     const dgx_ge_life_t bad[] = {
-        {.cell = 31, .kind = TEST_BLOB_KNIFE, .pending = 4},
-        {.cell = 31, .kind = TEST_BLOB_KNIFE, .script = 3},
-        {.cell = 31, .kind = TEST_BLOB_LEVEL},
-        {.cell = 40, .kind = TEST_BLOB_KNIFE},
+        {.cell = 31, .kind = TEST_BLOB_KNIFE, .entering = true, .pending = 4},
+        {.cell = 31, .kind = TEST_BLOB_KNIFE, .entering = true, .script = 3},
+        {.cell = 31, .kind = TEST_BLOB_LEVEL, .entering = true},
+        {.cell = 40, .kind = TEST_BLOB_KNIFE, .entering = true},
     };
     for (size_t i = 0; i < sizeof bad / sizeof bad[0]; ++i) {
         cells.lives[0] = bad[i];
@@ -220,7 +224,7 @@ int main(int argc, char **argv)
         one = dgx_ge_save_end(&s);
         CHECK(dgx_ge_load_open(&l, blob, one, 0, NULL) && !dgx_ge_cells_load(&few, &l, 0) && few.count == 1 && few.lives[0].cell == 5);
     }
-    cells.lives[0] = (dgx_ge_life_t){.cell = 39, .kind = TEST_BLOB_KNIFE, .pending = 3};
+    cells.lives[0] = (dgx_ge_life_t){.cell = 39, .kind = TEST_BLOB_KNIFE, .entering = true, .pending = 3};
     dgx_ge_save_begin(&s, blob, sizeof blob, 0, 0);
     dgx_ge_cells_save(&cells, &s);
     one = dgx_ge_save_end(&s);
@@ -303,6 +307,7 @@ int main(int argc, char **argv)
     dgx_ge_timers_free(&timers), dgx_ge_timers_free(&timers2);
     dgx_ge_pockets_destroy(&mine), dgx_ge_pockets_destroy(&mine2), dgx_ge_pockets_destroy(&small);
     dgx_ge_kinds_free(&kinds);
+    close_pack_scripts();
     free(data);
     CHECK_DONE();
 }

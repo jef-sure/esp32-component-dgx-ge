@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "pack_scripts.h"
 #include "dgx_ge_cells.h"
 #include "dgx_ge_links.h"
 #include "dgx_ge_pack.h"
@@ -83,8 +84,10 @@ int main(int argc, char **argv)
     uint8_t *data = read_file(argc > 1 ? argv[1] : "build/test.pack", &size);
     dgx_ge_pack_t pack;
     CHECK(data && dgx_ge_pack_open(&pack, data, size));
+    open_pack_scripts(&pack, TEST_BLOB_SCRIPTS, TEST_BLOB_VARIABLES);
     dgx_ge_kinds_t kinds;
     CHECK(dgx_ge_kinds_init(&kinds, &pack, 16));
+    kinds.scripts = &pack_scripts;
     dgx_ge_cells_t cells;
     CHECK(dgx_ge_cells_init(&cells, &kinds, 2, &(dgx_ge_cells_io_t){get, set, signal_heard, NULL, 0, NULL}));
 
@@ -203,6 +206,7 @@ int main(int argc, char **argv)
 
     dgx_ge_cells_free(&cells);
     dgx_ge_kinds_free(&kinds);
+    close_pack_scripts();
     free(data);
     CHECK_DONE();
 }

@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "pack_scripts.h"
 #include "dgx_ge_anim.h"
 #include "dgx_ge_mask.h"
 #include "dgx_ge_pack.h"
@@ -172,7 +173,7 @@ static void clock_tests(const dgx_ge_pack_t *pack)
     size_t         n;
     const uint8_t *blob = dgx_ge_pack_blob(pack, TEST_BLOB_TIMING, &n);
     dgx_ge_anim_t  anim;
-    CHECK(blob && dgx_ge_anim_open(&anim, blob, n));
+    CHECK(blob && open_kind(&anim, blob, n));
 
     /* an eighth of a point a second, 100 s: 12.5 points by calls of 1, 16 and 100 ms, and in one */
     const uint32_t steps[] = {1, 16, 100, 100000};
@@ -270,82 +271,12 @@ int main(int argc, char **argv)
     uint8_t      *data = argc > 1 ? read_file(argv[1], &size) : NULL;
     dgx_ge_pack_t pack;
     CHECK(data && dgx_ge_pack_open(&pack, data, size));
+    open_pack_scripts(&pack, TEST_BLOB_SCRIPTS, TEST_BLOB_VARIABLES);
     size_t         n;
     const uint8_t *blob = dgx_ge_pack_blob(&pack, TEST_BLOB_HERO, &n);
     dgx_ge_anim_t  anim;
-    CHECK(blob && dgx_ge_anim_open(&anim, blob, n));
-    CHECK(anim.scripts == 29 && anim.events == 6 && anim.params == 3);
-    CHECK(blob[4] == 13 && anim.version == 13 && anim.sparse && anim.rules > 0 && anim.group_count == 1 && anim.group_bytes == 4 && anim.groups);
-
-    /*
-     * The matrix as its rules as written, groups apart (version 13), as a rule a cell (12, made by 0.7.6) and as every
-     * cell (11, made before): the same blob three ways, each script on each event goes where the others go, at the
-     * same moment, to the same place
-     */
-    {
-        const size_t head = 20 + 2u * anim.scripts + 2u * anim.params, groups = (size_t)anim.group_count * anim.group_bytes;
-        const size_t rest = n - head - 4u * anim.rules - groups; /* the code and what follows it */
-        /* the cells, read from the rules apart from the engine: the first of an event's rules that names a script */
-        uint8_t *cells = calloc((size_t)anim.scripts * anim.events, 2);
-        int      count = 0;
-        for (int i = 0; i < anim.rules; ++i) {
-            const uint8_t *r = anim.matrix + 4 * i;
-            for (int sc = 0; sc < anim.scripts; ++sc) {
-                const bool named = (r[3] & DGX_GE_ANIM_RULE_GROUP) ? anim.groups[r[1] * anim.group_bytes + sc / 8] >> (sc % 8) & 1 : r[1] == sc;
-                uint8_t   *c     = cells + 2 * (sc * anim.events + r[0]);
-                if (!named) continue;
-                if (c[0]) CHECK(c[0] == r[2] && c[1] == (r[3] & 0x7F)); /* two rules of a script on an event agree */
-                else c[0] = r[2], c[1] = r[3] & 0x7F, ++count;
-            }
-        }
-        CHECK(count > anim.rules); /* the group says for five scripts what its one rule says */
-        const size_t size12 = head + 4u * count + rest, size11 = head + 2u * anim.scripts * anim.events + rest;
-        uint8_t     *twelve = calloc(1, size12), *old = calloc(1, size11);
-        memcpy(twelve, blob, head), memcpy(old, blob, head);
-        twelve[4] = 12, twelve[14] = (uint8_t)count, twelve[15] = (uint8_t)(count >> 8);
-        for (int sc = 0, k = 0; sc < anim.scripts; ++sc)
-            for (int e = 0; e < anim.events; ++e) {
-                const uint8_t *c = cells + 2 * (sc * anim.events + e);
-                if (c[0]) memcpy(twelve + head + 4 * k++, (const uint8_t[]){(uint8_t)sc, (uint8_t)e, c[0], c[1]}, 4);
-            }
-        memcpy(twelve + head + 4u * count, anim.code, rest);
-        old[4] = 11, old[5] = 0;
-        old[12] = (uint8_t)anim.code_size, old[13] = (uint8_t)(anim.code_size >> 8), old[14] = old[15] = 0; /* its size u32 */
-        memcpy(old + head, cells, 2u * anim.scripts * anim.events);
-        memcpy(old + head + 2u * anim.scripts * anim.events, anim.code, rest);
-        dgx_ge_anim_t twelve_anim, eleven;
-        CHECK(dgx_ge_anim_open(&twelve_anim, twelve, size12) && twelve_anim.version == 12 && twelve_anim.sparse && twelve_anim.rules == count &&
-              !twelve_anim.groups && twelve_anim.code_size == anim.code_size);
-        CHECK(dgx_ge_anim_open(&eleven, old, size11) && eleven.version == 11 && !eleven.sparse && eleven.rules == 0 && eleven.code_size == anim.code_size);
-        int same = 0, meant = 0;
-        for (int sc = 0; sc < anim.scripts; ++sc)
-            for (int e = 0; e < anim.events; ++e) {
-                dgx_ge_actor_t x, y, z;
-                dgx_ge_actor_start(&x, &anim, sc, 10, 50, 0), dgx_ge_actor_start(&y, &twelve_anim, sc, 10, 50, 0), dgx_ge_actor_start(&z, &eleven, sc, 10, 50, 0);
-                const bool tx = dgx_ge_actor_event(&x, e, 30, NULL, NULL), ty = dgx_ge_actor_event(&y, e, 30, NULL, NULL), tz = dgx_ge_actor_event(&z, e, 30, NULL, NULL);
-                dgx_ge_actor_advance(&x, 200, NULL, NULL), dgx_ge_actor_advance(&y, 200, NULL, NULL), dgx_ge_actor_advance(&z, 200, NULL, NULL);
-                same += tx == ty && tx == tz && x.script == y.script && x.script == z.script && x.image == y.image && x.image == z.image &&
-                        x.x == y.x && x.x == z.x && x.y == y.y && x.y == z.y;
-                meant += tx;
-            }
-        CHECK(same == anim.scripts * anim.events && meant == count);
-        /* rules out of order, a rule twice, a target that is no script, a when that is none, a source that is no script,
-         * an event that is none: refused */
-        uint8_t *bad = malloc(n);
-        for (int k = 0; k < 6; ++k) {
-            memcpy(bad, blob, n);
-            uint8_t *r = bad + head;
-            if (k == 0) memcpy(r, anim.matrix + 4, 4), memcpy(r + 4, anim.matrix, 4); /* the first two swapped */
-            if (k == 1) memcpy(r + 4, r, 4);                                         /* the first twice */
-            if (k == 2) r[2] = (uint8_t)(anim.scripts + 1);
-            if (k == 3) r[3] = (uint8_t)((r[3] & DGX_GE_ANIM_RULE_GROUP) | 3);
-            if (k == 4) r[1] = (uint8_t)anim.scripts, r[3] &= 0x7F;
-            if (k == 5) memcpy(r + 4u * (anim.rules - 1), (const uint8_t[]){(uint8_t)anim.events, 0, 1, 0}, 4);
-            dgx_ge_anim_t t;
-            CHECK(anim.rules >= 2 && !dgx_ge_anim_open(&t, bad, n));
-        }
-        free(bad), free(old), free(twelve), free(cells);
-    }
+    CHECK(blob && open_kind(&anim, blob, n));
+    CHECK(anim.is_tcl && anim.scripts == 39 && anim.params == 3 && anim.rules == 9 && anim.group_count == 1 && anim.groups);
 
     /* a run: frames at their times, the moves between them */
     dgx_ge_actor_t a;
@@ -536,31 +467,29 @@ int main(int argc, char **argv)
 
     /*
      * a moment kept in a param (now + 10, seconds of the clock) at 10 hours of it, at 40000 s, 2.3 days (where a float
-     * of the milliseconds over 1000 falls short of the second) and 23 days: whole, and waited for to its second; past
-     * 32 bits a value stops at the limit, so does add
+     * of the milliseconds over 1000 falls short of the second) and 23 days: whole, and waited for to its second
      */
     const uint32_t clocks[] = {36000000u, 40000000u, 199991000u, 2000000000u};
     for (int i = 0; i < 4; ++i) {
         dgx_ge_actor_t sober;
         dgx_ge_actor_start(&sober, &anim, TEST_HERO_SCRIPT_SOBER, 0, 0, clocks[i]);
         dgx_ge_actor_advance(&sober, clocks[i] + 9999, NULL, NULL);
-        CHECK(sober.params[TEST_HERO_PARAM_HP] == (int32_t)(clocks[i] / 1000 + 10) && sober.params[TEST_HERO_PARAM_POWER] == INT32_MAX &&
-              sober.params[TEST_HERO_PARAM_ACTION] == 0);
+        CHECK(sober.params[TEST_HERO_PARAM_HP] == (int32_t)(clocks[i] / 1000 + 10) && sober.params[TEST_HERO_PARAM_ACTION] == 0);
         dgx_ge_actor_advance(&sober, clocks[i] + 10000, NULL, NULL);
         CHECK(sober.params[TEST_HERO_PARAM_ACTION] == 7);
     }
     dgx_ge_actor_t low;
     dgx_ge_actor_start(&low, &anim, TEST_HERO_SCRIPT_HURT, 0, 0, 0);
-    low.params[TEST_HERO_PARAM_HP] = INT32_MIN + 2; /* add hp -5 */
+    low.params[TEST_HERO_PARAM_HP] = INT32_MIN + 2; /* incr hp -5: an error, told in the log, and hp as it was */
     dgx_ge_actor_advance(&low, 0, NULL, NULL);
-    CHECK(low.params[TEST_HERO_PARAM_HP] == INT32_MIN);
+    CHECK(low.params[TEST_HERO_PARAM_HP] == INT32_MIN + 2);
 
     /* the world of a map acted on: a cell told an event with a value, a button pressed, a cell cleared; their numbers worked out */
     {
         const uint8_t *wb = dgx_ge_pack_blob(&pack, TEST_BLOB_WARDEN, &n);
         dgx_ge_anim_t  wa;
         dgx_ge_actor_t warden;
-        CHECK(wb && dgx_ge_anim_open(&wa, wb, n));
+        CHECK(wb && open_kind(&wa, wb, n));
         dgx_ge_actor_start(&warden, &wa, 0, 0, 0, 0);
         world_count = 0;
         CHECK(dgx_ge_actor_event(&warden, TEST_EVENT_LOOSE, 10, say, NULL));
@@ -721,7 +650,6 @@ int main(int argc, char **argv)
     dgx_ge_actor_start(&bitter, &anim, TEST_HERO_SCRIPT_BITWORK, 0, 0, 0);
     dgx_ge_actor_advance(&bitter, 50, say, NULL);
     CHECK(bitter.params[TEST_HERO_PARAM_ACTION] == 30 && bitter.params[TEST_HERO_PARAM_POWER] == -7 && bitter.params[TEST_HERO_PARAM_HP] == 5);
-    CHECK(anim.tables && anim.tables_size == 2 + 3 * 2);
 
     /*
      * game.: the game answers by the number of the question (far 0: 21, near 1: as it says); near says 5, so the dice are
@@ -876,11 +804,12 @@ int main(int argc, char **argv)
     uint8_t *broken = malloc(n);
     memcpy(broken, blob, n);
     broken[0] ^= 1;
-    CHECK(!dgx_ge_anim_open(&anim, broken, n));
+    CHECK(!open_kind(&anim, broken, n));
     memcpy(broken, blob, n);
-    CHECK(!dgx_ge_anim_open(&anim, broken, n - 1));
+    CHECK(!open_kind(&anim, broken, n - 1));
     free(broken);
     clock_tests(&pack);
+    close_pack_scripts();
     free(data);
     CHECK_DONE();
 }

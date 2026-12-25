@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "pack_scripts.h"
 #include "dgx_ge_anim.h"
 #include "dgx_ge_pack.h"
 #include "keys_pack.h"
@@ -61,12 +62,13 @@ int main(int argc, char **argv)
     uint8_t *data = read_file(argc > 1 ? argv[1] : "build/keys/keys.pack", &size);
     dgx_ge_pack_t pack;
     CHECK(data && dgx_ge_pack_open(&pack, data, size));
+    open_pack_scripts(&pack, KY_BLOB_SCRIPTS, -1);
     size_t         n;
     const uint8_t *blob = dgx_ge_pack_blob(&pack, KY_BLOB_HERO, &n);
     dgx_ge_anim_t  hero, plain;
-    CHECK(blob && dgx_ge_anim_open(&hero, blob, n) && hero.keys);
+    CHECK(blob && open_kind(&hero, blob, n) && hero.key_methods);
     const uint8_t *plain_blob = dgx_ge_pack_blob(&pack, KY_BLOB_PLAIN, &n);
-    CHECK(plain_blob && dgx_ge_anim_open(&plain, plain_blob, n) && !plain.keys);
+    CHECK(plain_blob && open_kind(&plain, plain_blob, n) && !plain.key_methods);
 
     /* the input: used only of those held; held still, not fresh; let go, fresh again */
     {
@@ -220,26 +222,7 @@ int main(int argc, char **argv)
         dgx_ge_expr_input = NULL;
     }
 
-    /* the table of the rules out of the code, or a block it names: the blob is refused; with none, it opens as before */
-    {
-        const uint8_t *hb = dgx_ge_pack_blob(&pack, KY_BLOB_HERO, &n);
-        uint8_t       *copy = malloc(n);
-        memcpy(copy, hb, n);
-        dgx_ge_anim_t t;
-        const uint32_t code_size = hero.code_size;
-        copy[18] = (uint8_t)(code_size & 0xFF), copy[19] = (uint8_t)(code_size >> 8); /* its table past the end */
-        CHECK(!dgx_ge_anim_open(&t, copy, n));
-        memcpy(copy, hb, n);
-        const uint32_t table = (uint32_t)(copy[18] | copy[19] << 8) - 1;
-        uint8_t       *row   = copy + (hero.code - hero.base) + table;
-        row[0] = (uint8_t)((code_size + 1) & 0xFF), row[1] = (uint8_t)((code_size + 1) >> 8); /* a block past the end */
-        CHECK(!dgx_ge_anim_open(&t, copy, n));
-        memcpy(copy, hb, n);
-        copy[18] = copy[19] = 0;
-        CHECK(dgx_ge_anim_open(&t, copy, n) && !t.keys);
-        free(copy);
-    }
-
+    close_pack_scripts();
     free(data);
     CHECK_DONE();
 }

@@ -15,26 +15,8 @@ pack = Pack("MU")
 pack.set_music_synth("chip")  # these songs are of the chip (the default is fm)
 pack.add_set("ONE", [(255, 255, 255)])
 pack.add_image("DOT", 0, 1, 1, [1], 1)
-# the script names its music before the music has notes: the number is the name's, the notes come after
-pack.add_anim("PLAYER", """
-script go
-    music theme
-label waiting
-    frame DOT 10ms
-    goto waiting if music >= 0
-    signal 1
-    music stop
-    hold
-script quiet
-    music stop
-    hold
-script change
-    music noise 100ms
-    hold
-script dim
-    music volume 50% 100ms
-    hold
-""")
+pack.add_kinds([("PLAYER", os.path.join(os.path.dirname(os.path.abspath(__file__)), "kinds", "music", "PLAYER.tcl"))],
+               later={"music": ["theme", "noise"]})
 # A4, 440 Hz, a square of 25%, a whole note at 120: two seconds, no envelope
 pack.add_music("square", "@1 = square 25%\nA t120 o4 @1 a1\n")
 # the envelope: attack 10 ms, decay 20 to a sustain of 5, release 30, the gate half the note (a half note at 120: 1 s)

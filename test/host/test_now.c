@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "pack_scripts.h"
 #include "dgx_ge_anim.h"
 #include "dgx_ge_pack.h"
 #include "test_pack.h"
@@ -59,10 +60,11 @@ int main(int argc, char **argv)
     uint8_t      *data = argc > 1 ? read_file(argv[1], &size) : NULL;
     dgx_ge_pack_t pack;
     CHECK(data && dgx_ge_pack_open(&pack, data, size));
+    open_pack_scripts(&pack, TEST_BLOB_SCRIPTS, TEST_BLOB_VARIABLES);
     size_t         n;
     const uint8_t *blob = dgx_ge_pack_blob(&pack, TEST_BLOB_NOWS, &n);
     dgx_ge_anim_t  anim;
-    CHECK(blob && dgx_ge_anim_open(&anim, blob, n));
+    CHECK(blob && open_kind(&anim, blob, n));
     enum { NEXT = TEST_NOWS_EVENT_NEXT, EAT = TEST_NOWS_EVENT_EAT, HALT = TEST_NOWS_EVENT_HALT, REST = TEST_NOWS_EVENT_REST,
            SLEEP = TEST_NOWS_EVENT_SLEEP, LATE = TEST_NOWS_EVENT_LATE, SPIN = TEST_NOWS_EVENT_SPIN };
     dgx_ge_actor_t a;
@@ -125,6 +127,7 @@ int main(int argc, char **argv)
     CHECK(took[0] && took[1] && a.script == TEST_NOWS_SCRIPT_SPINNING && a.holding && a.now[0] == 0);
     CHECK(dgx_ge_actor_event(&a, NEXT, 10, say, NULL) && a.script == TEST_NOWS_SCRIPT_S1 && heard_as(2, (const int[]){1, 11}));
 
+    close_pack_scripts();
     free(data);
     CHECK_DONE();
 }

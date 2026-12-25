@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "pack_scripts.h"
 #include "dgx_ge_pack.h"
 #include "dgx_ge_shots.h"
 #include "test_pack.h"
@@ -56,8 +57,9 @@ int main(int argc, char **argv)
     dgx_ge_pack_t pack;
     dgx_ge_anim_t dart;
     CHECK(data && dgx_ge_pack_open(&pack, data, size));
+    open_pack_scripts(&pack, TEST_BLOB_SCRIPTS, TEST_BLOB_VARIABLES);
     const uint8_t *blob = dgx_ge_pack_blob(&pack, TEST_BLOB_DART, &n);
-    CHECK(blob && dgx_ge_anim_open(&dart, blob, n));
+    CHECK(blob && open_kind(&dart, blob, n));
 
     /* the kind as its first script says: picture, fall, mask */
     dgx_ge_shots_t *s = dgx_ge_shots_create(2);
@@ -128,6 +130,7 @@ int main(int argc, char **argv)
     CHECK(x == -100 && y == 0);
     dgx_ge_shots_destroy(&s);
     dgx_ge_collisions_destroy(&bodies);
+    close_pack_scripts();
     free(data);
     CHECK_DONE();
 }

@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "pack_scripts.h"
 #include "dgx_ge_cells.h"
 #include "dgx_ge_layout.h"
 #include "dgx_ge_links.h"
@@ -66,6 +67,7 @@ int main(int argc, char **argv)
     uint8_t *data = read_file(argc > 1 ? argv[1] : "build/layout/layout.pack", &size);
     dgx_ge_pack_t pack;
     CHECK(data && dgx_ge_pack_open(&pack, data, size));
+    open_pack_scripts(&pack, LAY_BLOB_SCRIPTS, -1);
     size_t           n;
     const uint8_t   *blob = dgx_ge_pack_blob(&pack, LAY_BLOB_SCENE_ROOM1, &n);
     dgx_ge_layout_t  l;
@@ -114,6 +116,7 @@ int main(int argc, char **argv)
           a.x == 30 && a.y == 28 && !a.flip && a.turn == 3 && a.params == 1);
     dgx_ge_kinds_t kinds;
     CHECK(dgx_ge_kinds_init(&kinds, &pack, 4));
+    kinds.scripts = &pack_scripts;
     dgx_ge_actor_t guard;
     CHECK(dgx_ge_layout_actor_start(&l, LAY_SCENE_ROOM1_ACTOR_GUARD, &guard, &kinds, 0));
     CHECK(guard.turn == 3 && guard.entered_turn == 3 && dgx_ge_actor_rotation(&guard) == 270); /* laid turned 270 */
@@ -234,6 +237,7 @@ int main(int argc, char **argv)
     dgx_ge_scene_destroy(&scene);
     dgx_ge_frame_destroy(&frame);
     dgx_screen_destroy(&display);
+    close_pack_scripts();
     free(data);
     CHECK_DONE();
 }

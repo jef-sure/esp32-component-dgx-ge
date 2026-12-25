@@ -185,7 +185,7 @@ run-test_freertos: $(BUILD)/test_freertos $(BUILD)/test.pack
 run-%: $(BUILD)/%
 	./$<
 
-$(BUILD)/test.pack $(BUILD)/test_pack.h $(BUILD)/test_sounds.h &: make_test_pack.py test.po $(ROOT)/tools/dgx_ge_dialog_tcl.py $(ROOT)/tools/dgx_ge_anim_tcl.py $(SYNTH_TOOLS) $(ROOT)/tools/dgx_ge_pack.py $(ROOT)/tools/dgx_ge_anim.py $(ROOT)/tools/dgx_ge_dialog.py | $(BUILD)
+$(BUILD)/test.pack $(BUILD)/test_pack.h $(BUILD)/test_sounds.h &: make_test_pack.py test.po $(shell find kinds/test -type f) $(wildcard $(ROOT)/tools/*.py) $(wildcard $(ROOT)/src/tcl/*.tcmd) $(SYNTH_TOOLS) | $(BUILD)
 	$(TCL_PYTHON) -I make_test_pack.py $(BUILD)/test.pack $(BUILD)/test_pack.h
 
 $(BUILD)/test_pack: test_pack.c $(ROOT)/src/dgx_ge_pack.c $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
@@ -264,23 +264,30 @@ TCL_LIB   := $(BUILD)/libdgx_tcl.a
 # the scripts: what draws from pockets and lays into the world goes with them; the Tcl library for a kind of Tcl
 ANIM_SRCS := $(ROOT)/src/dgx_ge_anim.c $(ROOT)/src/dgx_ge_mask.c $(ROOT)/src/dgx_ge_pockets.c $(ROOT)/src/dgx_ge_world.c $(ROOT)/src/dgx_ge_cells.c $(ROOT)/src/dgx_ge_links.c $(ROOT)/src/dgx_ge_graph.c $(ROOT)/src/dgx_ge_game.c $(ROOT)/src/dgx_ge_timers.c $(ROOT)/src/dgx_ge_save.c $(TCL_LIB)
 
-$(BUILD)/test_tiles: test_tiles.c $(ENGINE_SRCS) $(ROOT)/src/dgx_ge_tiles.c $(ROOT)/src/dgx_ge_pack.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
-	$(CC) $(CPPFLAGS) $(CFLAGS) test_tiles.c $(ENGINE_SRCS) $(ROOT)/src/dgx_ge_tiles.c $(ROOT)/src/dgx_ge_pack.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(DGX_SRCS) -lm -o $@
+# the whole engine that plays packs, with its commands of Tcl, built once into a library of the tests' flags: what a test
+# needs of it is taken; image, frame and scene it links itself (ENGINE_SRCS)
+SCRIPTED_OBJS := $(patsubst $(ROOT)/src/%.c,$(BUILD)/scripted/%.o,$(filter-out $(addprefix $(ROOT)/src/dgx_ge_,image.c frame.c scene.c di.c board.c freertos.c),$(wildcard $(ROOT)/src/*.c))) \
+                 $(addprefix $(BUILD)/scripted/,dgx_ge_actor_tcl.o dgx_ge_music_tcl.o dgx_ge_timer_tcl.o)
+SCRIPTED_LIB  := $(BUILD)/libscripted.a
+SCRIPTED      := $(SCRIPTED_LIB) $(TCL_LIB)
+
+$(BUILD)/test_tiles: test_tiles.c pack_scripts.h $(ENGINE_SRCS) $(ROOT)/src/dgx_ge_tiles.c $(SCRIPTED) $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) test_tiles.c $(ENGINE_SRCS) $(ROOT)/src/dgx_ge_tiles.c $(SCRIPTED) $(DGX_SRCS) -lm -o $@
 
 $(BUILD)/test_mask: test_mask.c $(ROOT)/src/dgx_ge_mask.c $(ROOT)/src/dgx_ge_pack.c $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) test_mask.c $(ROOT)/src/dgx_ge_mask.c $(ROOT)/src/dgx_ge_pack.c -o $@
 
-$(BUILD)/test_anim: test_anim.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
-	$(CC) $(CPPFLAGS) $(CFLAGS) test_anim.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c -lm -o $@
+$(BUILD)/test_anim: test_anim.c pack_scripts.h $(SCRIPTED) $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) test_anim.c $(SCRIPTED) -lm -o $@
 
-$(BUILD)/test_hits: test_hits.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
-	$(CC) $(CPPFLAGS) $(CFLAGS) test_hits.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c -lm -o $@
+$(BUILD)/test_hits: test_hits.c pack_scripts.h $(SCRIPTED) $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) test_hits.c $(SCRIPTED) -lm -o $@
 
 # events at once from an actor's own say: with the queue the Makefile says, and with one of 2
-$(BUILD)/test_now: test_now.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
-	$(CC) $(CPPFLAGS) $(CFLAGS) test_now.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c -lm -o $@
-$(BUILD)/test_now_2: test_now.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
-	$(CC) $(CPPFLAGS) -UDGX_GE_ANIM_NOW_EVENTS -DDGX_GE_ANIM_NOW_EVENTS=2 $(CFLAGS) test_now.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c -lm -o $@
+$(BUILD)/test_now: test_now.c pack_scripts.h $(SCRIPTED) $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) test_now.c $(SCRIPTED) -lm -o $@
+$(BUILD)/test_now_2: test_now.c pack_scripts.h $(SCRIPTS_SRCS) $(TCL_GEN) $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) -UDGX_GE_ANIM_NOW_EVENTS -DDGX_GE_ANIM_NOW_EVENTS=2 $(TCL_CPPFLAGS) $(CFLAGS) test_now.c $(SCRIPTS_SRCS) -lm -o $@
 
 # a sheet of the pictures of a pack, to look at: build/pack_sheet <pack> <first> <count> <set> <out.ppm>
 $(BUILD)/pack_sheet: pack_sheet.c $(ROOT)/src/dgx_ge_pack.c $(ROOT)/src/dgx_ge_image.c $(HEADERS) | $(BUILD)
@@ -355,68 +362,68 @@ run-build-of-game:
 run-sprites: | $(BUILD)
 	$(PYTHON) -I test_sprites.py
 
-$(BUILD)/test_world: test_world.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
-	$(CC) $(CPPFLAGS) $(CFLAGS) test_world.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c -lm -o $@
+$(BUILD)/test_world: test_world.c pack_scripts.h $(SCRIPTED) $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) test_world.c $(SCRIPTED) -lm -o $@
 
-$(BUILD)/test_save: test_save.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
-	$(CC) $(CPPFLAGS) $(CFLAGS) test_save.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c -lm -o $@
+$(BUILD)/test_save: test_save.c pack_scripts.h $(SCRIPTED) $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) test_save.c $(SCRIPTED) -lm -o $@
 
-$(BUILD)/test_shots: test_shots.c $(ROOT)/src/dgx_ge_shots.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
-	$(CC) $(CPPFLAGS) $(CFLAGS) test_shots.c $(ROOT)/src/dgx_ge_shots.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c -lm -o $@
+$(BUILD)/test_shots: test_shots.c pack_scripts.h $(ROOT)/src/dgx_ge_shots.c $(SCRIPTED) $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) test_shots.c $(ROOT)/src/dgx_ge_shots.c $(SCRIPTED) -lm -o $@
 
-$(BUILD)/test_pockets: test_pockets.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
-	$(CC) $(CPPFLAGS) $(CFLAGS) test_pockets.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c -lm -o $@
+$(BUILD)/test_pockets: test_pockets.c pack_scripts.h $(SCRIPTED) $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) test_pockets.c $(SCRIPTED) -lm -o $@
 
-$(BUILD)/test_cells: test_cells.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
-	$(CC) $(CPPFLAGS) $(CFLAGS) test_cells.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c -lm -o $@
+$(BUILD)/test_cells: test_cells.c pack_scripts.h $(SCRIPTED) $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) test_cells.c $(SCRIPTED) -lm -o $@
 
-$(BUILD)/test_graph: test_graph.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
-	$(CC) $(CPPFLAGS) $(CFLAGS) test_graph.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c -lm -o $@
+$(BUILD)/test_graph: test_graph.c pack_scripts.h $(SCRIPTED) $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) test_graph.c $(SCRIPTED) -lm -o $@
 
-$(BUILD)/test_timers: test_timers.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
-	$(CC) $(CPPFLAGS) $(CFLAGS) test_timers.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c -lm -o $@
+$(BUILD)/test_timers: test_timers.c pack_scripts.h $(SCRIPTED) $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) test_timers.c $(SCRIPTED) -lm -o $@
 
 # the scenes of the editor's file: the packer's checks (test_scenes.py), and the pack the engine's test opens
-$(BUILD)/layout/layout.pack $(BUILD)/layout/layout_pack.h &: test_scenes.py $(ROOT)/tools/dgx_ge_pack.py $(ROOT)/tools/dgx_ge_graph.py $(ROOT)/tools/dgx_ge_anim.py | $(BUILD)
-	$(PYTHON) -I test_scenes.py
+$(BUILD)/layout/layout.pack $(BUILD)/layout/layout_pack.h &: test_scenes.py $(wildcard $(ROOT)/tools/*.py) $(ACTOR_TCMD) $(TCLC) | $(BUILD)
+	$(TCL_PYTHON) -I test_scenes.py
 
 run-scenes: $(BUILD)/layout/layout.pack
 
-$(BUILD)/test_layout: test_layout.c $(ROOT)/src/dgx_ge_layout.c $(ROOT)/src/dgx_ge_tiles.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(BUILD)/layout/layout_pack.h $(HEADERS) | $(BUILD)
-	$(CC) $(CPPFLAGS) -I$(BUILD)/layout $(CFLAGS) test_layout.c $(ROOT)/src/dgx_ge_layout.c $(ROOT)/src/dgx_ge_tiles.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(ENGINE_SRCS) $(DGX_SRCS) -lm -o $@
+$(BUILD)/test_layout: test_layout.c pack_scripts.h $(ROOT)/src/dgx_ge_layout.c $(ROOT)/src/dgx_ge_tiles.c $(SCRIPTED) $(BUILD)/layout/layout_pack.h $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) -I$(BUILD)/layout $(CFLAGS) test_layout.c $(ROOT)/src/dgx_ge_layout.c $(ROOT)/src/dgx_ge_tiles.c $(SCRIPTED) $(ENGINE_SRCS) $(DGX_SRCS) -lm -o $@
 
-$(BUILD)/test_crowd: test_crowd.c $(ROOT)/src/dgx_ge_crowd.c $(ROOT)/src/dgx_ge_tiles.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
-	$(CC) $(CPPFLAGS) $(CFLAGS) test_crowd.c $(ROOT)/src/dgx_ge_crowd.c $(ROOT)/src/dgx_ge_tiles.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(ENGINE_SRCS) $(DGX_SRCS) -lm -o $@
+$(BUILD)/test_crowd: test_crowd.c pack_scripts.h $(ROOT)/src/dgx_ge_crowd.c $(ROOT)/src/dgx_ge_tiles.c $(SCRIPTED) $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) test_crowd.c $(ROOT)/src/dgx_ge_crowd.c $(ROOT)/src/dgx_ge_tiles.c $(SCRIPTED) $(ENGINE_SRCS) $(DGX_SRCS) -lm -o $@
 
 # an actor's orientation, its mirror and its quarter turn: drawn, its masks, its scripts, what keeps it (a pack of its own)
-$(BUILD)/orient/orient.pack $(BUILD)/orient/orient_pack.h &: make_orient_pack.py $(ROOT)/tools/dgx_ge_pack.py $(ROOT)/tools/dgx_ge_anim.py | $(BUILD)
+$(BUILD)/orient/orient.pack $(BUILD)/orient/orient_pack.h &: make_orient_pack.py $(wildcard kinds/orient/*.tcl) $(wildcard $(ROOT)/tools/*.py) $(ACTOR_TCMD) $(TCLC) | $(BUILD)
 	mkdir -p $(BUILD)/orient
-	$(PYTHON) -I make_orient_pack.py $(BUILD)/orient/orient.pack $(BUILD)/orient/orient_pack.h
-ORIENT_SRCS := $(ROOT)/src/dgx_ge_crowd.c $(ROOT)/src/dgx_ge_tiles.c $(ROOT)/src/dgx_ge_show.c $(ROOT)/src/dgx_ge_glue.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(ENGINE_SRCS)
+	$(TCL_PYTHON) -I make_orient_pack.py $(BUILD)/orient/orient.pack $(BUILD)/orient/orient_pack.h
+ORIENT_SRCS := $(ROOT)/src/dgx_ge_crowd.c $(ROOT)/src/dgx_ge_tiles.c $(ROOT)/src/dgx_ge_show.c $(ROOT)/src/dgx_ge_glue.c $(SCRIPTED) $(ENGINE_SRCS)
 $(BUILD)/test_orient: test_orient.c $(ORIENT_SRCS) $(BUILD)/orient/orient_pack.h $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) -I$(BUILD)/orient $(CFLAGS) test_orient.c $(ORIENT_SRCS) $(DGX_SRCS) -lm -o $@
 
 # things taken as their kinds say
-$(BUILD)/test_take: test_take.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
-	$(CC) $(CPPFLAGS) $(CFLAGS) test_take.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c -lm -o $@
+$(BUILD)/test_take: test_take.c pack_scripts.h $(SCRIPTED) $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) test_take.c $(SCRIPTED) -lm -o $@
 
 # the board's buttons as the engine's keys, over a board made by the test (board_stub/boards.h)
 $(BUILD)/test_board: test_board.c $(ROOT)/src/dgx_ge_board.c $(ROOT)/src/dgx_ge_input.c board_stub/boards.h $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) -Iboard_stub $(CFLAGS) test_board.c $(ROOT)/src/dgx_ge_board.c $(ROOT)/src/dgx_ge_input.c -lm -o $@
 
 # tints of the frame in layers, transitions between scenes played on it, a script's tint
-$(BUILD)/test_going: test_going.c $(ENGINE_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
-	$(CC) $(CPPFLAGS) $(CFLAGS) test_going.c $(ENGINE_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(DGX_SRCS) -lm -o $@
+$(BUILD)/test_going: test_going.c pack_scripts.h $(ENGINE_SRCS) $(SCRIPTED) $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) test_going.c $(ENGINE_SRCS) $(SCRIPTED) $(DGX_SRCS) -lm -o $@
 
 # the keys rules of an animation: what the buttons make of an actor once a tick (a pack of its own)
-$(BUILD)/keys/keys.pack $(BUILD)/keys/keys_pack.h &: make_keys_pack.py $(ROOT)/tools/dgx_ge_pack.py $(ROOT)/tools/dgx_ge_anim.py | $(BUILD)
+$(BUILD)/keys/keys.pack $(BUILD)/keys/keys_pack.h &: make_keys_pack.py $(wildcard kinds/keys/*.tcl) $(wildcard $(ROOT)/tools/*.py) $(ACTOR_TCMD) $(TCLC) | $(BUILD)
 	mkdir -p $(BUILD)/keys
-	$(PYTHON) -I make_keys_pack.py $(BUILD)/keys/keys.pack $(BUILD)/keys/keys_pack.h
-$(BUILD)/test_keys: test_keys.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(ROOT)/src/dgx_ge_input.c $(BUILD)/keys/keys_pack.h $(HEADERS) | $(BUILD)
-	$(CC) $(CPPFLAGS) -I$(BUILD)/keys $(CFLAGS) test_keys.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(ROOT)/src/dgx_ge_input.c -lm -o $@
+	$(TCL_PYTHON) -I make_keys_pack.py $(BUILD)/keys/keys.pack $(BUILD)/keys/keys_pack.h
+$(BUILD)/test_keys: test_keys.c pack_scripts.h $(SCRIPTED) $(BUILD)/keys/keys_pack.h $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) -I$(BUILD)/keys $(CFLAGS) test_keys.c $(SCRIPTED) -lm -o $@
 
-$(BUILD)/test_show: test_show.c $(ROOT)/src/dgx_ge_show.c $(ROOT)/src/dgx_ge_glue.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
-	$(CC) $(CPPFLAGS) $(CFLAGS) test_show.c $(ROOT)/src/dgx_ge_show.c $(ROOT)/src/dgx_ge_glue.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(ENGINE_SRCS) $(DGX_SRCS) -lm -o $@
+$(BUILD)/test_show: test_show.c pack_scripts.h $(ROOT)/src/dgx_ge_show.c $(ROOT)/src/dgx_ge_glue.c $(SCRIPTED) $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) test_show.c $(ROOT)/src/dgx_ge_show.c $(ROOT)/src/dgx_ge_glue.c $(SCRIPTED) $(ENGINE_SRCS) $(DGX_SRCS) -lm -o $@
 
 $(BUILD)/test_chase: test_chase.c $(ROOT)/src/dgx_ge_chase.c $(ROOT)/src/dgx_ge_pack.c $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) test_chase.c $(ROOT)/src/dgx_ge_chase.c $(ROOT)/src/dgx_ge_pack.c $(ENGINE_SRCS) $(DGX_SRCS) -lm -o $@
@@ -425,15 +432,15 @@ $(BUILD)/test_chase: test_chase.c $(ROOT)/src/dgx_ge_chase.c $(ROOT)/src/dgx_ge_
 $(BUILD)/test_walk: test_walk.c $(ROOT)/src/dgx_ge_walk.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) test_walk.c $(ROOT)/src/dgx_ge_walk.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c -lm -o $@
 
-$(BUILD)/test_walk_bind: test_walk_bind.c $(ROOT)/src/dgx_ge_walk.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
-	$(CC) $(CPPFLAGS) $(CFLAGS) test_walk_bind.c $(ROOT)/src/dgx_ge_walk.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c -lm -o $@
+$(BUILD)/test_walk_bind: test_walk_bind.c pack_scripts.h $(ROOT)/src/dgx_ge_walk.c $(SCRIPTED) $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) test_walk_bind.c $(ROOT)/src/dgx_ge_walk.c $(SCRIPTED) -lm -o $@
 
-$(BUILD)/test_dialog: test_dialog.c $(ROOT)/src/dgx_ge_dialog.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
-	$(CC) $(CPPFLAGS) $(CFLAGS) test_dialog.c $(ROOT)/src/dgx_ge_dialog.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c -lm -o $@
+$(BUILD)/test_dialog: test_dialog.c pack_scripts.h $(SCRIPTED) $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) test_dialog.c $(SCRIPTED) -lm -o $@
 
 # the game's variables: the store, scripts, dialogs, saving
-$(BUILD)/test_game_vars: test_game_vars.c $(ROOT)/src/dgx_ge_dialog.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
-	$(CC) $(CPPFLAGS) $(CFLAGS) test_game_vars.c $(ROOT)/src/dgx_ge_dialog.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c -lm -o $@
+$(BUILD)/test_game_vars: test_game_vars.c pack_scripts.h $(SCRIPTED) $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) test_game_vars.c $(SCRIPTED) -lm -o $@
 
 # the sounds and the songs of packs, as the packer made them, in the mixer of fm-synthesizer
 $(BUILD)/synth/synth.pack $(BUILD)/synth/synth_pack.h $(BUILD)/synth/synth.sounds &: make_synth_pack.py $(ROOT)/tools/dgx_ge_pack.py $(SYNTH_TOOLS) | $(BUILD)
@@ -443,11 +450,11 @@ $(BUILD)/test_sounds: test_sounds.c $(FM_SYNTH_HOST_SRCS) $(ROOT)/src/dgx_ge_pac
 	$(CC) $(CPPFLAGS) -I$(BUILD)/synth $(CFLAGS) test_sounds.c $(FM_SYNTH_HOST_SRCS) $(ROOT)/src/dgx_ge_pack.c -o $@
 
 # music and scripts: a pack (the songs with the sounds, apart), a script playing its musics and waiting on one
-$(BUILD)/music/music.pack $(BUILD)/music/music_pack.h $(BUILD)/music/music.sounds &: make_music_pack.py $(ROOT)/tools/dgx_ge_pack.py $(SYNTH_TOOLS) $(ROOT)/tools/dgx_ge_anim.py | $(BUILD)
-	$(PYTHON) -I make_music_pack.py $(BUILD)/music
+$(BUILD)/music/music.pack $(BUILD)/music/music_pack.h $(BUILD)/music/music.sounds &: make_music_pack.py $(wildcard kinds/music/*.tcl) $(wildcard $(ROOT)/tools/*.py) $(SYNTH_TOOLS) $(ACTOR_TCMD) $(TCLC) | $(BUILD)
+	$(TCL_PYTHON) -I make_music_pack.py $(BUILD)/music
 
-$(BUILD)/test_music: test_music.c $(FM_SYNTH_HOST_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(BUILD)/music/music_pack.h $(HEADERS) | $(BUILD)
-	$(CC) $(CPPFLAGS) -I$(BUILD)/music $(CFLAGS) test_music.c $(FM_SYNTH_HOST_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c -lm -o $@
+$(BUILD)/test_music: test_music.c pack_scripts.h $(FM_SYNTH_HOST_SRCS) $(SCRIPTED) $(BUILD)/music/music_pack.h $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) -I$(BUILD)/music $(CFLAGS) test_music.c $(FM_SYNTH_HOST_SRCS) $(SCRIPTED) -lm -o $@
 
 run-music-rules:
 	$(PYTHON) -I test_music.py
@@ -467,8 +474,8 @@ $(BUILD)/text_lay: text_lay.c $(ROOT)/src/dgx_ge_text.c $(HEADERS) | $(BUILD)
 
 # the keyboard on the display for a field of the talk (dgx_ge_talk_keyboard, src/dgx_ge_di.c) when DGX-DI is found
 TALK_DI := $(if $(DI),-DTEST_DI=1 $(DI_FLAGS) $(ROOT)/src/dgx_ge_di.c $(addprefix $(DI)/src/,dgx_di_keyboard.c dgx_di_keyboard_layouts.c dgx_di_pad.c dgx_di_pad_layouts.c dgx_di_pointer.c dgx_di_rects.c dgx_di_touch.c))
-$(BUILD)/test_talk_view: test_talk_view.c $(ROOT)/src/dgx_ge_input.c $(ROOT)/src/dgx_ge_talk_view.c $(ROOT)/src/dgx_ge_text.c $(ROOT)/src/dgx_ge_dialog.c $(ROOT)/src/dgx_ge_di.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
-	$(CC) $(CPPFLAGS) $(CFLAGS) test_talk_view.c $(ROOT)/src/dgx_ge_input.c $(ROOT)/src/dgx_ge_talk_view.c $(ROOT)/src/dgx_ge_text.c $(ROOT)/src/dgx_ge_dialog.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(ENGINE_SRCS) $(DGX_SRCS) $(DGX)/src/fonts/TerminusTTFMedium12.c $(DGX)/src/fonts/font0ss.c $(TALK_DI) -lm -o $@
+$(BUILD)/test_talk_view: test_talk_view.c pack_scripts.h $(ROOT)/src/dgx_ge_talk_view.c $(ROOT)/src/dgx_ge_text.c $(ROOT)/src/dgx_ge_di.c $(SCRIPTED) $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) test_talk_view.c $(ROOT)/src/dgx_ge_talk_view.c $(ROOT)/src/dgx_ge_text.c $(SCRIPTED) $(ENGINE_SRCS) $(DGX_SRCS) $(DGX)/src/fonts/TerminusTTFMedium12.c $(DGX)/src/fonts/font0ss.c $(TALK_DI) -lm -o $@
 
 # the packer, for the packs with scripts in Tcl
 PACK_TOOLS := $(addprefix $(ROOT)/tools/, dgx_ge_pack.py dgx_ge_anim.py dgx_ge_dialog.py dgx_ge_graph.py dgx_ge_talk.py dgx_ge_tcl.py) $(SYNTH_TOOLS)
@@ -491,6 +498,17 @@ TCL_SRCS     := $(ROOT)/src/dgx_ge_tcl.c $(ROOT)/src/dgx_ge_talk_tcl.c $(addsuff
 $(BUILD)/dgx_tcl/%.o: $(DGX_ROOT)/src/tcl/%.c | $(BUILD)
 	@mkdir -p $(dir $@)
 	$(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) $(CFLAGS) -c $< -o $@
+
+$(BUILD)/scripted/%.o: $(ROOT)/src/%.c $(HEADERS) $(TCL_GEN) | $(BUILD)
+	@mkdir -p $(dir $@)
+	$(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) $(CFLAGS) -c $< -o $@
+
+$(BUILD)/scripted/%.o: $(BUILD)/%.c $(HEADERS) $(TCL_GEN) | $(BUILD)
+	@mkdir -p $(dir $@)
+	$(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) $(CFLAGS) -c $< -o $@
+
+$(SCRIPTED_LIB): $(SCRIPTED_OBJS)
+	$(AR) rcs $@ $^
 
 $(TCL_LIB): $(TCL_OBJS)
 	$(AR) rcs $@ $^

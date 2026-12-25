@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "pack_scripts.h"
 #include "dgx_ge_pack.h"
 #include "dgx_ge_pockets.h"
 #include "test_pack.h"
@@ -32,8 +33,10 @@ int main(int argc, char **argv)
     uint8_t *data = read_file(argc > 1 ? argv[1] : "build/test.pack", &size);
     dgx_ge_pack_t pack;
     CHECK(data && dgx_ge_pack_open(&pack, data, size));
+    open_pack_scripts(&pack, TEST_BLOB_SCRIPTS, TEST_BLOB_VARIABLES);
     dgx_ge_kinds_t kinds;
     CHECK(dgx_ge_kinds_init(&kinds, &pack, 16));
+    kinds.scripts = &pack_scripts;
     const dgx_ge_anim_t *coin = dgx_ge_kind(&kinds, TEST_BLOB_COIN), *sabre = dgx_ge_kind(&kinds, TEST_BLOB_SABRE),
                         *flask = dgx_ge_kind(&kinds, TEST_BLOB_FLASK), *crate = dgx_ge_kind(&kinds, TEST_BLOB_CRATE),
                         *venom = dgx_ge_kind(&kinds, TEST_BLOB_VENOM), *taker_kind = dgx_ge_kind(&kinds, TEST_BLOB_TAKER);
@@ -100,28 +103,9 @@ int main(int argc, char **argv)
     dgx_ge_actor_start(&thing, coin, TEST_COIN_SCRIPT_LYING, 10, 0, 600);
     CHECK(!dgx_ge_take(&taker, &thing, TEST_EVENT_PICKED, 600, NULL, NULL, &taken) && taker.params[TEST_TAKER_PARAM_GLAD] == 0);
 
-    /* the rules out of the code: the blob is refused */
-    {
-        const uint8_t *b = dgx_ge_pack_blob(&pack, TEST_BLOB_COIN, &size);
-        uint8_t       *copy = malloc(size);
-        memcpy(copy, b, size);
-        const uint32_t code_size = coin->code_size, keys = (uint32_t)(copy[18] | copy[19] << 8) - 1;
-        uint8_t       *code = copy + (coin->code - coin->base);
-        const uint32_t past = keys + 2 * coin->scripts;
-        dgx_ge_anim_t  t;
-        CHECK(dgx_ge_anim_open(&t, copy, size) && t.takes);
-        code[past] = (uint8_t)(code_size + 1), code[past + 1] = (uint8_t)((code_size + 1) >> 8); /* its rules past the code's end */
-        CHECK(!dgx_ge_anim_open(&t, copy, size));
-        code[past] = (uint8_t)(past + 3), code[past + 1] = (uint8_t)((past + 3) >> 8); /* where they are, */
-        code[past + 2] = 200;                                                           /* but 200 of them: past the end */
-        CHECK(!dgx_ge_anim_open(&t, copy, size));
-        code[past] = code[past + 1] = 0; /* none */
-        CHECK(dgx_ge_anim_open(&t, copy, size) && !t.takes);
-        free(copy);
-    }
-
     dgx_ge_pockets_destroy(&p);
     dgx_ge_kinds_free(&kinds);
+    close_pack_scripts();
     free(data);
     CHECK_DONE();
 }

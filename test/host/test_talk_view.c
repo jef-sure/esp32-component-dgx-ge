@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "pack_scripts.h"
 #include "dgx_ge_pockets.h"
 #include "dgx_ge_talk_view.h"
 #include "dgx_vscreen.h"
@@ -84,6 +85,7 @@ int main(int argc, char **argv)
     uint8_t *data = read_file(argc > 1 ? argv[1] : "build/test.pack", &size);
     dgx_ge_pack_t pack;
     CHECK(data && dgx_ge_pack_open(&pack, data, size));
+    open_pack_scripts(&pack, TEST_BLOB_SCRIPTS, TEST_BLOB_VARIABLES);
     size_t           n, styles_size;
     dgx_ge_strings_t strings;
     dgx_ge_dialog_t  post;
@@ -91,7 +93,7 @@ int main(int argc, char **argv)
     const uint8_t   *texts  = dgx_ge_pack_blob(&pack, TEST_BLOB_STRINGS, &n);
     CHECK(styles && dgx_ge_strings_open(&strings, texts, n));
     const uint8_t *blob = dgx_ge_pack_blob(&pack, TEST_BLOB_POST, &n);
-    CHECK(dgx_ge_dialog_open(&post, blob, n));
+    CHECK(open_dialog(&post, blob, n));
 
     /* the styles: talk as made, alert named and never made (the default) */
     dgx_ge_style_t s, d;
@@ -128,6 +130,7 @@ int main(int argc, char **argv)
     /* the kid has knives: two answers to choose from */
     dgx_ge_kinds_t kinds;
     CHECK(dgx_ge_kinds_init(&kinds, &pack, 16));
+    kinds.scripts = &pack_scripts;
     dgx_ge_actor_t kid;
     dgx_ge_actor_start(&kid, dgx_ge_kind(&kinds, TEST_BLOB_CARRIER), 0, 0, 0, 0);
     kid.pockets = dgx_ge_pockets_create(&kinds, 3, 0);
@@ -216,7 +219,7 @@ int main(int argc, char **argv)
     {
         dgx_ge_dialog_t many;
         blob = dgx_ge_pack_blob(&pack, TEST_BLOB_MANY, &n);
-        CHECK(blob && dgx_ge_dialog_open(&many, blob, n));
+        CHECK(blob && open_dialog(&many, blob, n));
         dgx_ge_talk_start(&t, &many, &(dgx_ge_cast_t){.roles = (dgx_ge_actor_t *const[1]){&kid}}, TEST_STYLE_TALK, 0, 0, NULL, NULL);
         tick(&v, &t, &strings, scene, 0);
         tick(&v, &t, &strings, scene, 10);
@@ -264,7 +267,7 @@ int main(int argc, char **argv)
     dgx_ge_talk_view_fonts(&v, made);
     dgx_ge_dialog_t page;
     blob = dgx_ge_pack_blob(&pack, TEST_BLOB_PAGE, &n);
-    CHECK(blob && dgx_ge_dialog_open(&page, blob, n));
+    CHECK(blob && open_dialog(&page, blob, n));
     dgx_ge_actor_t settings;
     dgx_ge_actor_start(&settings, dgx_ge_kind(&kinds, TEST_BLOB_SETTINGS), 0, 0, 0, 0);
     /* a map of the 15 values of a 4-bit picture (value p its entry p - 1) to colors of the frame of their own, past those the styles take */
@@ -298,7 +301,7 @@ int main(int argc, char **argv)
     /* the switch tapped: sound off, its picture the one of 0 */
     tap(&v, &t, sw->x + sw->w / 2, sw->y + sw->h / 2, 100);
     tick(&v, &t, &strings, scene, 200);
-    CHECK(settings.params[TEST_SETTINGS_PARAM_SOUND] == 0 && t.pick == 0 && v.rows[0].image_id == TEST_IMG_ONE && t.state == DGX_GE_TALK_CHOOSING);
+    CHECK(pack_vars.values[TEST_GAME_VAR_SOUND] == 0 && t.pick == 0 && v.rows[0].image_id == TEST_IMG_ONE && t.state == DGX_GE_TALK_CHOOSING);
     /* the slider dragged its whole width to the right: volume 3 (its most), and loud shown before it */
     sl = node_of(&v, ROLE_CONTROL, 1);
     CHECK(sl != NULL);
@@ -310,10 +313,52 @@ int main(int argc, char **argv)
         dgx_ge_talk_view_pointer(&v, &t, &(dgx_ge_pointer_t){.x = (int16_t)(x0 + 4 * sl->w), .y = (int16_t)y, .released = true}, 400, 400);
     }
     tick(&v, &t, &strings, scene, 410);
-    CHECK(settings.params[TEST_SETTINGS_PARAM_VOLUME] == 3 && t.pick == 2 && t.state == DGX_GE_TALK_CHOOSING); /* the slider: third now, loud before it */
+    CHECK(pack_vars.values[TEST_GAME_VAR_VOLUME] == 3 && t.pick == 2 && t.state == DGX_GE_TALK_CHOOSING); /* the slider: third now, loud before it */
     CHECK(v.row_count == 5 && v.rows[1].w_control < 0 && v.rows[2].image_id == TEST_IMG_EIGHT && v.rows[2].value == 3); /* loud, then the slider */
     t.state = DGX_GE_TALK_OVER;
     tick(&v, &t, &strings, scene, 500);
+
+    /* the slider dragged slowly, the talk shown at every step of it: its rows stay, so the finger keeps it all the way */
+    pack_vars.values[TEST_GAME_VAR_VOLUME] = 0;
+    dgx_ge_talk_start(&t, &page, &(dgx_ge_cast_t){.game = &settings, .kinds = &kinds}, 0, 600, 600, NULL, NULL);
+    tick(&v, &t, &strings, scene, 600);
+    tick(&v, &t, &strings, scene, 610);
+    sl = node_of(&v, ROLE_CONTROL, 1);
+    CHECK(sl != NULL);
+    if (sl) {
+        const struct dgx_ge_talk_answer *rows = v.rows;
+        const int                        x0 = sl->x + 1, y = sl->y + sl->h / 2, w = sl->w;
+        dgx_ge_talk_view_pointer(&v, &t, &(dgx_ge_pointer_t){.x = (int16_t)x0, .y = (int16_t)y, .down = true, .pressed = true}, 620, 620);
+        for (int k = 1; k <= 12; ++k) {
+            dgx_ge_talk_view_pointer(&v, &t, &(dgx_ge_pointer_t){.x = (int16_t)(x0 + k * w / 4), .y = (int16_t)y, .down = true}, 620 + k * 10, 620 + k * 10);
+            tick(&v, &t, &strings, scene, 620 + k * 10);
+            if (pack_vars.values[TEST_GAME_VAR_VOLUME] == 2) break;
+        }
+        CHECK(pack_vars.values[TEST_GAME_VAR_VOLUME] == 2 && t.changes == 2 && v.rows == rows && v.rows[1].value == 2);
+        dgx_ge_talk_view_pointer(&v, &t, &(dgx_ge_pointer_t){.x = (int16_t)x0, .y = (int16_t)y, .released = true}, 800, 800);
+    }
+    /* two events of one frame: both are heard */
+    pack_vars.values[TEST_GAME_VAR_VOLUME] = 0;
+    dgx_ge_talk_start(&t, &page, &(dgx_ge_cast_t){.game = &settings, .kinds = &kinds}, 0, 900, 900, NULL, NULL);
+    tick(&v, &t, &strings, scene, 900);
+    dgx_ge_talk_view_event(&v, &t, DGX_GE_UI_NEXT, 910, 910);
+    dgx_ge_talk_view_event(&v, &t, DGX_GE_UI_MORE, 910, 910);
+    dgx_ge_talk_view_event(&v, &t, DGX_GE_UI_MORE, 910, 910);
+    CHECK(pack_vars.values[TEST_GAME_VAR_VOLUME] == 2 && t.pick == 1);
+    /* a value that shows another answer for one, as many as before: its text */
+    {
+        dgx_ge_dialog_t loud;
+        blob = dgx_ge_pack_blob(&pack, TEST_BLOB_LOUD, &n);
+        CHECK(blob && open_dialog(&loud, blob, n));
+        dgx_ge_talk_start(&t, &loud, &(dgx_ge_cast_t){.game = &settings, .kinds = &kinds}, 0, 1000, 1000, NULL, NULL);
+        tick(&v, &t, &strings, scene, 1000);
+        CHECK(v.row_count == 2 && !strcmp(v.rows[1].box.buf, "Fine."));
+        dgx_ge_talk_view_event(&v, &t, DGX_GE_UI_MORE, 1010, 1010);
+        tick(&v, &t, &strings, scene, 1010);
+        CHECK(pack_vars.values[TEST_GAME_VAR_VOLUME] == 3 && v.row_count == 2 && !strcmp(v.rows[1].box.buf, "Too loud.") && t.pick == 0);
+    }
+    t.state = DGX_GE_TALK_OVER;
+    tick(&v, &t, &strings, scene, 1100);
 
     /*
      * Text fields of the game: a field at the right of its answer, half the text's width, its text in it; activate edits
@@ -324,7 +369,7 @@ int main(int argc, char **argv)
     {
         dgx_ge_dialog_t names;
         blob = dgx_ge_pack_blob(&pack, TEST_BLOB_NAMES, &n);
-        CHECK(blob && dgx_ge_dialog_open(&names, blob, n));
+        CHECK(blob && open_dialog(&names, blob, n));
         char                 name[TEST_FIELD_NAME_SIZE] = "ab", motto[TEST_FIELD_MOTTO_SIZE] = "";
         const dgx_ge_field_t fields[TEST_FIELD_COUNT]   = {[TEST_FIELD_NAME] = {name, sizeof name}, [TEST_FIELD_MOTTO] = {motto, sizeof motto}};
         dgx_ge_talk_t        tn;
@@ -415,7 +460,7 @@ int main(int argc, char **argv)
     {
         dgx_ge_dialog_t other;
         blob = dgx_ge_pack_blob(&pack, TEST_BLOB_OTHER, &n);
-        CHECK(blob && dgx_ge_dialog_open(&other, blob, n));
+        CHECK(blob && open_dialog(&other, blob, n));
         dgx_ge_talk_view_free(&v);
         dgx_ge_talk_view_init(&v, styles, styles_size, frame, fonts, 2);
         dgx_ge_talk_view_fonts(&v, made);
@@ -435,7 +480,7 @@ int main(int argc, char **argv)
         /* a portrait: of the one speaking, in the top-left corner inside the padding; the text beside it; none for one without */
         dgx_ge_dialog_t faces;
         blob = dgx_ge_pack_blob(&pack, TEST_BLOB_FACES, &n);
-        CHECK(blob && dgx_ge_dialog_open(&faces, blob, n) && dgx_ge_dialog_role_face(&faces, 0) == TEST_IMG_FACE && dgx_ge_dialog_role_face(&faces, 1) < 0);
+        CHECK(blob && open_dialog(&faces, blob, n) && dgx_ge_dialog_role_face(&faces, 0) == TEST_IMG_FACE && dgx_ge_dialog_role_face(&faces, 1) < 0);
         dgx_ge_talk_start(&t, &faces, NULL, 0, 2000, 2000, NULL, NULL);
         tick(&v, &t, &strings, scene, 2000);
         const dgx_ui_node_t *face = dgx_ui_node(&v.ui, 1);
@@ -514,7 +559,7 @@ int main(int argc, char **argv)
         const int number = v3.style_number;
         dgx_ge_dialog_t tale;
         blob = dgx_ge_pack_blob(&pack, TEST_BLOB_TALE, &n);
-        CHECK(blob && dgx_ge_dialog_open(&tale, blob, n));
+        CHECK(blob && open_dialog(&tale, blob, n));
         dgx_ge_frame_scale(frame3, 1); /* the scale changed: the style laid anew */
         tick(&v3, &t, &strings, scene3, 10);
         CHECK(v3.style_number == number && dgx_ui_unit16(&v3.ui) == 16 && dgx_ui_node(&v3.ui, 0)->w == 200);
@@ -533,10 +578,10 @@ int main(int argc, char **argv)
         dgx_ge_talk_view_pictures(&v3, &pack, maps);
         dgx_ge_dialog_t boxed;
         blob = dgx_ge_pack_blob(&pack, TEST_BLOB_OTHER, &n);
-        CHECK(blob && dgx_ge_dialog_open(&boxed, blob, n));
+        CHECK(blob && open_dialog(&boxed, blob, n));
         dgx_ge_dialog_t faced;
         blob = dgx_ge_pack_blob(&pack, TEST_BLOB_FACES, &n);
-        CHECK(blob && dgx_ge_dialog_open(&faced, blob, n));
+        CHECK(blob && open_dialog(&faced, blob, n));
         /* a line, a frame of nine, handwriting, a portrait, a page of controls of pictures */
         const struct {
             const dgx_ge_dialog_t *dialog;
@@ -589,7 +634,8 @@ int main(int argc, char **argv)
     {
         dgx_ge_dialog_t tale;
         blob = dgx_ge_pack_blob(&pack, TEST_BLOB_TALE, &n);
-        CHECK(blob && dgx_ge_dialog_open(&tale, blob, n));
+        CHECK(blob && open_dialog(&tale, blob, n));
+        settings.params[TEST_SETTINGS_PARAM_VOLUME] = 3;
         dgx_ge_talk_start(&t, &tale, &(dgx_ge_cast_t){.game = &settings}, 0, 0, 0, NULL, NULL);
         tick(&v, &t, &strings, scene, 0);
         CHECK(v.said && strlen(v.line_box.buf) > 95 && strstr(v.line_box.buf, "volume is 3 now") && strstr(v.line_box.buf, "left or right."));
@@ -603,6 +649,7 @@ int main(int argc, char **argv)
     dgx_ge_scene_destroy(&scene);
     dgx_ge_frame_destroy(&frame);
     dgx_screen_destroy(&display);
+    close_pack_scripts();
     free(data);
     CHECK_DONE();
 }

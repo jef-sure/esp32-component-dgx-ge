@@ -1992,7 +1992,7 @@ static void code_refused(const char *path)
         *version = i ? 15 : 10;
         CHECK(log_lines_with(ask_slider, &a, "") == 0 && a.given == 0 && a.kinds.anims[0].id == 0xFFFF);
     }
-    *version = 13;
+    *version = 13, ((uint8_t *)dgx_ge_pack_blob(&pack, TEST_BLOB_LATCH, &size))[4] = 13; /* as kinds of .anim have it */
     CHECK(log_lines_with(ask_kinds, &a, "is of .anim, and this build has no machine for it (CONFIG_DGX_GE_ANIM)") == 2 && a.given == 0);
     CHECK(log_lines_with(ask_kinds, &a, "") == 0 && a.given == 0);
 

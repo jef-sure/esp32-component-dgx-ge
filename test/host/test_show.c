@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "pack_scripts.h"
 #include "dgx_ge_show.h"
 #include "dgx_vscreen.h"
 #include "test_pack.h"
@@ -99,7 +100,10 @@ static void answered(const dgx_ge_pack_t *pack, dgx_ge_kinds_t *kinds)
                 for (uint32_t ms = late ? 900 : 0; ms <= 900 && !c.answered; ms += 50) ended = dgx_ge_show_play(&show, ms, answers, &c);
                 /* nothing is said after it, but by the play inside the play */
                 CHECK(c.answered && (answer == PLAY_STOP || c.after == 0));
-                if (answer == STOP || answer == PLAY_STOP) {
+                if (answer == PLAY_STOP && c.heard < c.at) {
+                    /* the actor in its step is not played from inside it, and nobody spoke after it: the show goes on */
+                    CHECK(!ended && show.cast && show.images);
+                } else if (answer == STOP || answer == PLAY_STOP) {
                     CHECK(ended && !show.cast && !show.images && dgx_ge_show_play(&show, 950, answers, &c));
                 } else {
                     /* the new one begins whole, from its first moment */
@@ -118,6 +122,7 @@ int main(int argc, char **argv)
     uint8_t *data = read_file(argc > 1 ? argv[1] : "build/test.pack", &size);
     dgx_ge_pack_t pack;
     CHECK(data && dgx_ge_pack_open(&pack, data, size));
+    open_pack_scripts(&pack, TEST_BLOB_SCRIPTS, TEST_BLOB_VARIABLES);
     size_t         n;
     const uint8_t *blob = dgx_ge_pack_blob(&pack, TEST_BLOB_SHOW, &n);
     dgx_ge_show_t  show;
@@ -127,6 +132,7 @@ int main(int argc, char **argv)
 
     dgx_ge_kinds_t kinds;
     CHECK(dgx_ge_kinds_init(&kinds, &pack, 16));
+    kinds.scripts = &pack_scripts;
     CHECK(dgx_ge_show_start(&show, &kinds, 1000) && show.cast && !show.over);
     CHECK(show.cast[1].flip && dgx_ge_actor_x(&show.cast[1]) == 80);
 
@@ -178,6 +184,7 @@ int main(int argc, char **argv)
     dgx_ge_frame_destroy(&frame);
     display->destroy(&display);
     dgx_ge_kinds_free(&kinds);
+    close_pack_scripts();
     free(data);
     CHECK_DONE();
 }

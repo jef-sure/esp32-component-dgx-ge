@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "pack_scripts.h"
 #include "dgx_ge_pack.h"
 #include "dgx_ge_pockets.h"
 #include "dgx_ge_world.h"
@@ -169,8 +170,9 @@ int main(int argc, char **argv)
     dgx_ge_anim_t anim;
     size_t        blob_size = 0;
     CHECK(data && dgx_ge_pack_open(&pack, data, size));
+    open_pack_scripts(&pack, TEST_BLOB_SCRIPTS, TEST_BLOB_VARIABLES);
     const uint8_t *blob = dgx_ge_pack_blob(&pack, TEST_BLOB_HERO, &blob_size);
-    CHECK(blob && dgx_ge_anim_open(&anim, blob, blob_size));
+    CHECK(blob && open_kind(&anim, blob, blob_size));
     dgx_ge_actor_t live, made;
     dgx_ge_actor_start(&live, &anim, TEST_HERO_SCRIPT_RUN, 30, 40, 1000);
     live.flip = true;
@@ -190,6 +192,7 @@ int main(int argc, char **argv)
     dgx_ge_object_actor(&kept, &anim, &made);
     dgx_ge_actor_advance(&made, 9000, NULL, NULL);
     CHECK(made.x == live.x && made.y == live.y && made.image == live.image && made.holding == live.holding);
+    close_pack_scripts();
     free(data);
     CHECK_DONE();
 }

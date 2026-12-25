@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "check.h"
+#include "pack_scripts.h"
 #include "dgx_ge_dialog.h"
 #include "dgx_ge_pack.h"
 #include "dgx_ge_pockets.h"
@@ -29,16 +30,6 @@ static void said(dgx_ge_actor_t *a, dgx_ge_anim_say_t what, uint8_t value, uint3
     ++said_events;
 }
 
-/* The game's answer to a question: 1 when no actor asks, 0 when one does; the asks counted. */
-static int asks;
-
-static float no_one(int what, const dgx_ge_actor_t *who, void *ctx)
-{
-    (void)what, (void)ctx;
-    ++asks;
-    return who ? 0.0f : 1.0f;
-}
-
 /* The answers shown, their strings joined by '|'. */
 static const char *answers(const dgx_ge_talk_t *t, const dgx_ge_strings_t *s)
 {
@@ -58,6 +49,7 @@ int main(int argc, char **argv)
     uint8_t *data = read_file(argc > 1 ? argv[1] : "build/test.pack", &size);
     dgx_ge_pack_t pack;
     CHECK(data && dgx_ge_pack_open(&pack, data, size));
+    open_pack_scripts(&pack, TEST_BLOB_SCRIPTS, TEST_BLOB_VARIABLES);
 
     /* the strings: translated in the context of post, the same msgid in other as it is; equal strings once */
     size_t           n;
@@ -66,10 +58,10 @@ int main(int argc, char **argv)
     CHECK(blob && dgx_ge_strings_open(&strings, blob, n));
     dgx_ge_dialog_t post, other;
     blob = dgx_ge_pack_blob(&pack, TEST_BLOB_POST, &n);
-    CHECK(blob && dgx_ge_dialog_open(&post, blob, n) && post.roles == 3);
+    CHECK(blob && open_dialog(&post, blob, n) && post.roles == 3);
     blob = dgx_ge_pack_blob(&pack, TEST_BLOB_OTHER, &n);
-    CHECK(blob && dgx_ge_dialog_open(&other, blob, n) && other.roles == 0);
-    CHECK(!strcmp(dgx_ge_string(&strings, 9999), "") && strings.count == 43); /* 7 of post, 2 names, 4 of other (Thanks. there), 1 of rest, 6 of page, 2 of faces (Hi., Bye.), 3 of names (Back there), 4 of clock,
+    CHECK(blob && open_dialog(&other, blob, n) && other.roles == 0);
+    CHECK(!strcmp(dgx_ge_string(&strings, 9999), "") && strings.count == 42); /* 7 of post, 2 names, 4 of other (Thanks. there), 1 of rest, 6 of page, 2 of faces (Hi., Bye.), 2 of names (Back there), 4 of clock,
                                                                              4 of swap, 2 of loud (Volume there), 1 of tale, 3 of many, 3 of tally_page (Back there) */
 
     /* times: a line on by itself, an important one only once seen whole, a choice unanswered where silence leads */
@@ -109,7 +101,7 @@ int main(int argc, char **argv)
         CHECK(n <= sizeof copy);
         memcpy(copy, o, n), copy[7] = DGX_GE_DIALOG_PAUSE;
         dgx_ge_dialog_t paused;
-        CHECK(dgx_ge_dialog_open(&paused, copy, n) && (paused.flags & DGX_GE_DIALOG_PAUSE));
+        CHECK(open_dialog(&paused, copy, n) && (paused.flags & DGX_GE_DIALOG_PAUSE));
         dgx_ge_talk_t p;
         dgx_ge_talk_start(&p, &paused, NULL, 0, 0, 0, NULL, NULL);
         CHECK(dgx_ge_talk_pauses(&p));
@@ -128,6 +120,7 @@ int main(int argc, char **argv)
     /* who plays: two who carry, and a hero */
     dgx_ge_kinds_t kinds;
     CHECK(dgx_ge_kinds_init(&kinds, &pack, 16));
+    kinds.scripts = &pack_scripts;
     const dgx_ge_anim_t *carrier = dgx_ge_kind(&kinds, TEST_BLOB_CARRIER), *hero_anim = dgx_ge_kind(&kinds, TEST_BLOB_HERO);
     dgx_ge_actor_t       guard, kid, hero;
     dgx_ge_actor_start(&guard, carrier, 0, 0, 0, 0);
@@ -187,7 +180,7 @@ int main(int argc, char **argv)
     {
         dgx_ge_dialog_t rest;
         blob = dgx_ge_pack_blob(&pack, TEST_BLOB_REST, &n);
-        CHECK(blob && dgx_ge_dialog_open(&rest, blob, n) && (rest.flags & DGX_GE_DIALOG_PAUSE));
+        CHECK(blob && open_dialog(&rest, blob, n) && (rest.flags & DGX_GE_DIALOG_PAUSE));
         dgx_ge_actor_start(&hero, hero_anim, TEST_HERO_SCRIPT_RUN, 0, 0, 0);
         dgx_ge_actor_advance(&hero, 400, NULL, NULL);
         dgx_ge_actor_t *const resting[1] = {&hero};
@@ -208,10 +201,10 @@ int main(int argc, char **argv)
     dgx_ge_talk_event(&t, DGX_GE_UI_ACTIVATE, 20, 20);
     CHECK(t.shown == 1);
 
-    /* a page of settings: the game's actor holds them, controls change them; an answer shown as they are */
+    /* a page of settings: variables of the game hold them, controls change them; an answer shown as they are */
     dgx_ge_dialog_t page;
     blob = dgx_ge_pack_blob(&pack, TEST_BLOB_PAGE, &n);
-    CHECK(blob && dgx_ge_dialog_open(&page, blob, n));
+    CHECK(blob && open_dialog(&page, blob, n));
     dgx_ge_actor_t settings;
     dgx_ge_actor_start(&settings, dgx_ge_kind(&kinds, TEST_BLOB_SETTINGS), 0, 0, 0, 0);
     int image = -1;
@@ -220,30 +213,30 @@ int main(int argc, char **argv)
     CHECK(dgx_ge_talk_control(&t, 0, &image) && image == TEST_IMG_FOUR);                   /* sound on: ONE + 1 */
     CHECK(!dgx_ge_talk_control(&t, 3, &image));                                             /* Back: none */
     dgx_ge_talk_event(&t, DGX_GE_UI_ACTIVATE, 10, 10); /* the switch: off, the choice stays */
-    CHECK(t.state == DGX_GE_TALK_CHOOSING && settings.params[TEST_SETTINGS_PARAM_SOUND] == 0 && t.changes == 1);
+    CHECK(t.state == DGX_GE_TALK_CHOOSING && pack_vars.values[TEST_GAME_VAR_SOUND] == 0 && t.changes == 1);
     CHECK(dgx_ge_talk_control(&t, 0, &image) && image == TEST_IMG_ONE);
     dgx_ge_talk_event(&t, DGX_GE_UI_MORE, 20, 20); /* the switch has no more: nothing, the choice stays where it is */
     CHECK(t.pick == 0 && t.changes == 1);
     dgx_ge_talk_event(&t, DGX_GE_UI_NEXT, 30, 30);
     dgx_ge_talk_event(&t, DGX_GE_UI_MORE, 40, 40); /* the slider: 3, and loud is shown now, before it: the slider stays chosen */
-    CHECK(settings.params[TEST_SETTINGS_PARAM_VOLUME] == 3 && t.shown == 5 && t.pick == 2 && t.changes == 2);
+    CHECK(pack_vars.values[TEST_GAME_VAR_VOLUME] == 3 && t.shown == 5 && t.pick == 2 && t.changes == 2);
     CHECK(dgx_ge_talk_control(&t, 2, &image) && image == TEST_IMG_EIGHT); /* ONE + min(3, 2) */
     dgx_ge_talk_event(&t, DGX_GE_UI_MORE, 50, 50); /* no further */
-    CHECK(settings.params[TEST_SETTINGS_PARAM_VOLUME] == 3 && t.changes == 2);
+    CHECK(pack_vars.values[TEST_GAME_VAR_VOLUME] == 3 && t.changes == 2);
     dgx_ge_talk_event(&t, DGX_GE_UI_LESS, 60, 60);
-    CHECK(settings.params[TEST_SETTINGS_PARAM_VOLUME] == 2 && t.shown == 4 && t.pick == 1);
+    CHECK(pack_vars.values[TEST_GAME_VAR_VOLUME] == 2 && t.shown == 4 && t.pick == 1);
     dgx_ge_talk_event(&t, DGX_GE_UI_MORE, 70, 70);
     dgx_ge_talk_event(&t, DGX_GE_UI_PREV, 80, 80);
     dgx_ge_talk_event(&t, DGX_GE_UI_ACTIVATE, 90, 90); /* loud: it leads on */
     CHECK(t.state == DGX_GE_TALK_SAYING && !strcmp(dgx_ge_string(&strings, t.string), "Loud."));
-    /* a control with a label: changed, then on */
+    /* the switch once more, last but one: the same variable changed, the choice stays */
     dgx_ge_talk_start(&t, &page, &(dgx_ge_cast_t){.game = &settings, .kinds = &kinds}, 0, 0, 0, NULL, NULL);
     CHECK(t.shown == 5);
     dgx_ge_talk_event(&t, DGX_GE_UI_NEXT, 10, 10);
     dgx_ge_talk_event(&t, DGX_GE_UI_NEXT, 10, 10);
     dgx_ge_talk_event(&t, DGX_GE_UI_NEXT, 10, 10);
     dgx_ge_talk_event(&t, DGX_GE_UI_ACTIVATE, 20, 20);
-    CHECK(settings.params[TEST_SETTINGS_PARAM_SOUND] == 1 && t.state == DGX_GE_TALK_OVER);
+    CHECK(pack_vars.values[TEST_GAME_VAR_SOUND] == 1 && t.state == DGX_GE_TALK_CHOOSING && t.pick == 3 && t.changes == 1);
     /* more and less move the choice where there is no control */
     dgx_ge_talk_start(&t, &page, &(dgx_ge_cast_t){.game = &settings, .kinds = &kinds}, 0, 0, 0, NULL, NULL);
     dgx_ge_talk_event(&t, DGX_GE_UI_NEXT, 10, 10); /* Loud */
@@ -253,39 +246,13 @@ int main(int argc, char **argv)
     dgx_ge_talk_event(&t, DGX_GE_UI_NEXT, 30, 30); /* Back */
     dgx_ge_talk_event(&t, DGX_GE_UI_LESS, 40, 40);
     CHECK(t.pick == 3);
-    /* nobody plays the game: its conditions read 0, its controls change nothing; no kinds: no controls */
+    /* nobody plays the game: its variables are there all the same; no kinds: no controls, and nothing changed */
     dgx_ge_talk_start(&t, &page, NULL, 0, 0, 0, NULL, NULL);
-    CHECK(t.shown == 4 && !dgx_ge_talk_control(&t, 0, &image));
+    CHECK(t.shown == 5 && !dgx_ge_talk_control(&t, 0, &image));
     dgx_ge_talk_event(&t, DGX_GE_UI_ACTIVATE, 10, 10);
-    CHECK(t.state == DGX_GE_TALK_CHOOSING && t.changes == 0);
+    CHECK(t.state == DGX_GE_TALK_CHOOSING && t.changes == 0 && pack_vars.values[TEST_GAME_VAR_SOUND] == 1);
     dgx_ge_talk_start(&t, &page, &(dgx_ge_cast_t){.game = &settings}, 0, 0, 0, NULL, NULL);
     CHECK(!dgx_ge_talk_control(&t, 0, &image));
-    /*
-     * a condition that asks the game (no text makes one: the bytes of Loud's, volume > 2, made game.0 and abs six
-     * times): the game's actor choosing, it asks, the game answers 0: Loud is not shown; then nobody choosing: no
-     * actor asks (none kept from before), 1: shown
-     */
-    {
-        static const uint8_t was[] = {8, 2, 1, 1, 0, 0, 0, 0x40, 21}, asking[] = {8, 46, 0, 11, 11, 11, 11, 11, 11};
-        blob          = dgx_ge_pack_blob(&pack, TEST_BLOB_PAGE, &n);
-        uint8_t *copy = malloc(n), *at = NULL;
-        int      found = 0;
-        memcpy(copy, blob, n);
-        for (size_t i = 0; i + sizeof was <= n; ++i)
-            if (!memcmp(copy + i, was, sizeof was)) at = copy + i, ++found;
-        CHECK(found == 1);
-        memcpy(at, asking, sizeof asking);
-        dgx_ge_dialog_t asked;
-        CHECK(dgx_ge_dialog_open(&asked, copy, n));
-        dgx_ge_expr_ask = no_one, asks = 0;
-        dgx_ge_talk_start(&t, &asked, &(dgx_ge_cast_t){.game = &settings, .kinds = &kinds}, 0, 0, 0, NULL, NULL);
-        CHECK(t.shown == 4 && asks > 0);
-        asks = 0;
-        dgx_ge_talk_start(&t, &asked, NULL, 0, 0, 0, NULL, NULL);
-        CHECK(t.shown == 5 && asks > 0);
-        dgx_ge_expr_ask = NULL;
-        free(copy);
-    }
 
     /* lines of a number: the form the language gives it (three in Russian), the number as it was when said */
     const int forms[][2] = {{1, 0}, {2, 1}, {4, 1}, {5, 2}, {11, 2}, {12, 2}, {14, 2}, {21, 0}, {22, 1}, {25, 2}, {101, 0}, {111, 2}, {0, 2},
@@ -306,7 +273,7 @@ int main(int argc, char **argv)
     }
     dgx_ge_dialog_t clock;
     blob = dgx_ge_pack_blob(&pack, TEST_BLOB_CLOCK, &n);
-    CHECK(blob && dgx_ge_dialog_open(&clock, blob, n));
+    CHECK(blob && open_dialog(&clock, blob, n));
     settings.params[TEST_SETTINGS_PARAM_VOLUME] = 22;
     dgx_ge_talk_start(&t, &clock, &(dgx_ge_cast_t){.game = &settings}, 0, 0, 0, NULL, NULL);
     settings.params[TEST_SETTINGS_PARAM_VOLUME] = 5; /* changed after it was said: the line keeps its number */
@@ -337,10 +304,11 @@ int main(int argc, char **argv)
     settings.params[TEST_SETTINGS_PARAM_VOLUME] = 5;
 
     /* not a dialog */
-    CHECK(!dgx_ge_dialog_open(&other, data, 4) && !dgx_ge_dialog_open(&other, NULL, 100));
+    CHECK(!open_dialog(&other, data, 4) && !open_dialog(&other, NULL, 100));
     dgx_ge_pockets_destroy(&guard.pockets);
     dgx_ge_pockets_destroy(&kid.pockets);
     dgx_ge_kinds_free(&kinds);
+    close_pack_scripts();
     free(data);
     CHECK_DONE();
 }
