@@ -275,6 +275,29 @@ def compile_kinds(files, names, commands=(), lines=None):
     return Module(module, procs, [u for u in used if u], [w for w in said.splitlines() if ": warning: " in w], texts, homes, tables)
 
 
+def _bases_first(files, module):
+    """
+    The files in an order where the class another is made of comes before it, else as they were: a class takes over the
+    methods of its superclass, in their order and before its own, only from one compiled already.
+    """
+    needs = {name: [] for name, _ in files}
+    for cls, of in module.procs.classes.items():
+        if of.base in module.homes:
+            needs[module.homes[cls]].append(module.homes[of.base])
+    paths, order = dict(files), []
+
+    def add(name, above=()):
+        if name in order or name in above:
+            return
+        for base in needs[name]:
+            add(base, (*above, name))
+        order.append(name)
+
+    for name, _ in files:
+        add(name)
+    return [(name, paths[name]) for name in order]
+
+
 # --- a kind of a module ----------------------------------------------------------------------------------------------
 
 def names_of(kind, module, enum):
@@ -562,6 +585,9 @@ class Scripts:
         files = [(os.path.relpath(path, folder).replace(os.sep, "/"), path) for path in self.bases + [path for _, path in self.kinds]]
         self._promised(names, files)
         module = compile_kinds(files, names, self.commands, lines)
+        ordered = _bases_first(files, module)
+        if ordered != files:
+            module = compile_kinds(ordered, names, self.commands, lines)
         for (kind, _), (file, _) in zip(self.kinds, files[len(self.bases):]):
             if module.homes.get(kind) != file:
                 raise ValueError(f"{file}: no line oo::class create {kind}: the scripts of the kind {kind} are the class of that name")

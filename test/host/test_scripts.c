@@ -1,7 +1,7 @@
 /*
  * The scripts of a pack, opened by one call (dgx_ge_scripts.h): their kinds from dgx_ge_kind beside those of .anim, in an
  * interpreter of the engine's or in one of the game; the variables of the game as ::game; the names of the params of
- * another kind; what is refused, with its cause in the log and nothing left behind; a save that knows the scripts it was
+ * another kind; the rules of maps; what is refused, with its cause in the log and nothing left behind; a save that knows the scripts it was
  * made with. The packs are of make_scripts_pack.py, of the kinds in kinds/.
  */
 #include <stdio.h>
@@ -11,6 +11,7 @@
 #include "test_tcl.h"
 #include "dgx_ge_dialog.h"
 #include "dgx_ge_game.h"
+#include "dgx_ge_graph.h"
 #include "dgx_ge_pack.h"
 #include "dgx_ge_pockets.h"
 #include "dgx_ge_save.h"
@@ -19,6 +20,7 @@
 #include "scripts_pack.h"
 #include "own_pack.h"
 #include "fails_pack.h"
+#include "ruled_pack.h"
 
 enum { MEMORY = 48 * 1024 };
 
@@ -567,6 +569,55 @@ static void refused_once(void)
     drop_pack(&p);
 }
 
+static int pressed; /* the cell the rules of a map press, -1 none */
+
+static void rules_said(dgx_ge_actor_t *a, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
+{
+    (void)a, (void)value, (void)at_ms, (void)ctx;
+    if (what == DGX_GE_ANIM_PRESS) pressed = dgx_ge_anim_said(0);
+}
+
+/* the rules of maps: a kind that several maps name, each map with an actor of its own */
+static void rules_of_maps(void)
+{
+    loaded_t         p;
+    dgx_ge_scripts_t scripts;
+    dgx_ge_kinds_t   kinds;
+    dgx_ge_graph_t   g;
+    dgx_ge_actor_t   attic, cellar, hall;
+    size_t           size;
+    int              data, level, same, own, none;
+
+    read_pack(&p, "ruled", 0);
+    CHECK(dgx_ge_scripts_open(&scripts, &p.pack, RULED_BLOB_SCRIPTS, MEMORY, NULL));
+    CHECK(dgx_ge_kinds_init(&kinds, &p.pack, 4));
+    kinds.scripts       = &scripts;
+    const uint8_t *blob = dgx_ge_pack_blob(&p.pack, RULED_BLOB_WORLD, &size);
+    CHECK(dgx_ge_graph_open(&g, blob, size));
+    CHECK(dgx_ge_graph_map(&g, RULED_WORLD_MAP_ATTIC, &data, &level) && level == RULED_BLOB_LEVEL && data == -1);
+    CHECK(dgx_ge_graph_map(&g, RULED_WORLD_MAP_CELLAR, &data, &same) && same == level);
+    CHECK(dgx_ge_graph_map(&g, RULED_WORLD_MAP_HALL, &data, &own) && own == RULED_BLOB_HALL);
+    CHECK(dgx_ge_graph_map(&g, RULED_WORLD_MAP_YARD, &data, &none) && none == -1);
+    dgx_ge_actor_start(&attic, dgx_ge_kind(&kinds, level), 0, 0, 0, 0);
+    dgx_ge_actor_start(&cellar, dgx_ge_kind(&kinds, same), 0, 0, 0, 0);
+    dgx_ge_actor_start(&hall, dgx_ge_kind(&kinds, own), 0, 0, 0, 0);
+    CHECK(dgx_ge_graph_rule(&attic, RULED_EVENT_DEATH, 100, NULL, NULL) == RULED_WORLD_EXIT_CHECKPOINT);
+    CHECK(dgx_ge_graph_rule(&attic, RULED_EVENT_DEATH, 200, NULL, NULL) == RULED_WORLD_EXIT_CHECKPOINT);
+    /* the other map counts its own */
+    CHECK(dgx_ge_graph_rule(&cellar, RULED_EVENT_DEATH, 250, NULL, NULL) == RULED_WORLD_EXIT_CHECKPOINT);
+    CHECK(dgx_ge_graph_rule(&attic, RULED_EVENT_DEATH, 300, NULL, NULL) == RULED_WORLD_EXIT_START && attic.params[RULED_LEVEL_PARAM_DEATHS] == 0);
+    CHECK(dgx_ge_graph_rule(&attic, RULED_EVENT_DEATH, 400, NULL, NULL) == RULED_WORLD_EXIT_CHECKPOINT);
+    CHECK(cellar.params[RULED_LEVEL_PARAM_DEATHS] == 1);
+    pressed = -1;
+    CHECK(dgx_ge_graph_rule(&attic, RULED_EVENT_END, 500, rules_said, NULL) == RULED_WORLD_EXIT_NEXT && pressed == -1);
+    CHECK(dgx_ge_graph_rule(&hall, RULED_EVENT_END, 500, rules_said, NULL) == RULED_WORLD_EXIT_NEXT && pressed == 9);
+    CHECK(dgx_ge_graph_rule(&hall, RULED_EVENT_DEATH, 600, NULL, NULL) == RULED_WORLD_EXIT_CHECKPOINT);
+    CHECK(dgx_ge_graph_rule(&attic, -1, 650, rules_said, NULL) == -1);
+    dgx_ge_kinds_free(&kinds);
+    dgx_ge_scripts_close(&scripts);
+    drop_pack(&p);
+}
+
 /* a save is known by the pack it was made with, the scripts of which are in it: another constant in one, another pack */
 static void load_saves(void *arg)
 {
@@ -613,6 +664,7 @@ int main(int argc, char **argv)
     both();
     control();
     two_ways();
+    rules_of_maps();
     refused();
     names_spoiled();
     variables_spoiled();

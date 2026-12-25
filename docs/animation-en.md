@@ -1395,10 +1395,7 @@ before the line and says so on the screen: read those places. Then remove
 | --- | --- |
 | scripts of actors, their events, buttons, taking | conditions and numbers in dialogs (`.dlg`) |
 | lives of cells | rules of tiles (`mod`, `variant` in a tile set) |
-| | rules of maps of the scene graph, `<map>.anim` |
-
-A game that has rules of maps needs the old machine for them, even when all its
-actors are in Tcl ([workflow-en.md](workflow-en.md#the-scripts-in-the-firmware)).
+| rules of maps of the scene graph | |
 
 **What was, what is:**
 

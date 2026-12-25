@@ -60,7 +60,7 @@ computer, and not run on the boards.
 | scripts of actors | a file `<KIND>.tcl` a kind: its scripts, events, params, rules ([animation-en.md](animation-en.md)); or `<KIND>.anim`, the older language ([anim-en.md](anim-en.md)) | a blob a kind; the code of all kinds in Tcl in one blob `SCRIPTS` | `dgx_ge_scripts_open` once, then `dgx_ge_kind` |
 | tilesets | tiles of pictures with their rules (solid sides, pieces drawn by neighbours, lives of cells) | a blob a set | `dgx_ge_tiles.h` |
 | scenes | layers, pictures on them, actors, zones, entries, grids of tiles | a blob `SCENE_<NAME>` a scene | `dgx_ge_layout.h` |
-| the scene graph and maps | which scene leads where; a map's rules (a script); its links (a plate opens a gate) | blobs `<GRAPH>`, `<GRAPH>_<MAP>_RULES`, `<GRAPH>_<MAP>_LINKS` | `dgx_ge_graph.h`, `dgx_ge_links.h` |
+| the scene graph and maps | which scene leads where; a map's rules (a script); its links (a plate opens a gate) | blobs `<GRAPH>`, `<GRAPH>_<MAP>_LINKS`; the rules are a kind | `dgx_ge_graph.h`, `dgx_ge_links.h` |
 | dialogs and translations | `.dlg` texts; `.po` files of the language chosen | a blob a dialog, the strings in one blob `STRINGS` | `dgx_ge_dialog.h`, `dgx_ge_talk_view.h` |
 | styles, fonts | how a dialog looks; which fonts the game needs | a blob `STYLES`; the font requests in a file beside the pack | `dgx_ge_talk_view.h`; DGX's `&dgx_font_<name>` |
 | the game's numbers | constants, variables, timers, sounds, shows, chases, crops, crowds, text fields | blobs `GAME`, `VARIABLES`, `TIMERS`, `SOUNDS`, `CHASE`, one a show, one a crowd; crops are pictures | `dgx_ge_game.h`, `dgx_ge_timers.h`, `fm_synth_mixer.h` (of fm-synthesizer), `dgx_ge_show.h`, `dgx_ge_chase.h`, `dgx_ge_crowd.h` |
@@ -333,7 +333,7 @@ The format in outline, key by key:
 | `synth` | the project's synthesizer of music: `"fm"` (unless said), `"chip"` or `"nes"` (`set_music_synth`); a song may say its own (`#synth`) |
 | `screen` | `<PREFIX>_SCREEN_WIDTH`, `_HEIGHT` |
 | `scenes` | a blob `SCENE_<NAME>` each: its paper (`background`, `"#rrggbb"`; none when not given), its music (`music`: a music's name, or `"stop"` for silence; none: what plays goes on; `musicFade`, ms, 500 when not given), layers, objects of type `picture`, `actor` (each with `flip` and `rotation`), `zone`, `entry`, grids of tiles; exits, links, a map |
-| `graph`, `maps` | the graph of scenes and its maps (`add_graph`), a map's rules from `<rules>.anim` beside the document (these are in the older language still) |
+| `graph`, `maps` | the graph of scenes and its maps (`add_graph`), a map's rules, a kind whose scripts are `<rules>.tcl` beside the document (or `<rules>.anim`, in the older language) |
 
 Keys the packer does not know are left alone, so an editor may keep its own
 there. A few rules a writer of such documents should know:
@@ -1091,8 +1091,7 @@ only the commands that the scripts of its pack call. With every command of Tcl
 and the engine `hello` would take 865 104 bytes.
 
 A game with kinds of both languages has both on. One whose kinds are all in Tcl
-turns `.anim` off, unless a map of its scene graph has rules, which are written in
-the older language. A setting that does not fit the pack stops the build:
+turns `.anim` off. A setting that does not fit the pack stops the build:
 
 ```text
 #error "the scripts of this pack are in Tcl, the build runs none: CONFIG_DGX_GE_TCL=y"

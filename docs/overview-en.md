@@ -882,8 +882,7 @@ if {[lindex $strike_chance $skill] > [rnd 255]} {goto strike}  ;# in a script
 This is how a Prince of Persia guard decides whether to strike: by data,
 not by code.
 
-In tiles, in the conditions of dialogs, in the rules of a map and in `.anim` the
-engine has expressions of its own: comparisons, `and`, `or`, `not`, arithmetic,
+In tiles, in the conditions of dialogs and in `.anim` the engine has expressions of its own: comparisons, `and`, `or`, `not`, arithmetic,
 `rnd(255)`. They are described in [anim-en.md](anim-en.md#expressions).
 
 #### The transition matrix
@@ -1251,7 +1250,7 @@ enemies on the screen.
   once a tick `dgx_ge_going_play(&going, frame, now)`, which says when to
   arrive (in the dark, for a fade); where to put the hero there is the
   game's. The map can have
-  rules of its own (a script in the older language, `.anim`): the engine tells them
+  rules of its own, a kind whose scripts end in `go <exit>`; several maps may share one. The engine tells them
   that a scene was entered, or left by one of its sides, and the rules decide what
   follows.
 - **World objects** (`dgx_ge_world.h`) are what lies in scenes nobody is

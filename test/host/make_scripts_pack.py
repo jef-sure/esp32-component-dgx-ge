@@ -2,7 +2,7 @@
 The packs of test_scripts.c, whose scripts are Tcl (dgx_ge_scripts.h). scripts.pack is the document of kinds/, a kind of
 .anim and one of Tcl, with two more: a mouse that reads and gives the params of the cat by their names, and a slider, the
 control of a page of settings. changed.pack is the same with another constant in a script. own.pack has a command of the
-game's own (lamp.tcmd). The rest are packs a game cannot run: the top of their scripts ends with an error, waits, or
+game's own (lamp.tcmd). ruled.pack is a graph of scenes whose maps have rules in Tcl. The rest are packs a game cannot run: the top of their scripts ends with an error, waits, or
 never ends.
 """
 import os
@@ -12,6 +12,7 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "tools"))
 from PIL import Image  # noqa: E402
 
+from dgx_ge_graph import Graph  # noqa: E402
 from dgx_ge_pack import Pack  # noqa: E402
 
 here = os.path.dirname(os.path.abspath(__file__))
@@ -43,6 +44,32 @@ oo::class create LAMP {
     method burns {} {lamp 40; set lit [half 40]; frame CAT_SIT 100; hold}
 }
 proc half {n} {expr {$n / 2}}
+"""
+
+# the rules of maps: died twice, back at the mark, the third time from the start, and counting anew; the end leads on. The
+# hall has more to say than the maps it shares the rest with
+LEVEL = """enum event death end
+
+oo::class create LEVEL {
+    variable deaths
+    constructor {} {set deaths 0}
+    method rest {} {hold}
+    method died {} {
+        if {[incr deaths] <= 2} {go checkpoint} else {set deaths 0; go start}
+        goto rest
+    }
+    method ended {} {go next; goto rest}
+}
+on death rest died now
+on end rest ended now
+"""
+
+HALL = """oo::class create HALL {
+    superclass LEVEL
+    method ended {} {cell press 9; go next; goto rest}
+}
+on death rest died now
+on end rest ended now
 """
 
 
@@ -93,7 +120,26 @@ def small(name, text, commands=(), lines=False):
                **({"lines_path": os.path.join(out, name + ".lines")} if lines else {}))
 
 
+def ruled(name):
+    """A pack whose graph has two maps of the same rules, a third of its own, made of them, and a fourth of none."""
+    pack = Pack(name.upper())
+    pack.add_kinds([("HALL", written(f"{name}/HALL.tcl", HALL)), ("LEVEL", written(f"{name}/LEVEL.tcl", LEVEL))],
+                   later={"exit": ["start", "checkpoint", "next"]})
+    graph = Graph("WORLD")
+    rules = {"attic": "LEVEL", "cellar": "LEVEL", "hall": "HALL", "yard": None}
+    for room in rules:
+        graph.map(room, rules=rules[room])
+        graph.entry(graph.scene(room, 1), "in", 0, 0)
+    for room in ("attic", "cellar", "hall"):
+        for number, way in enumerate(("start", "checkpoint", "next")):
+            graph.exit(room, way, number, "in")
+    graph.start(0, "in")
+    pack.add_graph(graph)
+    pack.write(os.path.join(out, name + ".pack"), os.path.join(out, name + "_pack.h"))
+
+
 os.makedirs(out, exist_ok=True)
+ruled("ruled")
 # an error the top of the scripts catches itself is none
 whole("scripts", [("scripts/THING.tcl", "enum event hit push\n", "enum event hit push\ncatch {error caught}\n")])
 whole("changed", [("scripts/THING.tcl", "enum event hit push\n", "enum event hit push\ncatch {error caught}\n"),

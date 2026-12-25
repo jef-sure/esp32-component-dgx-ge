@@ -571,7 +571,7 @@ run-test_tcl_parity: $(BUILD)/test_tcl_parity $(BUILD)/tcl_parity.dgxt $(BUILD)/
 
 # the scripts of a pack opened by one call: the packs of the kinds of kinds/, in a directory of their own, compiled as
 # run-kinds compiles its own; a command of the game beside those of the engine
-SCRIPTS_PACKS := $(BUILD)/scripts/scripts.pack $(BUILD)/scripts/scripts_pack.h $(BUILD)/scripts/own_pack.h $(BUILD)/scripts/fails_pack.h
+SCRIPTS_PACKS := $(BUILD)/scripts/scripts.pack $(BUILD)/scripts/scripts_pack.h $(BUILD)/scripts/own_pack.h $(BUILD)/scripts/fails_pack.h $(BUILD)/scripts/ruled_pack.h
 $(SCRIPTS_PACKS) &: make_scripts_pack.py lamp.tcmd $(shell find kinds -type f) $(PACK_TOOLS) $(wildcard $(ROOT)/src/tcl/*.tcmd) | $(BUILD)
 	CC=$(CC) DGX_DIR=$(abspath $(DGX)) XDG_CACHE_HOME=$(abspath $(BUILD))/cache $(PYTHON) -I make_scripts_pack.py $(BUILD)/scripts
 

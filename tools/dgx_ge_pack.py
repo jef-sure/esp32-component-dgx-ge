@@ -491,6 +491,7 @@ class Pack:
             for fr in st.get("frames", []):
                 pack_names[(st["name"], fr["image"])] = pack_name(st["name"], fr)
         anims, kinds = [], []
+        rules = [n for n in dict.fromkeys(m.get("rules") for m in doc.get("maps", [])) if n]
         # the palettes of the document are the project's: a set's "palette" may name one, before the engine's
         for pal in doc.get("palettes", []):
             self.palettes[pal["name"]] = [tuple(c[:3]) for c in pal["colors"]]
@@ -566,10 +567,16 @@ class Pack:
                 if os.path.exists(anim):
                     raise ValueError(f"{path}: set {st['name']}: its scripts are in {st['name']}.anim and in {st['name']}.tcl: keep one of them")
                 kinds.append((name_of(st["name"]), tcl))
-            rules = {m.get("rules") for m in doc.get("maps", [])} - {None, ""}
             if os.path.exists(anim) and st["name"] not in rules:  # the rules of a map are the graph's (add_graph), not a kind
                 with open(anim, encoding="utf-8") as f:
                     anims.append((name_of(st["name"]), f.read(), anim))
+        # the rules of the maps in Tcl are kinds as well; those in .anim are the graph's (add_graph)
+        for name in rules:
+            anim, tcl = os.path.join(here, f"{name}.anim"), os.path.join(here, f"{name}.tcl")
+            if os.path.exists(tcl) and name_of(name) not in [n for n, _ in kinds]:
+                if os.path.exists(anim):
+                    raise ValueError(f"{path}: the rules {name}: they are in {name}.anim and in {name}.tcl: keep one of them")
+                kinds.append((name_of(name), tcl))
         # the animations of the sets together, in their order: each knows the others (sense, appear) and every picture
         bases, later = [], None
         if kinds:
@@ -991,8 +998,10 @@ class Pack:
             if not name:
                 return None
             anim = os.path.join(here, f"{name}.anim")
+            if os.path.exists(os.path.join(here, f"{name}.tcl")):
+                return name_of(name)  # a kind, added with those of the sets
             if not os.path.exists(anim):
-                raise ValueError(f"{where}: the rules {name}: no {name}.anim next to the file")
+                raise ValueError(f"{where}: the rules {name}: no {name}.tcl next to the file")
             with open(anim, encoding="utf-8") as f:
                 return f.read()
 
@@ -1287,12 +1296,15 @@ class Pack:
 
     def add_graph(self, graph):
         """
-        A graph of scenes (dgx_ge_graph.py: Graph) as a blob named as the graph; the rules of its maps as animations
-        (<GRAPH>_<MAP>_RULES), the blobs of their data added before. The header gets <PREFIX>_<GRAPH>_EXIT_<name>,
+        A graph of scenes (dgx_ge_graph.py: Graph) as a blob named as the graph; the kinds that are the rules of its maps
+        and the blobs of their data added before (rules given as text become a kind here, <GRAPH>_<MAP>_RULES). The header gets <PREFIX>_<GRAPH>_EXIT_<name>,
         _ENTRY_<name>, _MAP_<name>.
         """
         for name, data, rules, _ in graph.maps:
-            if rules:
+            if graph.is_kind(rules):
+                if rules not in [n for n, *_ in self.anims]:
+                    raise ValueError(f"graph {graph.name}: map {name}: no kind {rules}: its rules are a kind added before the graph")
+            elif rules:
                 self.add_anim(name_of(f"{graph.name}_{name}_RULES"), graph.rules_text(rules), graph.paths.get(name))
         names = {n: i for i, (n, _) in enumerate(self.blobs)}
 

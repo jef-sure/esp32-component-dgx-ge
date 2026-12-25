@@ -10,8 +10,7 @@
 > `python3 tools/dgx_ge_anim_tcl.py HERO.anim -o HERO.tcl`
 > ([what it does](animation-en.md#18-going-over-from-anim)).
 >
-> Two things are in this language still: the rules of the maps of a scene graph
-> (`<map>.anim`), and its [expressions](#expressions) in tiles and in dialogs.
+> Its [expressions](#expressions) are still those of tiles and of dialogs.
 
 Almost all movement in the engine is built on this: a character walks,
 jumps, strikes and dies, a torch burns, a corpse decays. This document

@@ -312,6 +312,84 @@ def later():
     written(p, "unused")
 
 
+def rules():
+    """The rules of maps, kinds of Tcl: named by the graph, one for several maps; what is no kind is refused."""
+    level = """enum event death
+oo::class create RULES {
+    variable deaths
+    constructor {} {set deaths 0}
+    method rest {} {hold}
+    method died {} {incr deaths; go out; goto rest}
+}
+on death rest died now
+"""
+
+    def ruled(name, *maps):
+        g = Graph(name)
+        for m, of in maps:
+            g.map(m, rules=of)
+            a = g.scene(m, 1)
+            g.entry(a, "in", 0, 0)
+            g.exit(m, "out", a, "in")
+        g.start(0, "in")
+        return g
+
+    p = new_pack()
+    p.add_kinds(files("rules", RULES=level), later={"exit": ["out"]})
+    p.add_graph(ruled("WORLD", ("hall", "RULES"), ("cellar", "RULES"), ("roof", None)))
+    blobs = written(p, "rules")
+    kind = [n for n, _ in p.blobs].index("RULES")
+    equal(struct.unpack_from("<9H", blobs["WORLD"], 18), (0xFFFF, kind, 0, 0xFFFF, kind, 0, 0xFFFF, 0xFFFF, 0), "the rules of the maps, one kind for two")
+    check(not any(n.endswith("_RULES") for n in blobs), f"no blob of their own for the rules: {list(blobs)}")
+    equal(read_kind(blobs["RULES"])["initial"], [0], "the kind of the rules is a kind")
+    with open(os.path.join(out, "rules_pack.h"), encoding="utf-8") as f:
+        check("#define K_RULES_PARAM_DEATHS 0" in f.read(), "the names of the rules by their kind")
+    p = new_pack()
+    refused("rules that are no kind", lambda: p.add_graph(ruled("WORLD", ("cellar", "RULES"))), ("graph WORLD: map cellar", "no kind RULES"))
+    p = new_pack()
+    p.add_blob("RULES", b"1234")
+    refused("rules that are a blob, no kind", lambda: p.add_graph(ruled("WORLD", ("cellar", "RULES"))), ("graph WORLD: map cellar", "no kind RULES"))
+    # of a document: <rules>.tcl beside it, whose maps share it or have none
+    import json
+
+    def of_document(name, scripts, **maps):
+        folder = doc_in(name)
+        for file, text in scripts.items():
+            with open(os.path.join(folder, file), "w", encoding="utf-8") as f:
+                f.write(text)
+        path = os.path.join(folder, "kinds.json")
+        with open(path, encoding="utf-8") as f:
+            doc = json.load(f)
+        doc["maps"][0]["rules"] = "rules"
+        doc["maps"].append({"name": "yard", "rules": "rules"})
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(doc, f)
+        q = Pack("K")
+        q.add_sprites(path)
+        return q
+
+    q = of_document("rules_doc", {"rules.tcl": level})
+    blobs = written(q, "rules_doc")
+    kind = [n for n, _ in q.blobs].index("RULES")
+    equal(struct.unpack_from("<6H", blobs["WORLD"], 18)[1::3], (kind, kind), "a document: the rules of its maps from rules.tcl")
+    refused("rules in both languages", lambda: of_document("rules_both", {"rules.tcl": level, "rules.anim": "script rest\n    hold\n"}), ("rules.anim", "rules.tcl"))
+    refused("rules in no file", lambda: of_document("rules_none", {}), ("rules", "no rules.tcl"))
+
+
+def order():
+    """The scripts of a kind made of another are those of that one first, whichever of the two is added first."""
+    base = "oo::class create %s {\n    method rest {} {hold}\n    method acts {} {hold}\n}\n"
+    own = "oo::class create %s {\n    superclass %s\n    method acts {} {frame A 1}\n    method more {} {hold}\n}\n"
+    texts = {"FIRST": own % ("FIRST", "SECOND"), "SECOND": own.replace("more", "other") % ("SECOND", "THIRD"), "THIRD": base % "THIRD"}
+    for name, kinds in (("order", ("FIRST", "SECOND", "THIRD")), ("order_back", ("THIRD", "SECOND", "FIRST"))):
+        p = new_pack()
+        p.add_kinds(files(name, **{k: texts[k] for k in kinds}))
+        written(p, name)
+        equal([n for n, _ in p.blobs][:3], list(kinds), "the kinds in the order they are added")
+        for kind, scripts in (("FIRST", ["rest", "acts", "other", "more"]), ("SECOND", ["rest", "acts", "other"]), ("THIRD", ["rest", "acts"])):
+            equal(anim_of(p, kind)[1], scripts, f"{name}: the scripts of {kind}")
+
+
 def series():
     """Pictures <name>_<n> one after another in the pack: the first and how many, by their name."""
     from dgx_ge_tcl import series_of
@@ -1060,7 +1138,7 @@ def places():
         equal(found(linked), of_build, "an engine by links")
 
 
-for test in (procs, methods, events, declared, later, series, refusals, together, names_of_params, own_name, names_many, documents, examples, same_examples, same_bytes, beside, header, machines, names, lines, commands, compiler, places):
+for test in (procs, methods, events, declared, later, rules, order, series, refusals, together, names_of_params, own_name, names_many, documents, examples, same_examples, same_bytes, beside, header, machines, names, lines, commands, compiler, places):
     test()
 
 print("test_kinds.py: ok" if not failed else "test_kinds.py:\n  " + "\n  ".join(failed))

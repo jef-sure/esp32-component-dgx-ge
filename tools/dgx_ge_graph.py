@@ -3,16 +3,7 @@ The graph of scenes of DGX-GE (see include/dgx_ge_graph.h), made by the game's
 tools and put into a pack (Pack.add_graph):
 
     g = Graph("WORLD")
-    g.map("level1", data="LEVEL_1", rules=\"\"\"
-    event death, end
-    param deaths 0
-    script rest
-        hold
-    script died
-        add deaths 1
-        go start            # an exit of the map: its signal
-    on death: rest -> died now
-    \"\"\")
+    g.map("level1", data="LEVEL_1", rules="LEVEL")     # a kind of the pack (Pack.add_kinds)
     a = g.scene("level1", 1)            # a scene of a map, by its number there
     b = g.scene("level1", 2)
     g.side(a, "right", b)               # one way: and back is another
@@ -22,8 +13,21 @@ tools and put into a pack (Pack.add_graph):
     g.entry(b, "start", 40, 20, left=True, arrive="falls")
     g.start(a, "start")
 
-Rules are scripts of an animation (dgx_ge_anim.py) whose events are the map's;
-"go <exit>" is a signal of the exit's name. Names of exits and entries are
+The rules of a map are the scripts of a kind, added before the graph, whose
+events are the map's; several maps may have the same. In them go <exit> takes an
+exit of the map:
+
+    enum event death end
+    oo::class create LEVEL {
+        variable deaths
+        constructor {} {set deaths 0}
+        method rest {} {hold}
+        method died {} {incr deaths; go start; goto rest}
+    }
+    on death rest died now
+
+They may be text in the older language too (dgx_ge_anim.py), a kind made for the
+map alone (<GRAPH>_<MAP>_RULES). Names of exits and entries are
 numbers of the graph: <PREFIX>_<GRAPH>_EXIT_<name>, _ENTRY_<name>, _MAP_<name>.
 """
 
@@ -41,7 +45,7 @@ NONE = 0xFFFF
 class Graph:
     def __init__(self, name):
         self.name = name
-        self.maps = []        # (name, data blob name, rules text, the number it is named by)
+        self.maps = []        # (name, data blob name, its rules: a kind by its name or their text, the number it is named by)
         self.paths = {}       # map name -> the file of its rules, for their errors
         self.scenes = []      # [map index, number in the map, kind, sides, event of coming in, events of leaving by the sides]
         self.exits = []       # (from, of map, to, name, entry, transition, ms: 0 the engine's)
@@ -58,8 +62,9 @@ class Graph:
 
     def map(self, name, data=None, rules=None, number=0, path=None):
         """
-        A map (a cloud of scenes that share data): the blob of its data, the text of its rules (None: none), the number
-        the game names it by (0 none); path: the file of the rules, for their errors.
+        A map (a cloud of scenes that share data): the blob of its data, its rules (the name of a kind of the pack, or
+        their text in .anim; None: none), the number the game names it by (0 none); path: the file of the text, for its
+        errors.
         """
         if any(m[0] == name for m in self.maps):
             raise ValueError(f"graph {self.name}: map {name} twice")
@@ -124,6 +129,11 @@ class Graph:
     def start(self, scene, entry):
         self.begin = (scene, self._name(self.entry_names, entry))
 
+    @staticmethod
+    def is_kind(rules):
+        """Are the rules of a map a kind, by its name, and not their text?"""
+        return bool(re.fullmatch(r"\w+", rules or ""))
+
     def rules_text(self, text):
         """Rules with go <exit> as signals of the names of exits."""
         return re.sub(r"^(\s*)go\s+(\w+)\s*$", lambda m: f"{m.group(1)}signal {self._name(self.exit_names, m.group(2))}", text, flags=re.M)
@@ -151,7 +161,7 @@ class Graph:
         out = struct.pack("<IHHHHBBHBB", MAGIC, VERSION, len(self.scenes), len(self.exits), len(self.entries), len(self.maps), 0,
                           self.begin[0], self.begin[1], 0)
         for name, data, rules, number in self.maps:
-            out += struct.pack("<HHH", blob_of(data), blob_of(f"{self.name}_{name}_RULES" if rules else None), number)
+            out += struct.pack("<HHH", blob_of(data), blob_of(rules if self.is_kind(rules) else f"{self.name}_{name}_RULES" if rules else None), number)
         for m, index, kind, sides, on_enter, leaves in self.scenes:
             out += struct.pack("<BBBB4H", m, index, kind, 0xFF if on_enter is None else event_of(on_enter), *sides)
             out += bytes(0xFF if e is None else event_of(e) for e in leaves)
