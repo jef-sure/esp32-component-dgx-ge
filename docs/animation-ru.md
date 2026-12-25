@@ -14,7 +14,7 @@
 Tcl»](https://github.com/jef-sure/esp32-component-dgx/blob/main/docs/tcl-basics-ru.md).
 
 Этот текст о том, как писать скрипты. Как скрипт попадает в пакет, что нужно
-сборке (в том числе DGX 0.13 или новее) и что делает с ним код игры на C,
+сборке (в том числе DGX 0.13.1 или новее) и что делает с ним код игры на C,
 рассказано в [workflow-ru.md](workflow-ru.md), а весь движок описан в
 [обзоре](overview-ru.md). Самая маленькая целая игра со скриптом —
 [examples/hello](../examples/hello/README.md): её робот умещается в одном файле,
@@ -1443,7 +1443,7 @@ oo::class create bridge {
 
     method Ask {} {
         answer "Why?" Why
-        if {[role has hero FLASK]} {answer "Have a drink with me." Drink}
+        if {[role count hero FLASK]} {answer "Have a drink with me." Drink}
         answer "Out of my way!" Fight
         silence 10000 Silent
         choose hero
@@ -1472,7 +1472,7 @@ oo::class create bridge {
 
     method Fight {} {
         say knight "Draw!" -ms 800
-        tell role knight strike
+        role tell knight strike
     }
 }
 
@@ -1496,9 +1496,9 @@ cast hero HERO -name "Hero"
 | `answer "Why?" Why` | ответ, который ведёт в метод |
 | `silence 10000 Silent` | столько времени никто не отвечает — перейти в этот метод |
 | `choose hero` | показать собранные ответы; выбирает эта роль |
-| `tell role knight strike` | событие актёру, который играет роль |
+| `role tell knight strike` | событие актёру, который играет роль |
 | `role give hero FLASK 1 knight` | столько вещей этого вида из карманов одного в карманы другого |
-| `[role has hero FLASK]` | сколько вещей этого вида в карманах |
+| `[role count hero FLASK]` | сколько вещей этого вида в карманах |
 | `[role param knight hp]` | параметр этого актёра |
 | `style talk` | как реплики выглядят начиная отсюда: стиль из пакета |
 
@@ -1579,7 +1579,7 @@ on less shown down now
 Когда значение меняется, метод выполняется заново от начала до `choose`, так что
 ответ или настройка, которые зависят от другой, появляются сразу. Поэтому перед
 `choose` на такой странице не может быть ничего, что оставляет след: ни реплики,
-ни `tell role`, ни `incr`. Вопросы, ответы и `style` можно. Все ответы страницы даёт
+ни `role tell`, ни `incr`. Вопросы, ответы и `style` можно. Все ответы страницы даёт
 её собственный метод: данный раньше, до `goto` на неё, пропал бы после первого же
 изменения, поэтому `choose` в таком случае останавливается с ошибкой.
 
@@ -1791,10 +1791,10 @@ ValueError: animation DOG: scripts and dialogs are in Tcl from 0.9 on: python3 �
 | `label friend` | `method Friend {} {…}` |
 | `say! knight "Read." 2s` | `say knight "Read." -ms 2000 -important` |
 | `choose hero 8s -> silent` | `silence 8000 Silent`, `choose hero` |
-| `"Yes." if count(FLASK) > 0 -> drink` | `if {[role has hero FLASK]} {answer "Yes." Drink}` |
+| `"Yes." if count(FLASK) > 0 -> drink` | `if {[role count hero FLASK]} {answer "Yes." Drink}` |
 | `"Volume" control SLIDER game_var.volume` | `setting "Volume" SLIDER volume` |
 | `"Name" field name` | `field "Name" name` |
-| `tell knight strike` | `tell role knight strike` |
+| `tell knight strike` | `role tell knight strike` |
 | `give hero FLASK 1 to knight` | `role give hero FLASK 1 knight` |
 | `end` | ничего: метод кончился, кончился и разговор |
 | `game_var.score > 9` | `$::game(score) > 9` |

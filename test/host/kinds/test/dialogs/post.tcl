@@ -11,8 +11,8 @@ oo::class create post {
         say guard "Halt! Who goes there?"
         say guard "Read this." -important  ;# important
         answer "A friend." Friend
-        if {[role has kid KNIFE] > 0} {answer "Have a knife." Gift}
-        if {[role has kid KNIFE] > 5} {answer "Nobody." Nobody}
+        if {[role count kid KNIFE] > 0} {answer "Have a knife." Gift}
+        if {[role count kid KNIFE] > 5} {answer "Nobody." Nobody}
         choose kid
     }
 
@@ -23,7 +23,7 @@ oo::class create post {
 
     method Gift {} {
         role give kid KNIFE 2 guard
-        tell role hero hit
+        role tell hero hit
         say guard "Thanks."
         goto Start_
     }

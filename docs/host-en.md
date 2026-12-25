@@ -94,8 +94,8 @@ chip would take to draw them (section 8).
 ## 2. What to install
 
 On Debian or Ubuntu, beside ESP-IDF 5.5 or later (its `linux` target comes
-with it; jef-sure/boards needs 5.5), with jef-sure/boards 0.2.3 or later
-(`^0.2.3`), which with the engine takes DGX 0.12.8 and DGX-DI 0.2.0:
+with it; jef-sure/boards needs 5.5), with jef-sure/boards 0.2.11 or later
+(`^0.2.11`), which with the engine takes DGX 0.13.1 and DGX-DI 0.3.0:
 
 ```sh
 sudo apt install build-essential libsdl2-dev pkg-config python3-pil
@@ -216,7 +216,7 @@ endif()
 
 A project made on jef-sure/boards 0.0.x named the computer `host`, and its
 `CMakeLists.txt` takes it by `if(BOARD STREQUAL "host")`. With
-jef-sure/boards `^0.2.3` in `main/idf_component.yml`, change that line to
+jef-sure/boards `^0.2.11` in `main/idf_component.yml`, change that line to
 the one above, then `board_select.py --again .` renames the computer's files
 to `host_<board>` (`build/host` can go, and with it its `flash.bin`).
 `board_select.py` refuses the computer until the line is changed.
@@ -484,7 +484,7 @@ build was configured. Its own message is just above, usually a typo in a
 script or a missing picture, named with its file and line; or the
 system's python3 has no Pillow (`sudo apt install python3-pil`); or there is
 no C compiler of the computer (`cc`), or DGX is older than the scripts need (`the
-scripts in Tcl need DGX 0.13 or newer …`);
+scripts in Tcl need DGX 0.13.1 or newer …`);
 or, with sounds or music, the packer does not find fm-synthesizer (`no
 fm-synthesizer beside the engine …`: [workflow-en.md,
 2.1](workflow-en.md#21-a-script-of-your-own)).

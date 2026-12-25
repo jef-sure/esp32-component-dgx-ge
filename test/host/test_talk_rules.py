@@ -234,8 +234,8 @@ def refusals():
     talk("cast with another word", line % 'say guard "x"', ("dialogs/guard_post.tcl:5: ", "-face"), cast="cast guard GUARD -color 3\ncast kid KID\n")
     talk("cast of any kind", line % 'say guard "x"', ("dialogs/guard_post.tcl:5: ", "kind"), cast="cast guard any\ncast kid KID\n")
     talk("no method start", '    method begin {} {say guard "x"}\n', ("dialogs/guard_post.tcl: ", "start"))
-    talk("a param the role has not", line % 'say guard "{gold} gold"', (at, "gold", "GUARD"))
-    talk("a param no role has", line % 'set r kid; say $r "{hop} left"', (at, "hop"))
+    talk("a param the role count not", line % 'say guard "{gold} gold"', (at, "gold", "GUARD"))
+    talk("a param no role count", line % 'set r kid; say $r "{hop} left"', (at, "hop"))
     talk("a param beside a variable of the game", line % 'say guard "{hp} of {game_var.level}"', (at, "not both"))
     talk("no such variable of the game", line % 'say guard "{game_var.lives}"', (at, "lives"))
     talk("five numbers", line % 'say guard "{hp}{hp}{hp}{hp}{hp}"', (at, "4"))
@@ -314,7 +314,7 @@ def older():
     was = os.environ.get("DGX_TCLC")
     os.environ["DGX_TCLC"] = script
     try:
-        refused("an older DGX", lambda: new_pack("older"), ("DGX 0.13 or newer",))
+        refused("an older DGX", lambda: new_pack("older"), ("DGX 0.13.1 or newer",))
     finally:
         os.environ.pop("DGX_TCLC") if was is None else os.environ.update(DGX_TCLC=was)
 

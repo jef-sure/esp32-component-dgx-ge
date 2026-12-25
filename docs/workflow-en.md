@@ -32,7 +32,7 @@ the packs whose sizes and errors are quoted. The other output quoted below comes
 made on the engine's own board of the computer before the boards became
 jef-sure/boards', and from `examples/hello` on jef-sure/boards 0.0.5, the
 same again on 0.1.4 (long paths shortened to `…`). On
-jef-sure/boards 0.2.3 with DGX 0.12.8, dgx-ui 0.1.1 and DGX-DI 0.2.0
+jef-sure/boards 0.2.12 with DGX 0.13.1, dgx-ui 0.2.0 and DGX-DI 0.3.0
 (ESP-IDF 6.0.1) `examples/hello` was built for the four boards and the
 computer, and not run on the boards.
 
@@ -907,7 +907,7 @@ touch screen, the drivers of its sound. A game adds both:
 
 ```sh
 idf.py add-dependency "jef-sure/dgx-ge"
-idf.py add-dependency "jef-sure/boards^0.2.3"
+idf.py add-dependency "jef-sure/boards^0.2.11"
 ```
 
 With no version the engine is the newest; `dependencies.lock.<board>` keeps
@@ -1012,8 +1012,8 @@ CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
 ```yaml
 dependencies:
   jef-sure/dgx-ge: "*"
-  jef-sure/dgx: "^0.13.0"
-  jef-sure/boards: "^0.2.3"
+  jef-sure/dgx: "^0.13.1"
+  jef-sure/boards: "^0.2.11"
 ```
 
 Why each piece:
@@ -1041,7 +1041,7 @@ ESP-IDF 5: `idf.py -B build/cyd_s028r -D SDKCONFIG=build/cyd_s028r/sdkconfig
 its touch and its sound included:
 
 ```text
-hello.bin binary size 0x9e010 bytes. Smallest app partition is 0x100000 bytes. 0x61ff0 bytes (38%) free.
+hello.bin binary size 0x9ed60 bytes. Smallest app partition is 0x100000 bytes. 0x612a0 bytes (38%) free.
 ```
 
 **Another board, or several.** `board_select.py` names them all at once
@@ -1084,7 +1084,7 @@ component manager then does not find `jef-sure__dgx-ge`.
 
 The scripts are run by the interpreter of DGX, and the firmware has it with only
 those of its commands and the engine's that the scripts of the pack call: that is what
-`dgx_ge_params_of_pack` hands on. `examples/hello` for the CYD is 647 184 bytes, and
+`dgx_ge_params_of_pack` hands on. `examples/hello` for the CYD is 650 592 bytes, and
 about 150 KB of them are the interpreter and the commands. What scripts come after
 cost their own text.
 
@@ -1156,9 +1156,9 @@ needs a stack of its own size, 16384 (words of 8 bytes there), for SDL.
 stands once more in `sdkconfig.defaults.linux`, which ESP-IDF reads last. An
 `sdkconfig.<board>` made before keeps the old number: delete it.
 
-**DGX.** The engine needs DGX 0.13 or newer and asks the registry for it, so an older
+**DGX.** The engine needs DGX 0.13.1 or newer and asks the registry for it, so an older
 one is met only where DGX is a copy of a checkout in the project's `components/`, or
-the build is not of ESP-IDF. The build then stops: `DGX-GE needs DGX 0.13 or newer
+the build is not of ESP-IDF. The build then stops: `DGX-GE needs DGX 0.13.1 or newer
 (jef-sure/dgx), and this build has an older one`. The packer says it too, with the
 folder of that DGX.
 
@@ -1351,7 +1351,7 @@ after a change of the data. The same data packed again keep it, and the saves.
 | the build, configuring | `the board <board> was asked for, but the configuration chose …` | the `sdkconfig` in `build/<board>` is another board's, or the build was not started by the board's preset: remove that `sdkconfig`, build with `idf.py --preset <board> build` |
 | the packer | `ValueError: animation HERO: scripts and dialogs are in Tcl from 0.9 on: python3 …` | a script or a dialog in a language the engine had up to 0.8: the command there translates it ([animation-en.md, 21](animation-en.md#21-going-over-from-anim-and-dlg)) |
 | the packer | `ValueError: HERO.tcl:13: …` | a mistake in a script, with its line ([animation-en.md, 19](animation-en.md#19-when-something-is-wrong)) |
-| the packer | `ValueError: the scripts in Tcl need DGX 0.13 or newer, and … is older: …`, or `ValueError: the DGX in … has no compiler of Tcl (tools/dgx_tclc_build.py): the scripts of kinds in Tcl need DGX 0.13 or newer` | the DGX in that folder is older than the engine needs for Tcl: take a newer one (section 6) |
+| the packer | `ValueError: the scripts in Tcl need DGX 0.13.1 or newer, and … is older: …`, or `ValueError: the DGX in … has no compiler of Tcl (tools/dgx_tclc_build.py): the scripts of kinds in Tcl need DGX 0.13.1 or newer` | the DGX in that folder is older than the engine needs for Tcl: take a newer one (section 6) |
 | the packer | `ValueError: HERO.tcl:18: bad field "lives" of game: the pack declares no variables of the game: …` | the script names a variable of the game the pack has not: `add_variable` before the scripts, or the document's `variables` |
 | the packer | `ValueError: the compiler of the scripts in Tcl cannot be kept in … (Permission denied): …` | the packer builds DGX's compiler once and keeps it in `~/.cache/dgx-ge`; where that cannot be written, name another folder: `XDG_CACHE_HOME=<folder>` |
 | the build, configuring | `dgx_ge_params_of_pack(…): call it from main/CMakeLists.txt, after idf_component_register()` | the call stands in the project's `CMakeLists.txt`, or before the component is registered |

@@ -210,12 +210,12 @@ dgx_tcl_status_t dgx_ge_tcl_choose(dgx_tcl_call_t *call, int32_t r)
     return dgx_tcl_light_pause(call, TCL_PAUSE_CHOOSE);
 }
 
-dgx_tcl_status_t dgx_ge_tcl_role(dgx_tcl_call_t *call, int32_t r, int32_t e)
+dgx_tcl_status_t dgx_ge_tcl_role_tell(dgx_tcl_call_t *call, int32_t r, int32_t e)
 {
     int32_t        event;
-    dgx_ge_talk_t *t = acting(call, "tell role");
-    if (!t || !an_actor(call, "tell role", t, r) || !dgx_ge_tcl_event(call, "tell role", e, &event)) return DGX_TCL_ERROR;
-    if (event < 0) return dgx_tcl_errorf(call, "tell role: no event %d", (int)e);
+    dgx_ge_talk_t *t = acting(call, "role tell");
+    if (!t || !an_actor(call, "role tell", t, r) || !dgx_ge_tcl_event(call, "role tell", e, &event)) return DGX_TCL_ERROR;
+    if (event < 0) return dgx_tcl_errorf(call, "role tell: no event %d", (int)e);
     if (player(t, r)) dgx_ge_actor_event(player(t, r), event, t->world_ms, t->say, t->ctx);
     return DGX_TCL_OK;
 }
@@ -228,7 +228,7 @@ static bool a_kind(dgx_tcl_call_t *call, const char *name, int32_t k)
     return false;
 }
 
-dgx_tcl_status_t dgx_ge_tcl_give(dgx_tcl_call_t *call, int32_t from, int32_t k, int32_t n, int32_t to)
+dgx_tcl_status_t dgx_ge_tcl_role_give(dgx_tcl_call_t *call, int32_t from, int32_t k, int32_t n, int32_t to)
 {
     dgx_ge_talk_t *t = acting(call, "role give");
     if (!t || !an_actor(call, "role give", t, from) || !an_actor(call, "role give", t, to) || !a_kind(call, "role give", k)) return DGX_TCL_ERROR;
@@ -244,14 +244,14 @@ dgx_tcl_status_t dgx_ge_tcl_give(dgx_tcl_call_t *call, int32_t from, int32_t k, 
     return DGX_TCL_OK;
 }
 
-dgx_tcl_status_t dgx_ge_tcl_has(dgx_tcl_call_t *call, int32_t r, int32_t k)
+dgx_tcl_status_t dgx_ge_tcl_role_count(dgx_tcl_call_t *call, int32_t r, int32_t k)
 {
-    dgx_ge_talk_t *t = talk_of(call, "role has");
-    if (!t || !a_role(call, "role has", t, r) || !a_kind(call, "role has", k)) return DGX_TCL_ERROR;
+    dgx_ge_talk_t *t = talk_of(call, "role count");
+    if (!t || !a_role(call, "role count", t, r) || !a_kind(call, "role count", k)) return DGX_TCL_ERROR;
     return dgx_tcl_return_int(call, player(t, r) ? dgx_ge_actor_tcl_count(player(t, r), (uint16_t)k) : 0);
 }
 
-dgx_tcl_status_t dgx_ge_tcl_param(dgx_tcl_call_t *call, int32_t r, dgx_tcl_str_t name)
+dgx_tcl_status_t dgx_ge_tcl_role_param(dgx_tcl_call_t *call, int32_t r, dgx_tcl_str_t name)
 {
     dgx_ge_talk_t *t = talk_of(call, "role param");
     if (!t || !a_role(call, "role param", t, r)) return DGX_TCL_ERROR;

@@ -94,7 +94,7 @@ oo::class create guard_post {
         say guard "Halt! Who goes there?"
         answer "A friend." Friend
         # with something to give
-        if {[role has kid WINE] > 0} {answer "Have a drink." Drink}  ;# wine only
+        if {[role count kid WINE] > 0} {answer "Have a drink." Drink}  ;# wine only
         answer "Your death." Fight
         silence 8000 Silent
         choose kid  ;# he waits
@@ -102,7 +102,7 @@ oo::class create guard_post {
 
     # let in
     method Friend {} {
-        tell role guard calm
+        role tell guard calm
         say guard "Pass, then." -ms 2000
     }
 
@@ -183,7 +183,7 @@ has("the same after another choice", 'dialog d\nchoose game\n    "a" if game_var
 # the one who chooses, or the game's own actor
 has("params", 'dialog d\nroles kid KID\ngame SETTINGS\nchoose kid\n    "a" if hp > MOST and timer(clock) < 0 -> b\nchoose game\n    "a" if loud and count(KNIFE) -> b\nlabel b\nend\n',
     'if {[role param kid hp] > $MOST && [timer ms clock] < 0} {answer "a" B}', "choose kid",
-    'if {[role param game loud] && [role has game KNIFE]} {answer "a" B}', "choose game")
+    'if {[role param game loud] && [role count game KNIFE]} {answer "a" B}', "choose game")
 check("cast game SETTINGS\n" in translate_dialog('dialog d\ngame SETTINGS\nsay game "{loud}"\n', "talk.dlg")[0], "the game's own actor")
 
 # what a person must look at

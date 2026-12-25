@@ -437,7 +437,7 @@ dgx_tcl_status_t dgx_ge_tcl_tint(dgx_tcl_call_t *call, int32_t layer, int32_t rg
     return told(call, dgx_ge_actor_tcl_tint(call->owner, (uint8_t)layer, rgb, amount));
 }
 
-DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_on(dgx_tcl_call_t *call, int32_t e)
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_contact_on(dgx_tcl_call_t *call, int32_t e)
 {
     int32_t          event;
     dgx_tcl_status_t end;
@@ -447,7 +447,7 @@ DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_on(dgx_tcl_call_t *call, int32_t e)
     return DGX_TCL_OK;
 }
 
-DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_off(dgx_tcl_call_t *call)
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_contact_off(dgx_tcl_call_t *call)
 {
     dgx_tcl_status_t end;
     if (!begins(call, "contact off", &end)) return end;
@@ -472,7 +472,7 @@ DGX_GE_STEP static uint8_t sides_of(dgx_ge_tcl_side_t side)
     return DGX_GE_TOUCH_INSIDE | DGX_GE_TOUCH_BELOW | DGX_GE_TOUCH_ABOVE | DGX_GE_TOUCH_LEFT | DGX_GE_TOUCH_RIGHT;
 }
 
-DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_watch(dgx_tcl_call_t *call, int32_t m, dgx_ge_tcl_side_t side, int32_t reach, int32_t on, int32_t off, int32_t first)
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_contact_watch(dgx_tcl_call_t *call, int32_t m, dgx_ge_tcl_side_t side, int32_t reach, int32_t on, int32_t off, int32_t first)
 {
     static const char name[] = "contact watch";
     int32_t           on_event, off_event;
@@ -489,7 +489,7 @@ DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_watch(dgx_tcl_call_t *call, int32_t m, d
     return DGX_TCL_OK;
 }
 
-DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_unwatch(dgx_tcl_call_t *call, int32_t m)
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_contact_unwatch(dgx_tcl_call_t *call, int32_t m)
 {
     dgx_tcl_status_t end;
     if (!begins(call, "contact unwatch", &end)) return end;
@@ -514,7 +514,7 @@ DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_hit(dgx_tcl_call_t *call, int32_t m, int
     return DGX_TCL_OK;
 }
 
-dgx_tcl_status_t dgx_ge_tcl_draw(dgx_tcl_call_t *call, int32_t p, int32_t k)
+dgx_tcl_status_t dgx_ge_tcl_pocket_draw(dgx_tcl_call_t *call, int32_t p, int32_t k)
 {
     dgx_tcl_status_t end;
     if (!begins(call, "pocket draw", &end)) return end;
@@ -524,7 +524,7 @@ dgx_tcl_status_t dgx_ge_tcl_draw(dgx_tcl_call_t *call, int32_t p, int32_t k)
     return DGX_TCL_OK;
 }
 
-dgx_tcl_status_t dgx_ge_tcl_stow(dgx_tcl_call_t *call, int32_t p)
+dgx_tcl_status_t dgx_ge_tcl_pocket_stow(dgx_tcl_call_t *call, int32_t p)
 {
     dgx_tcl_status_t end;
     if (!begins(call, "pocket stow", &end)) return end;
@@ -533,14 +533,14 @@ dgx_tcl_status_t dgx_ge_tcl_stow(dgx_tcl_call_t *call, int32_t p)
     return DGX_TCL_OK;
 }
 
-dgx_tcl_status_t dgx_ge_tcl_count(dgx_tcl_call_t *call, int32_t k)
+dgx_tcl_status_t dgx_ge_tcl_pocket_count(dgx_tcl_call_t *call, int32_t k)
 {
-    if (in_talk(call)) return dgx_tcl_errorf(call, "pocket count: not in a dialog, which has role has");
+    if (in_talk(call)) return dgx_tcl_errorf(call, "pocket count: not in a dialog, which has role count");
     if (!of_actor(call, "pocket count") || !may_ask(call, "pocket count") || !a_kind(call, "pocket count", k)) return DGX_TCL_ERROR;
     return dgx_tcl_return_int(call, dgx_ge_actor_tcl_count(call->owner, (uint16_t)k));
 }
 
-dgx_tcl_status_t dgx_ge_tcl_keep(dgx_tcl_call_t *call)
+dgx_tcl_status_t dgx_ge_tcl_world_keep(dgx_tcl_call_t *call)
 {
     dgx_tcl_status_t end;
     if (!begins(call, "world keep", &end)) return end;
@@ -548,7 +548,7 @@ dgx_tcl_status_t dgx_ge_tcl_keep(dgx_tcl_call_t *call)
     return DGX_TCL_OK;
 }
 
-dgx_tcl_status_t dgx_ge_tcl_holder(dgx_tcl_call_t *call, int32_t e)
+dgx_tcl_status_t dgx_ge_tcl_tell_holder(dgx_tcl_call_t *call, int32_t e)
 {
     int32_t          event;
     dgx_tcl_status_t end;
@@ -557,7 +557,7 @@ dgx_tcl_status_t dgx_ge_tcl_holder(dgx_tcl_call_t *call, int32_t e)
     return told(call, dgx_ge_actor_tcl_say(call->owner, DGX_GE_ANIM_TELL, (uint8_t)event));
 }
 
-dgx_tcl_status_t dgx_ge_tcl_tell(dgx_tcl_call_t *call, int32_t c, int32_t e, int32_t value)
+dgx_tcl_status_t dgx_ge_tcl_cell_tell(dgx_tcl_call_t *call, int32_t c, int32_t e, int32_t value)
 {
     int32_t          event;
     dgx_tcl_status_t end;
@@ -566,14 +566,14 @@ dgx_tcl_status_t dgx_ge_tcl_tell(dgx_tcl_call_t *call, int32_t c, int32_t e, int
     return told(call, dgx_ge_actor_tcl_say_with(call->owner, DGX_GE_ANIM_CELL, (uint8_t)event, (int32_t[4]){c, value}));
 }
 
-dgx_tcl_status_t dgx_ge_tcl_press(dgx_tcl_call_t *call, int32_t c)
+dgx_tcl_status_t dgx_ge_tcl_cell_press(dgx_tcl_call_t *call, int32_t c)
 {
     dgx_tcl_status_t end;
     if (!begins(call, "cell press", &end)) return end;
     return told(call, dgx_ge_actor_tcl_say_with(call->owner, DGX_GE_ANIM_PRESS, 0, (int32_t[4]){c}));
 }
 
-dgx_tcl_status_t dgx_ge_tcl_clear(dgx_tcl_call_t *call, int32_t c)
+dgx_tcl_status_t dgx_ge_tcl_cell_clear(dgx_tcl_call_t *call, int32_t c)
 {
     dgx_tcl_status_t end;
     if (!begins(call, "cell clear", &end)) return end;
@@ -617,12 +617,12 @@ DGX_GE_STEP static dgx_tcl_status_t sense(dgx_tcl_call_t *call, const char *name
     return failed ? dgx_tcl_errorf(call, "%s: its %s failed", name, failed) : DGX_TCL_OK;
 }
 
-DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_find(dgx_tcl_call_t *call, int32_t what, float radius, dgx_tcl_proc_t into, bool seen)
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_sense_find(dgx_tcl_call_t *call, int32_t what, float radius, dgx_tcl_proc_t into, bool seen)
 {
     return sense(call, "sense find", what, radius, NULL, into, seen);
 }
 
-DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_where(dgx_tcl_call_t *call, int32_t what, float radius, dgx_tcl_proc_t cond, dgx_tcl_proc_t into, bool seen)
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_sense_where(dgx_tcl_call_t *call, int32_t what, float radius, dgx_tcl_proc_t cond, dgx_tcl_proc_t into, bool seen)
 {
     return sense(call, "sense where", what, radius, &cond, into, seen);
 }
@@ -648,33 +648,33 @@ static dgx_tcl_status_t steer(dgx_tcl_call_t *call, const char *name, unsigned w
     return DGX_TCL_OK;
 }
 
-dgx_tcl_status_t dgx_ge_tcl_seek(dgx_tcl_call_t *call, float speed, float force, float dx, float dy)
+dgx_tcl_status_t dgx_ge_tcl_steer_seek(dgx_tcl_call_t *call, float speed, float force, float dx, float dy)
 {
     return steer(call, "steer seek", STEER_SEEK, (float[STEER_EXPRS]){speed, force, dx, dy});
 }
 
-dgx_tcl_status_t dgx_ge_tcl_flee(dgx_tcl_call_t *call, float speed, float force, float dx, float dy)
+dgx_tcl_status_t dgx_ge_tcl_steer_flee(dgx_tcl_call_t *call, float speed, float force, float dx, float dy)
 {
     return steer(call, "steer flee", STEER_FLEE, (float[STEER_EXPRS]){speed, force, dx, dy});
 }
 
-dgx_tcl_status_t dgx_ge_tcl_arrive(dgx_tcl_call_t *call, float speed, float force, float radius, float dx, float dy)
+dgx_tcl_status_t dgx_ge_tcl_steer_arrive(dgx_tcl_call_t *call, float speed, float force, float radius, float dx, float dy)
 {
     return steer(call, "steer arrive", STEER_ARRIVE, (float[STEER_EXPRS]){speed, force, radius, dx, dy});
 }
 
-dgx_tcl_status_t dgx_ge_tcl_pursue(dgx_tcl_call_t *call, float speed, float force, float dx, float dy, float vx, float vy)
+dgx_tcl_status_t dgx_ge_tcl_steer_pursue(dgx_tcl_call_t *call, float speed, float force, float dx, float dy, float vx, float vy)
 {
     return steer(call, "steer pursue", STEER_PURSUE, (float[STEER_EXPRS]){speed, force, dx, dy, vx, vy});
 }
 
-dgx_tcl_status_t dgx_ge_tcl_evade(dgx_tcl_call_t *call, float speed, float force, float dx, float dy, float vx, float vy)
+dgx_tcl_status_t dgx_ge_tcl_steer_evade(dgx_tcl_call_t *call, float speed, float force, float dx, float dy, float vx, float vy)
 {
     return steer(call, "steer evade", STEER_EVADE, (float[STEER_EXPRS]){speed, force, dx, dy, vx, vy});
 }
 
 /* the angle it goes at from now is the answer: the script keeps it for the next time */
-dgx_tcl_status_t dgx_ge_tcl_wander(dgx_tcl_call_t *call, float speed, float force, float spread, float angle)
+dgx_tcl_status_t dgx_ge_tcl_steer_wander(dgx_tcl_call_t *call, float speed, float force, float spread, float angle)
 {
     dgx_tcl_status_t end;
     if (!begins(call, "steer wander", &end)) return end;
@@ -767,17 +767,17 @@ DGX_GE_STEP static dgx_tcl_status_t key(dgx_tcl_call_t *call, const char *name, 
     return dgx_tcl_return_bool(call, dgx_ge_ask_key((unsigned)b | how << 5, call->owner));
 }
 
-DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_held(dgx_tcl_call_t *call, int32_t b)
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_key_held(dgx_tcl_call_t *call, int32_t b)
 {
     return key(call, "key held", b, KEY_HELD);
 }
 
-DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_fresh(dgx_tcl_call_t *call, int32_t b)
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_key_fresh(dgx_tcl_call_t *call, int32_t b)
 {
     return key(call, "key fresh", b, KEY_FRESH);
 }
 
-DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_pressed(dgx_tcl_call_t *call, int32_t b)
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_key_pressed(dgx_tcl_call_t *call, int32_t b)
 {
     return key(call, "key pressed", b, KEY_PRESSED);
 }
@@ -785,7 +785,7 @@ DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_pressed(dgx_tcl_call_t *call, int32_t b)
 _Static_assert(DGX_GE_TCL_A_LX == (int)DGX_GE_AXIS_LX && DGX_GE_TCL_A_LY == (int)DGX_GE_AXIS_LY && DGX_GE_TCL_A_RX == (int)DGX_GE_AXIS_RX &&
                    DGX_GE_TCL_A_RY == (int)DGX_GE_AXIS_RY && DGX_GE_TCL_A_LT == (int)DGX_GE_AXIS_LT && DGX_GE_TCL_A_RT == (int)DGX_GE_AXIS_RT,
                "the axes of key axis are those of the input, in its order");
-DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_axis(dgx_tcl_call_t *call, dgx_ge_tcl_a_t a)
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_key_axis(dgx_tcl_call_t *call, dgx_ge_tcl_a_t a)
 {
     if (!may_ask(call, "key axis")) return DGX_TCL_ERROR;
     return dgx_tcl_return_float(call, dgx_ge_ask_axis(a));
@@ -793,7 +793,7 @@ DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_axis(dgx_tcl_call_t *call, dgx_ge_tcl_a_
 
 _Static_assert(DGX_GE_TCL_BUTTON_FWD == (int)KEY_FWD && DGX_GE_TCL_BUTTON_BACK == (int)KEY_BACK && DGX_GE_TCL_BUTTON_TAP == (int)KEY_TAP,
                "fwd and back are bits of the buttons used, tap is none of them");
-DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_use(dgx_tcl_call_t *call, dgx_tcl_ints_t keys)
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_key_use(dgx_tcl_call_t *call, dgx_tcl_ints_t keys)
 {
     uint32_t bits = 0;
     if (!of_keys(call, "key use")) return DGX_TCL_ERROR;

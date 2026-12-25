@@ -14,7 +14,7 @@ struct dgx_ge_scripts;
 /*
  * Dialogs: who says what, the answers to choose from, what follows in the world. A dialog is a class in Tcl, its methods
  * what others call labels (Pack.add_dialogs of the packer; docs/animation-en.md tells of its commands): lines (say),
- * answers and the choice of them (answer, choose), events for the ones taking part (tell role), things from pockets into
+ * answers and the choice of them (answer, choose), events for the ones taking part (role tell), things from pockets into
  * pockets (give). It speaks; the matrices of those told decide.
  *
  * Its class is in the module of the scripts of the pack, which the game gives it by one more line,

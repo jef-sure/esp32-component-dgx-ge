@@ -14,10 +14,10 @@ How the language goes over:
     label friend                        method Friend {} {...};  into the next label: goto it
     say! guard "a" "b" 2s               say guard "a" "b" -ms 2000 -important
     choose kid 8s -> silent             the answers, silence 8000 Silent, choose kid
-        "a" if count(WINE) > 0 -> b     if {[role has kid WINE] > 0} {answer "a" B}
+        "a" if count(WINE) > 0 -> b     if {[role count kid WINE] > 0} {answer "a" B}
         "a" control SWITCH game_var.v   setting "a" SWITCH v
         "a" field name                  field "a" name
-    tell guard calm                     tell role guard calm
+    tell guard calm                     role tell guard calm
     give kid WINE 1 to guard            role give kid WINE 1 guard
     end                                 the method ends
 
@@ -112,7 +112,7 @@ class TalkFormula(Formula):
         if tok == "count" and after == "(":
             self.take()
             kind = self.name_in_brackets()
-            return self.asked(f"count({kind})", f"[role has {role} {kind}]", "int", 0, INF)
+            return self.asked(f"count({kind})", f"[role count {role} {kind}]", "int", 0, INF)
         if tok in ("its", "game") and after == ".":
             raise AnimError(f"{self.where}: {tok}.<name> in a dialog")
         if re.fullmatch(r"[A-Za-z_]\w*", tok or "") and tok not in ("music", "game_var") and after not in ("(", "[") and tok != tok.upper():
@@ -342,7 +342,7 @@ class TalkTranslator(Translator):
                 line = self.say(word, rest, where)
             elif word == "tell":
                 role, event = self.shaped(r"(\w+)\s+(\w+)", rest, where, "tell <role> <event>")
-                line = f"tell role {self.role(role, where, False)} {self.event(event)}"
+                line = f"role tell {self.role(role, where, False)} {self.event(event)}"
             elif word == "give":
                 one, kind, n, other = self.shaped(r"(\w+)\s+(\w+)\s+(\d+)\s+to\s+(\w+)", rest, where, "give <role> <kind> <count> to <role>")
                 line = f"role give {self.role(one, where, False)} {kind} {int(n)} {self.role(other, where, False)}"

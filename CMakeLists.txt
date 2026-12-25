@@ -47,7 +47,7 @@ endif()
 if(CONFIG_DGX_GE_TCL)
 	# an older DGX does not know the word phrase of the descriptions; the packs of files it has had since 0.12.24
 	if(NOT COMMAND dgx_tcl_commands OR NOT COMMAND dgx_romfs_create_partition_image)
-		message(FATAL_ERROR "DGX-GE needs DGX 0.13 or newer (jef-sure/dgx), and this build has an older one")
+		message(FATAL_ERROR "DGX-GE needs DGX 0.13.1 or newer (jef-sure/dgx), and this build has an older one")
 	endif()
 	if(NOT EXISTS ${CMAKE_BINARY_DIR}/dgx_ge/dgx_ge_actor.tcmd)
 		_dgx_ge_actor_tcmd()

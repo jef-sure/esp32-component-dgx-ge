@@ -6,8 +6,8 @@ oo::class create swap {
     method start {} {
         style talk
         answer "Leave." Out
-        if {[role has kid KNIFE] == 0} {answer "Take the knife." Take}
-        if {[role has kid KNIFE] > 0} {answer "Give back the knife you took from the guard a moment ago." Back}
+        if {[role count kid KNIFE] == 0} {answer "Take the knife." Take}
+        if {[role count kid KNIFE] > 0} {answer "Give back the knife you took from the guard a moment ago." Back}
         answer "Wait." start
         choose kid
     }

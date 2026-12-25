@@ -5,9 +5,9 @@ enum event hit
 
 oo::class create rest {
     method start {} {
-        tell role hero hit  ;# before the first line: as the talk begins
+        role tell hero hit  ;# before the first line: as the talk begins
         say game "Resting." -ms 1000
-        tell role hero hit  ;# after the line's time
+        role tell hero hit  ;# after the line's time
     }
 }
 

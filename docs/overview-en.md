@@ -1924,7 +1924,7 @@ its `main`:
 
 ```sh
 idf.py add-dependency "jef-sure/dgx-ge"
-idf.py add-dependency "jef-sure/boards^0.2.3"
+idf.py add-dependency "jef-sure/boards^0.2.11"
 ```
 
 The boards of a project are chosen once, by `tools/board_select.py` of

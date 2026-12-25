@@ -65,19 +65,19 @@ oo::class create guard_post {
         style talk
         say guard "Halt! Who goes there?"
         answer "A friend." Friend
-        if {[role has kid WINE]} {answer "Have a drink." Drink}
+        if {[role count kid WINE]} {answer "Have a drink." Drink}
         answer "Your death." fight
         silence 8000 Silent
         choose kid
     }
     method Friend {} {
-        tell role guard calm
+        role tell guard calm
         say guard "Pass, then." -ms 2000
         goto start
     }
     method Drink {} {
         role give kid WINE 1 guard
-        tell role guard calm
+        role tell guard calm
         say guard "...good wine. Pass." -ms 3000 -important
         goto start
     }
@@ -149,8 +149,8 @@ oo::class create numbers {
         say kid "{gold} of {hp}"
         say game "Clear {game_var.clear}"
         say guard "Halt!" -important
-        tell role guard hit
-        tell role kid hit
+        role tell guard hit
+        role tell kid hit
         say guard "{hp} life" "{hp} lives" -ms 500
         choose kid
         answer "Again." start
@@ -275,14 +275,14 @@ ALONE = {
     "empty": one("method start {} {say game [expr {1}]}").replace("[expr {1}]", '""'),
     "moves": one("method start {} {frame A 100}"),
     "counts": one("method start {} {pocket count WINE; say game \"x\"}"),
-    "tells_game": one("method start {} {tell role game calm}", first="enum event calm\n"),
+    "tells_game": one("method start {} {role tell game calm}", first="enum event calm\n"),
     "gives_none": one("method start {} {role give guard WINE 0 kid}", CAST, "game guard kid"),
     "asks_none": one("method start {} {role param guard nothing}", CAST, "game guard kid"),
     "stranger": one("method start {} {set r 2; say $r \"{anger} left\"}", CAST, "game guard kid"),
     "too_long": one("method start {} {set n 70000; say game \"x\" -ms $n}"),
     # a page of settings that does something besides
     "page_says": one("method start {} {say game \"x\"; setting \"Sound\" SWITCH sound; choose game}"),
-    "page_tells": one("method start {} {tell role guard calm; setting \"Sound\" SWITCH sound; choose game}", CAST, "game guard kid", "enum event calm\n"),
+    "page_tells": one("method start {} {role tell guard calm; setting \"Sound\" SWITCH sound; choose game}", CAST, "game guard kid", "enum event calm\n"),
     "page_writes": one("method start {} {incr ::game(clear); setting \"Sound\" SWITCH sound; choose game}"),
     "page_counts": one("variable n\nmethod start {} {incr n; field \"Name\" name; choose game}"),
     "page_later": one("method start {} {if {$::game(sound)} {say game \"Loud.\"}; setting \"Sound\" SWITCH sound; choose game}"),
@@ -301,8 +301,8 @@ ALONE = {
     "does": one("variable tries\nconstructor {} {set tries 3}\nmethod start {} {\n    incr tries; incr ::game(clear); signal 3; sound 2\n"
                 "    say game \"{tries} tries\"\n    set ::game(clear) [role param kid gold]\n    say game \"{game_var.clear} gold\"\n}", CAST, "game guard kid"),
     "own_kind": one("method start {} {say game \"{gold} gold\"}", CAST + "cast game KID\n", "game guard kid"),
-    "nobody": one("method start {} {tell role guard calm; role give guard WINE 1 kid; say guard \"{hp} left\"; "
-                  "if {[role has guard WINE] == 0 && [role param guard hp] == 0} {say game \"None.\"}}", CAST, "game guard kid", "enum event calm\n"),
+    "nobody": one("method start {} {role tell guard calm; role give guard WINE 1 kid; say guard \"{hp} left\"; "
+                  "if {[role count guard WINE] == 0 && [role param guard hp] == 0} {say game \"None.\"}}", CAST, "game guard kid", "enum event calm\n"),
     "found": one("method start {} {say game \"Found!\"}"),
 }
 

@@ -1874,7 +1874,7 @@ if (board_sound_init(&speaker))
 
 ```sh
 idf.py add-dependency "jef-sure/dgx-ge"
-idf.py add-dependency "jef-sure/boards^0.2.3"
+idf.py add-dependency "jef-sure/boards^0.2.11"
 ```
 
 Платы проекта выбираются один раз, `tools/board_select.py` из

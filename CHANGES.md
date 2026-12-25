@@ -1,24 +1,25 @@
 # Changes
 
-## 0.9.0 - not released yet
+## 0.9.0 - 2026-12-26
 
 Everything a game says in words is in one language now, Tcl: the rules of maps, the
 dialogs and the formulas of tiles have joined the scripts of actors. The languages the
 engine had of its own, `.anim`, `.dlg` and the expressions of tiles, are gone, and so
-are the names the sound had up to 0.7. It needs DGX 0.13 or newer, hence the minor
+are the names the sound had up to 0.7. It needs DGX 0.13.1 or newer, hence the minor
 version: a game that asks for `^0.8.1` stays there.
 
 A translator goes over the files; the comments and the texts with their translations
-stay. The scripts, rules, dialogs and tiles of Prince of Persia went through it with
-nothing left to do by hand, and its 55 scenes and 16 levels played as before, to the
-last pixel. This has been tried on the computer and not yet on a board.
+stay. The scripts, rules, dialogs and tiles of Prince of Persia went through it, and one
+formula of its tiles, which read all of `variant`, needed a field by hand. Its 55 scenes
+and 16 levels then played as before, to the last pixel. This has been tried on the
+computer and not yet on a board.
 
 ### To go over from 0.8
 
 What to do, step by step, with a table of what was and what is, is in
 `docs/animation-en.md`, section 21. In short:
 
-1. `main/idf_component.yml`: `jef-sure/dgx-ge: "^0.9.0"`, `jef-sure/dgx: "^0.13.0"`.
+1. `main/idf_component.yml`: `jef-sure/dgx-ge: "^0.9.0"`, `jef-sure/dgx: "^0.13.1"`.
 2. Every file of the older languages through `tools/dgx_ge_anim_tcl.py`: `<KIND>.anim`,
    `<dialog>.dlg`, the document of the editor for its tiles. Read what it marks
    `# TODO:`, and remove the `.anim` and `.dlg` once their `.tcl` is there: the packer
@@ -46,8 +47,8 @@ change of a pack.
 
 - **Dialogs in Tcl.** A dialog is a class in a file of its name, its places are methods,
   and its lines and answers stand among any `if`, loop and variable: `say`, `answer`,
-  `choose`, `silence`, `setting`, `field`, `style`, `tell role`, `role give`,
-  `[role has]`, `[role param]`. It has variables of its own, may take methods over from
+  `choose`, `silence`, `setting`, `field`, `style`, `role tell`, `role give`,
+  `[role count]`, `[role param]`. It has variables of its own, may take methods over from
   a base class, and says an error with its file and line. `Pack.add_dialogs()`, or
   `dialogs/*.tcl` beside a document. The strings, their contexts and the `.po` files are
   as they were.
@@ -73,7 +74,7 @@ change of a pack.
   as it was in Tcl before; `.anim` stopped it at the limit.
 - On a page of settings a setting or a field leads nowhere: the page stays, and an
   answer closes it. A setting changes a variable of the game, not a param of an actor.
-  A line, `tell role`, `role give` or a write before the `choose` of such a page is an
+  A line, `role tell`, `role give` or a write before the `choose` of such a page is an
   error, and so is an answer given before the `goto` to it.
 - `dgx_ge_talk_start()` for a talk whose own `say` makes the call is refused, and the
   log tells it: the script of that talk still runs.
@@ -108,17 +109,16 @@ change of a pack.
 
 | | 0.8.1 | 0.9.0 |
 | --- | --- | --- |
-| `examples/hello` for the CYD, `hello.bin` | 647 184 | 647 184 |
+| `examples/hello` for the CYD, `hello.bin` | 647 184 | 650 592 |
 | its pack | 7 644 | 7 644 |
-| Prince of Persia for the CYD, the firmware | 1 693 728 | 1 710 112 |
-| its pack | 920 828 | 935 556 |
-| of the firmware, the engine | 99 848 | 94 684 |
-| static memory | 27 868 | 28 708 |
+| Prince of Persia for the CYD, the firmware | 1 693 728 | 1 700 208 |
+| its pack | 920 828 | 937 336 |
+| of the firmware, the engine | 99 848 | 88 725 |
+| static memory | 27 868 | 28 372 |
 
-In bytes, 0.8.1 on DGX 0.12.25, 0.9.0 on DGX 0.13 as it was before its release. A
-firmware is rounded up as its parts are laid out in flash, hence the two equal ones. The
-pack of that game grew by the code of the rules of its 16 levels, 16
-kinds with the same methods; written once as a base class, they would take less.
+In bytes, 0.8.1 on DGX 0.12.25, 0.9.0 on DGX 0.13.1. The pack of that game grew by the
+code of the rules of its 16 levels, 16 kinds with the same methods; written once as a
+base class, they would take less.
 
 ## 0.8.1 - 2026-12-24
 

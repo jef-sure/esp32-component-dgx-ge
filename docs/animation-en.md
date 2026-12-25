@@ -14,7 +14,7 @@ explained here. When you want more of the language, DGX has a course of it,
 [Tcl basics](https://github.com/jef-sure/esp32-component-dgx/blob/main/docs/tcl-basics-en.md).
 
 This document tells how to write scripts. How a script gets into the pack, what
-the build needs (DGX 0.13 or newer among it) and what the C of a game does
+the build needs (DGX 0.13.1 or newer among it) and what the C of a game does
 with it is in [workflow-en.md](workflow-en.md); the whole engine is in
 [overview-en.md](overview-en.md). The smallest whole game with a script is
 [examples/hello](../examples/hello/README.md): its robot is one file,
@@ -1410,7 +1410,7 @@ oo::class create bridge {
 
     method Ask {} {
         answer "Why?" Why
-        if {[role has hero FLASK]} {answer "Have a drink with me." Drink}
+        if {[role count hero FLASK]} {answer "Have a drink with me." Drink}
         answer "Out of my way!" Fight
         silence 10000 Silent
         choose hero
@@ -1439,7 +1439,7 @@ oo::class create bridge {
 
     method Fight {} {
         say knight "Draw!" -ms 800
-        tell role knight strike
+        role tell knight strike
     }
 }
 
@@ -1463,9 +1463,9 @@ with what portrait. Which actor plays it the game says as the talk begins.
 | `answer "Why?" Why` | an answer that leads to a method |
 | `silence 10000 Silent` | nobody has answered for so long: on to that method |
 | `choose hero` | the answers given so far are shown, and this role chooses |
-| `tell role knight strike` | an event to the actor who plays the role |
+| `role tell knight strike` | an event to the actor who plays the role |
 | `role give hero FLASK 1 knight` | so many of a kind from the pockets of one into those of another |
-| `[role has hero FLASK]` | how many of a kind the pockets have |
+| `[role count hero FLASK]` | how many of a kind the pockets have |
 | `[role param knight hp]` | a param of that actor |
 | `style talk` | how the lines look from here on: a style of the pack |
 
@@ -1543,7 +1543,7 @@ on less shown down now
 When a value changes, the method is run again from its start up to `choose`, so an
 answer or a setting that depends on another appears at once. That is why nothing
 that leaves a trace may stand before the `choose` of such a page: no line, no
-`tell role`, no `incr`. Questions, answers and `style` may. The answers of the page
+`role tell`, no `incr`. Questions, answers and `style` may. The answers of the page
 are all given in its own method: one given before a `goto` to it would be gone after
 the first change, and `choose` stops with an error instead.
 
@@ -1751,10 +1751,10 @@ ValueError: animation DOG: scripts and dialogs are in Tcl from 0.9 on: python3 â
 | `label friend` | `method Friend {} {â€¦}` |
 | `say! knight "Read." 2s` | `say knight "Read." -ms 2000 -important` |
 | `choose hero 8s -> silent` | `silence 8000 Silent`, `choose hero` |
-| `"Yes." if count(FLASK) > 0 -> drink` | `if {[role has hero FLASK]} {answer "Yes." Drink}` |
+| `"Yes." if count(FLASK) > 0 -> drink` | `if {[role count hero FLASK]} {answer "Yes." Drink}` |
 | `"Volume" control SLIDER game_var.volume` | `setting "Volume" SLIDER volume` |
 | `"Name" field name` | `field "Name" name` |
-| `tell knight strike` | `tell role knight strike` |
+| `tell knight strike` | `role tell knight strike` |
 | `give hero FLASK 1 to knight` | `role give hero FLASK 1 knight` |
 | `end` | nothing: a method that has ended ends the talk |
 | `game_var.score > 9` | `$::game(score) > 9` |
