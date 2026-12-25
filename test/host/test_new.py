@@ -35,8 +35,7 @@ with tempfile.TemporaryDirectory() as out:
         check("/game_data/*.tcl" in inputs and "/game_data/scripts/*.tcl" in inputs, "a change of the scripts makes the pack of the new game again")
     with open(os.path.join(out, "game", "sdkconfig.defaults")) as f:
         settings = f.read().splitlines()
-        check("CONFIG_DGX_GE_TCL=y" in settings, "scripts in Tcl are on in the new game")
-        check("CONFIG_DGX_GE_ANIM=n" in settings, "the machine of .anim is off in the new game, whose scripts are all in Tcl")
+        check(not any(line.startswith("CONFIG_DGX_GE_") for line in settings), "the scripts of the new game need no setting of the engine")
         check("CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192" in settings, "the stack scripts in Tcl need")
     # ESP-IDF reads it after sdkconfig.defaults when the target is the computer, whose window needs more
     linux = os.path.join(out, "game", "sdkconfig.defaults.linux")

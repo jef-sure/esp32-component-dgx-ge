@@ -1,19 +1,23 @@
 """
 Dialogs of .dlg and expressions of tiles translated into Tcl (tools/dgx_ge_dialog_tcl.py, called by dgx_ge_anim_tcl.py):
 what each statement becomes, the names and comments kept, what is told to a person and what is refused. The dialogs are
-played beside the same of .dlg by test_talk_tcl.c (make_talks_pack.py translates them), and test_tiles.c looks that the
-expressions of tiles answer the same in both languages (make_test_pack.py translates them).
+played by test_talk_tcl.c (make_talks_pack.py translates them). The expressions of tiles are worked out here, in every
+cell, and what the packer makes of their translations answers the same.
 """
 import json
 import os
+import random
+import re
+import struct
 import subprocess
 import sys
 
 here = os.path.dirname(os.path.abspath(__file__))
 tools = os.path.join(here, "..", "..", "tools")
 sys.path.insert(0, tools)
-from dgx_ge_anim import AnimError  # noqa: E402
+from dgx_ge_anim import FUNCS, AnimError, Expr, half_away  # noqa: E402
 from dgx_ge_dialog_tcl import translate_dialog, translate_tile_expr  # noqa: E402
+from dgx_ge_tcl import cell_tables  # noqa: E402
 
 out = os.path.abspath(sys.argv[1])
 os.makedirs(out, exist_ok=True)
@@ -219,6 +223,96 @@ for text in ("hp + 1", "rnd(3)", "1 +", "count(WINE)"):
         check(False, f"{text}: {translate_tile_expr(text, FIELDS, 'here')}")
     except AnimError as e:
         check("here" in str(e), f"{text}: {e}")
+
+
+class Cell(Expr):
+    """An expression of a tile in the language it was in: its names stay names, to be worked out in a cell."""
+
+    def atom(self):
+        tok = self.take()
+        if tok == "(":
+            node = self.choice()
+            self.take(")")
+            return node
+        if tok[0].isdigit() or tok[0] == ".":
+            return ("number", float(int(tok, 16)) if tok[:2] == "0x" else float(tok))
+        if tok not in FUNCS:
+            return ("name", tok)
+        self.take("(")
+        args = [self.choice()]
+        while self.peek() == ",":
+            self.take()
+            args.append(self.choice())
+        self.take(")")
+        return ("op", "bitfield" if tok == "field" else tok, args)
+
+
+def worked_out(node, cell):
+    if node[0] == "op":
+        return Expr._calc(node[1], [worked_out(a, cell) for a in node[2]])
+    return node[1] if node[0] == "number" else cell[node[1]]
+
+
+def looked_up(table, words):
+    """What a table of answers says of a cell, its modifier and its variant (dgx_ge_tiles.h)."""
+    if isinstance(table, int):
+        return table
+    reads, width, low = struct.unpack_from("<BBh", table)
+    n = at = 0
+    for i in range(reads):
+        word, first, bits = table[4 + 3 * i:7 + 3 * i]
+        n |= (words[word] >> first & (1 << bits) - 1) << at
+        at += bits
+    body = table[4 + 3 * reads:]
+    return low + (body[n >> 3] >> (n & 7) & 1 if not width else int.from_bytes(body[n * width:(n + 1) * width], "little"))
+
+
+CELL = {"mod": ("mod", 0, 8), "shift": ("variant", 0, 4), "mark": ("variant", 4, 2), "top": ("variant", 28, 4), "nibble": ("mod", 4, 4)}
+WRITTEN = ("-mod / 4", "shift", "mark", "mark + 1", "mark >= 2 and not shift == 3", "8 - mod", "mod < 6", "6 - mod", "mod * 100 - 12000", "mod / 2",
+           "0 - mod / 2", "mod % 7 - 3", "(mod & 0x0F) | (shift & 3)", "mod == 3 or shift == 5", "nibble > 6 ? -shift : mark * 3",
+           "min(shift, 9) - max(mark, 1)", "abs(shift - 8) * 2", "sin(mod / 10) * 100", "cos(shift) * 30", "sqrt(mod) * 3", "exp(-shift / 4) * 200",
+           "top - shift", "top * 1000 - 8000", "xor(shift, mark)", "bits(mod)", "field(mod, 2, 3)", "nibble * 16 + shift", "mod - nibble",
+           "0.5 - mark", "shift > 7 ? 0.4 : 0.6")
+dice = random.Random(20261225)  # more of them made by dice, always the same
+
+
+def some(depth):
+    if depth == 0:
+        return dice.choice(("shift", "mark", "shift", "mark", "0", "1", "2", "3", "7", "0.5", "12"))
+    a, b = some(dice.randrange(depth)), some(depth - 1)
+    return dice.choice((f"({a}) + ({b})", f"({a}) - ({b})", f"({a}) * {dice.choice('123')}", f"({a}) / ({b})", f"({a}) % ({b})", f"({a}) & ({b})",
+                        f"({a}) | ({b})", f"(({a}) == ({b}))", f"(({a}) < ({b}))", f"({a}) and ({b})", f"({a}) or ({b})", f"(not ({a}))", f"-({a})",
+                        f"(({a}) ? {b} : {a})", f"min({a}, {b})", f"max({a}, {b})", f"abs({a})", f"bits({a})", f"xor({a}, {b})", f"field({a}, 1, 2)"))
+
+
+texts = list(WRITTEN)
+while len(texts) < len(WRITTEN) + 120:
+    text = some(dice.randrange(1, 4))
+    if "shift" in text and "mark" in text and text not in texts:
+        texts.append(text)
+in_tcl = {text: translate_tile_expr(text, CELL, text) for text in texts}
+tables = cell_tables({made: text for text, made in in_tcl.items()}, {n: (("mod", "variant").index(word), first, bits) for n, (word, first, bits) in CELL.items()})
+vary = 0
+for text, made in in_tcl.items():
+    tree, table = Cell(text, False, text).tree, tables[made]
+    names, answers = set(re.findall(r"[a-z]+", text)), set()
+    for mod in range(256) if names & {"mod", "nibble"} else (0,):
+        for low in range(64):
+            for top in range(16) if "top" in names else (0,):
+                cell = {"mod": mod, "nibble": mod >> 4, "shift": low & 15, "mark": low >> 4, "top": top}
+                want, got = half_away(worked_out(tree, cell)), looked_up(table, (mod, low | top << 28))
+                answers.add(want)
+                if got != want:
+                    check(False, f"{text} is {made}, in the cell {cell} {got}, not {want}")
+                    break
+            else:
+                continue
+            break
+        else:
+            continue
+        break
+    vary += len(answers) > 1
+check(vary > 30 + 60, f"{vary} of {len(texts)} expressions of tiles are not the same in every cell")
 
 # --- as a program ------------------------------------------------------------------------------------------------------
 tool = os.path.join(tools, "dgx_ge_anim_tcl.py")

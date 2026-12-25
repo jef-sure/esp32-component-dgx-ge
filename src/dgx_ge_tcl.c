@@ -4,17 +4,16 @@
  * (dgx_ge_anim.c, tcl_steps). A frame, the moves between frames, paths by formulas and steering, what a script tells the
  * game (signals, sounds, music, tints, timers, cells, its holder, others that appear), its masks, contacts and hits, its
  * hands and pockets, what it senses, the transitions, and what it asks (the game, its dice, keys, timers, music, how many
- * of a kind it has) do what the steps and the expressions of the code do, with the params, the variables of the game, the
- * fields, the turns and the velocities; send, key use and signal do in the rules of keys what the lines of those do.
+ * of a kind it has), with the params, the variables of the game, the fields, the turns and the velocities; send, key use
+ * and signal are for the rules of keys.
  * Copyright (c) 2026 Anton Petrusevich
  *     Author: Anton Petrusevich
  */
-#if DGX_GE_TCL
 
 #include <math.h>
 
 #include "dgx_ge_actor_tcl.h"
-#include "dgx_ge_expr.h"
+#include "dgx_ge_ask.h"
 #include "dgx_ge_frame.h"
 #include "dgx_ge_game.h"
 #include "dgx_ge_mask.h"
@@ -635,7 +634,7 @@ DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_its(dgx_tcl_call_t *call, dgx_tcl_str_t 
     if (!of_actor(call, "its") || !may_ask(call, "its")) return DGX_TCL_ERROR;
     const ask_t asked = dgx_ge_actor_tcl_asked(call->owner);
     if (asked != ASK_CONDITION && asked != ASK_TAKING) return dgx_tcl_errorf(call, "its: %s is read only in the methods that sense calls", name.text);
-    if (!dgx_ge_expr_its) return dgx_tcl_errorf(call, "its: %s of nobody: the sense has found none", name.text);
+    if (!dgx_ge_ask_its) return dgx_tcl_errorf(call, "its: %s of nobody: the sense has found none", name.text);
     if (!dgx_ge_actor_tcl_its(name, &v)) return dgx_tcl_errorf(call, "its: the one found has no %s", name.text);
     return v.is_float ? dgx_tcl_return_float(call, v.f) : dgx_tcl_return_int(call, v.i);
 }
@@ -746,7 +745,7 @@ DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_game(dgx_tcl_call_t *call, int32_t q)
 DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_rnd(dgx_tcl_call_t *call, int32_t n)
 {
     if (!may_ask(call, "rnd")) return DGX_TCL_ERROR;
-    return dgx_tcl_return_int(call, dgx_ge_expr_rnd(n));
+    return dgx_tcl_return_int(call, dgx_ge_ask_rnd(n));
 }
 
 /*
@@ -765,7 +764,7 @@ DGX_GE_STEP static dgx_tcl_status_t key(dgx_tcl_call_t *call, const char *name, 
 {
     if (!may_ask(call, name) || !a_button(call, name, b, DGX_GE_TCL_BUTTON_BACK)) return DGX_TCL_ERROR;
     if ((b == KEY_FWD || b == KEY_BACK) && !of_actor(call, name)) return DGX_TCL_ERROR;
-    return dgx_tcl_return_bool(call, dgx_ge_expr_key((unsigned)b | how << 5, call->owner) != 0);
+    return dgx_tcl_return_bool(call, dgx_ge_ask_key((unsigned)b | how << 5, call->owner));
 }
 
 DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_held(dgx_tcl_call_t *call, int32_t b)
@@ -789,7 +788,7 @@ _Static_assert(DGX_GE_TCL_A_LX == (int)DGX_GE_AXIS_LX && DGX_GE_TCL_A_LY == (int
 DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_axis(dgx_tcl_call_t *call, dgx_ge_tcl_a_t a)
 {
     if (!may_ask(call, "key axis")) return DGX_TCL_ERROR;
-    return dgx_tcl_return_float(call, dgx_ge_expr_axis(a));
+    return dgx_tcl_return_float(call, dgx_ge_ask_axis(a));
 }
 
 _Static_assert(DGX_GE_TCL_BUTTON_FWD == (int)KEY_FWD && DGX_GE_TCL_BUTTON_BACK == (int)KEY_BACK && DGX_GE_TCL_BUTTON_TAP == (int)KEY_TAP,
@@ -848,7 +847,7 @@ dgx_tcl_status_t dgx_ge_tcl_music_volume(dgx_tcl_call_t *call, int32_t percent, 
 dgx_tcl_status_t dgx_ge_tcl_music_playing(dgx_tcl_call_t *call)
 {
     if (!may_ask(call, "music playing")) return DGX_TCL_ERROR;
-    return dgx_tcl_return_int(call, dgx_ge_expr_music());
+    return dgx_tcl_return_int(call, dgx_ge_ask_music());
 }
 
 /* a message of a timer of the pack, one of its 255 at most */
@@ -880,11 +879,11 @@ dgx_tcl_status_t dgx_ge_tcl_timer_go(dgx_tcl_call_t *call, int32_t t)
     return timer(call, "timer go", DGX_GE_ANIM_TIMER_GO, t);
 }
 
-/* at the moment of the step or of the tick, as a timer of an expression is read */
+/* at the moment of the step or of the tick */
 dgx_tcl_status_t dgx_ge_tcl_timer_ms(dgx_tcl_call_t *call, int32_t t)
 {
     if (!of_actor(call, "timer ms") || !may_ask(call, "timer ms") || !within(call, "timer ms", t, 0, 254)) return DGX_TCL_ERROR;
-    return dgx_tcl_return_int(call, dgx_ge_expr_timer((unsigned)t, dgx_ge_actor_tcl_moment(call->owner)));
+    return dgx_tcl_return_int(call, dgx_ge_ask_timer((unsigned)t, dgx_ge_actor_tcl_moment(call->owner)));
 }
 
 /* before a script writes a variable of the game: a rehearsal leaves it as it is, one that may not is refused; ctx, the values */
@@ -904,4 +903,3 @@ bool dgx_ge_game_vars_link(struct dgx_tcl_t *tcl, const dgx_ge_vars_t *vars, con
            dgx_tcl_link_before(tcl, "game", var_write) == DGX_TCL_OK;
 }
 
-#endif /* DGX_GE_TCL */

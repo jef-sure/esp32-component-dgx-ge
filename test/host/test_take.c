@@ -51,7 +51,7 @@ int main(int argc, char **argv)
     CHECK(dgx_ge_take_rule(crate, TEST_EVENT_PICKED, &rule) && rule.how == DGX_GE_TAKE_SEARCH && rule.event == -1);
     CHECK(!dgx_ge_take_rule(venom, TEST_EVENT_PICKED, &rule) && !venom->takes);
     CHECK(!dgx_ge_take_rule(coin, TEST_EVENT_GOT, &rule) && !dgx_ge_take_rule(coin, -1, &rule) && !dgx_ge_take_rule(NULL, TEST_EVENT_PICKED, &rule));
-    CHECK(!taker_kind->takes && !taker_kind->keys);
+    CHECK(!taker_kind->takes);
 
     dgx_ge_actor_t    taker, thing;
     dgx_ge_pockets_t *p = dgx_ge_pockets_create(&kinds, taker_kind->pockets, DGX_GE_ANIM_CARRIED);

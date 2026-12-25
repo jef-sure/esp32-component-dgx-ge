@@ -1,5 +1,5 @@
 """
-Dialogs of .dlg (tools/dgx_ge_dialog.py) and expressions of pieces of tiles translated into Tcl, for dgx_ge_anim_tcl.py,
+Dialogs of .dlg, the language of them up to 0.8, and expressions of pieces of tiles translated into Tcl, for dgx_ge_anim_tcl.py,
 which is the program: a dialog becomes a class of its name (src/tcl/dgx_ge_actor.tcmd tells of its commands), its labels
 the methods of the class. The strings and their context stay, so a .po made for the dialog stays right.
 
@@ -25,15 +25,82 @@ In a condition a name in capitals is taken for a constant of the pack ($BOARD_PA
 chooses ([role param kid hp]). What Tcl does otherwise has a comment "TODO: ..." before it and a line on stderr: an answer
 with a control or a field that led on to a label (in Tcl it only changes), and a control of a param (in Tcl a setting
 changes a variable of the game).
+
+The language, a statement a line, '#' to the end of a line is a comment:
+
+    dialog guard_post               its name: the context of its strings (msgctxt)
+    roles guard GUARD "Guard", kid KID "Prince"   who takes part: a role, the kind (an animation of
+                                    the pack) of the one who plays it (its params and pockets are what
+                                    conditions read), the name it is shown by (a msgid; none: no
+                                    name) and its portrait (face <picture>, a picture of the pack;
+                                    none: no portrait). The role game is always there: the game itself
+    game SETTINGS                   the kind of the game's actor, where the game gives one: its params are
+                                    what the game's lines, conditions and controls name without game_var.
+                                    (the game's own numbers are rather its variables, Pack.add_variable)
+    style talk                      how its lines look from here on (a style of the pack, by name)
+    pause                           the game stands while the dialog is open (a page of settings): its
+                                    world does not go on; the dialog's own lines, times and controls do
+
+    label start                     a place to go to; the dialog begins at its first statement
+        say guard "Halt! Who goes there?"     a line: a msgid, the language chosen at packing
+        say! guard "Read this."     an important line: shown whole (scrolled), never cut
+        say game "Found!" 3s        a line that goes on by itself so long after it is seen whole
+                                    (3s, 500ms); none: it waits for a button
+        say game "{left} minute left" "{left} minutes left" 2s   a line of a number: {left}, a param of
+                                    the one saying it, is shown as its number ({game_var.left}: a variable
+                                    of the game; a line shows the one or the other); two strings: msgid and
+                                    msgid_plural, the form the language gives that number (its .po).
+                                    Up to four {names} in a line: a translation shows the same names,
+                                    in any order (the form goes by the msgid's first)
+        choose kid 10s -> silent    no answer in so long: on from that label (none: it waits)
+        choose kid                  the answers of a role (the player's), one a line below,
+            "A friend." -> friend   the msgid and where it leads;
+            "Have a drink." if count(WINE) > 0 -> drink   shown only where the expression is not 0,
+                                    of the params and pockets of the one playing the role, the game's
+                                    variables (game_var.volume > 2) and its constants (Pack.add_constants:
+                                    game_var.board & BOARD_PAD)
+        choose game                 a page of settings: answers with controls
+            "Sound" control SWITCH game_var.sound   a control (a kind: its first param is its value) of a
+                                    variable of the game (or of a param of the one choosing: control
+                                    SWITCH sound); activate, more, less go to it (the pack's events of
+                                    those names); without -> the choice stays
+            "Name" field name -> back      a field of the game (Pack.add_field): its text shown at the
+                                    right of the line; activate edits it (typed, a keyboard on the
+                                    display or of wires); with -> on from there when it is done
+        tell guard calm             an event for the one playing a role (the pack's events)
+        give kid WINE 1 to guard    so many of a kind from the pockets of one into the other's
+        goto start                  on from a label
+        end                         the dialog is over
+
+A line of a choice is told by its indent: two spaces more than choose. A string is in double quotes; \\" and \\\\ inside.
 """
 
 import re
 
 from dgx_ge_anim import AnimError
 from dgx_ge_anim_tcl import INF, Formula, Formulas, Translator, V
-from dgx_ge_dialog import SHOWN, DialogError, _ms, _string
+from dgx_ge_dialog import SHOWN, DialogError
 
 ANSWER = r"\s*(?:if\s+(.+?))?\s*(?:control\s+(\w+)\s+((?:game_var\.)?\w+)|field\s+(\w+))?\s*(?:->\s*(\w+))?\s*"
+
+
+def _string(text, where):
+    """A string in double quotes at the start of text: (the string, the rest)."""
+    m = re.match(r'\s*"((?:[^"\\]|\\.)*)"(.*)$', text)
+    if not m:
+        raise DialogError(f'{where}: a string in double quotes, please')
+    return re.sub(r"\\(.)", r"\1", m.group(1)), m.group(2)
+
+
+def _ms(text, where):
+    """A time: 3s, 500ms; 1..65535 ms."""
+    m = re.fullmatch(r"(\d+)(ms|s)", text.strip())
+    if not m:
+        raise DialogError(f"{where}: a time, 3s or 500ms")
+    ms = int(m.group(1)) * (1000 if m.group(2) == "s" else 1)
+    if not 1 <= ms <= 65535:
+        raise DialogError(f"{where}: a time of 1 ms .. 65 s")
+    return ms
 
 
 class TalkFormula(Formula):

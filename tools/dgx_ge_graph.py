@@ -26,9 +26,8 @@ exit of the map:
     }
     on death rest died now
 
-They may be text in the older language too (dgx_ge_anim.py), a kind made for the
-map alone (<GRAPH>_<MAP>_RULES). Names of exits and entries are
-numbers of the graph: <PREFIX>_<GRAPH>_EXIT_<name>, _ENTRY_<name>, _MAP_<name>.
+Names of exits and entries are numbers of the graph:
+<PREFIX>_<GRAPH>_EXIT_<name>, _ENTRY_<name>, _MAP_<name>.
 """
 
 import re
@@ -45,8 +44,7 @@ NONE = 0xFFFF
 class Graph:
     def __init__(self, name):
         self.name = name
-        self.maps = []        # (name, data blob name, its rules: a kind by its name or their text, the number it is named by)
-        self.paths = {}       # map name -> the file of its rules, for their errors
+        self.maps = []        # (name, data blob name, the kind of its rules, the number it is named by)
         self.scenes = []      # [map index, number in the map, kind, sides, event of coming in, events of leaving by the sides]
         self.exits = []       # (from, of map, to, name, entry, transition, ms: 0 the engine's)
         self.entries = []     # (scene, name, x, y, left, arrive event name, the first link it fires)
@@ -60,19 +58,19 @@ class Graph:
             raise ValueError(f"graph {self.name}: 255 names at most")
         return names.index(name)
 
-    def map(self, name, data=None, rules=None, number=0, path=None):
+    def map(self, name, data=None, rules=None, number=0):
         """
-        A map (a cloud of scenes that share data): the blob of its data, its rules (the name of a kind of the pack, or
-        their text in .anim; None: none), the number the game names it by (0 none); path: the file of the text, for its
-        errors.
+        A map (a cloud of scenes that share data): the blob of its data, its rules (the name of a kind of the pack; None:
+        none), the number the game names it by (0 none).
         """
         if any(m[0] == name for m in self.maps):
             raise ValueError(f"graph {self.name}: map {name} twice")
         if not 0 <= number <= 0xFFFF:
             raise ValueError(f"graph {self.name}: map {name} numbered {number}")
-        self.maps.append((name, data, rules, number))
-        if path:
-            self.paths[name] = path
+        if rules and not re.fullmatch(r"\w+", rules):
+            raise ValueError(f"graph {self.name}: map {name}: its rules are a kind of the pack by its name (Pack.add_kinds), not a text; "
+                             "tools/dgx_ge_anim_tcl.py translates a text of the older language, of .anim, into the file of a kind")
+        self.maps.append((name, data, rules or None, number))
         return len(self.maps) - 1
 
     def _map_index(self, name):
@@ -129,15 +127,6 @@ class Graph:
     def start(self, scene, entry):
         self.begin = (scene, self._name(self.entry_names, entry))
 
-    @staticmethod
-    def is_kind(rules):
-        """Are the rules of a map a kind, by its name, and not their text?"""
-        return bool(re.fullmatch(r"\w+", rules or ""))
-
-    def rules_text(self, text):
-        """Rules with go <exit> as signals of the names of exits."""
-        return re.sub(r"^(\s*)go\s+(\w+)\s*$", lambda m: f"{m.group(1)}signal {self._name(self.exit_names, m.group(2))}", text, flags=re.M)
-
     def blob(self, blob_of, event_of):
         """The blob; blob_of: a name of the pack's blobs to its number (None: 0xFFFF), event_of: an event's name to its number."""
         for frm, of_map, to, *_ in self.exits:
@@ -161,7 +150,7 @@ class Graph:
         out = struct.pack("<IHHHHBBHBB", MAGIC, VERSION, len(self.scenes), len(self.exits), len(self.entries), len(self.maps), 0,
                           self.begin[0], self.begin[1], 0)
         for name, data, rules, number in self.maps:
-            out += struct.pack("<HHH", blob_of(data), blob_of(rules if self.is_kind(rules) else f"{self.name}_{name}_RULES" if rules else None), number)
+            out += struct.pack("<HHH", blob_of(data), blob_of(rules), number)
         for m, index, kind, sides, on_enter, leaves in self.scenes:
             out += struct.pack("<BBBB4H", m, index, kind, 0xFF if on_enter is None else event_of(on_enter), *sides)
             out += bytes(0xFF if e is None else event_of(e) for e in leaves)

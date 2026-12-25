@@ -7,9 +7,7 @@ extern "C" {
 #include <stddef.h>
 #include <stdint.h>
 
-#if DGX_GE_TCL
 #include "dgx_tcl.h"
-#endif
 
 /*
  * The constants of a game: numbers its author writes and the engine takes as
@@ -40,13 +38,12 @@ int32_t dgx_ge_game_value(const dgx_ge_game_t *game, int index, int32_t otherwis
  * The game's variables: numbers that change as the game plays and belong to no actor (its settings, a score, the
  * state of its rules), one store for the whole game, 4 bytes a variable. The pack declares them with the values they
  * begin with (dgx_ge_pack.py, Pack.add_variable; the document's "variables"); the header names their numbers,
- * <PREFIX>_GAME_VAR_<NAME>, and how many, <PREFIX>_GAME_VAR_COUNT. Scripts and the conditions of dialogs read them as
- * game_var.<name>; scripts write them (set game_var.<name> <expression>, add game_var.<name> <expression>: within 32
- * bits, as params), and controls of dialogs edit them; the game's C reads and writes values[] by those numbers.
+ * <PREFIX>_GAME_VAR_<NAME>, and how many, <PREFIX>_GAME_VAR_COUNT. Scripts and dialogs read them as $::game(<name>) and
+ * write them, and controls of dialogs edit them; the game's C reads and writes values[] by those numbers.
  *
  * The blob "VARIABLES": "DGVR", version u16, count u16, then the values they begin with, i32 each, by their numbers. In
- * version 2, of a pack with kinds of Tcl, their names follow in the same order, each with a NUL: scripts in Tcl know a
- * variable by its name, $::game(<name>) (dgx_ge_scripts.h). A build without DGX_GE_TCL takes version 1 alone.
+ * version 2, of a pack with scripts, their names follow in the same order, each with a NUL: scripts in Tcl know a
+ * variable by its name, $::game(<name>) (dgx_ge_scripts.h).
  */
 #define DGX_GE_VARS_MAGIC         0x52564744u /* "DGVR" */
 #define DGX_GE_VARS_VERSION       1u
@@ -56,10 +53,8 @@ typedef struct dgx_ge_vars {
     int32_t       *values;  /* by the numbers of the header */
     uint16_t       count;
     const uint8_t *initial; /* the values they begin with, in the blob (i32 each); NULL none */
-#if DGX_GE_TCL
     const char             *names;     /* their names, in the blob, one after another, each with its 0; NULL not known */
     const dgx_tcl_struct_t *described; /* the engine's own: them as the structure ::game, made when scripts are first opened with them; NULL not yet */
-#endif
 } dgx_ge_vars_t;
 
 /*
@@ -86,8 +81,8 @@ static inline void dgx_ge_var_set(dgx_ge_vars_t *vars, int index, int64_t value)
 }
 
 /*
- * The variables expressions read and scripts write (game_var.<name>): the game points it at its store once; NULL: they
- * read 0 and a write changes nothing. A script writes one as its step is made, heard or not; a rehearsal
+ * The variables controls of dialogs edit and lines show: the game points it at its store once, that its scripts were
+ * opened with; NULL: they are 0 and nothing is edited. A script writes one as its step is made, heard or not; a rehearsal
  * (dgx_ge_actor_rehearse: a thing made again from its record, its script from where it entered it played once already;
  * a control of a dialog) writes none. A write that changed it tells the game (DGX_GE_ANIM_VAR) when there is a say.
  */

@@ -2,7 +2,6 @@
  * The scripts of a pack in Tcl, opened by one call (dgx_ge_scripts.h): the interpreter, the commands of the engine, the
  * variables of the game, the module, its top run.
  */
-#if DGX_GE_TCL
 #include <stdlib.h>
 #include <string.h>
 
@@ -13,9 +12,6 @@
 #include "dgx_ge_actor_tcl.h"
 #include "dgx_ge_music_tcl.h"
 #include "dgx_ge_timer_tcl.h"
-
-#define PARAM_NAMES_MAGIC   0x4E504744u /* "DGPN" (dgx_ge_pack.h) */
-#define PARAM_NAMES_VERSION 1u
 
 enum {
     STRUCT_FIELDS = 255,    /* the most a structure of Tcl has */
@@ -63,30 +59,6 @@ static const uint8_t *blob_named(const dgx_ge_pack_t *pack, uint32_t magic, size
     return NULL;
 }
 
-#if DGX_GE_ANIM
-/* The blob PARAM_NAMES (dgx_ge_pack.h): each of its kinds one of .anim of the pack, with a name for each of its params. */
-static bool names_ok(const dgx_ge_pack_t *pack, const uint8_t *p, size_t size)
-{
-    const uint32_t kinds = u16_at(p + 6), table = 8 + 4 * kinds;
-    if (u16_at(p + 4) != PARAM_NAMES_VERSION || table > size) return false;
-    for (uint32_t i = 0; i < kinds; ++i) {
-        const uint8_t *row = p + 8 + 4 * i;
-        const uint32_t id  = u16_at(row);
-        uint32_t       at  = u16_at(row + 2);
-        size_t         kind_size;
-        const uint8_t *kind = dgx_ge_pack_blob(pack, (int)id, &kind_size);
-        if (i && id <= u16_at(row - 4)) return false;
-        if (!kind || kind_size < 12 || u32_at(kind) != DGX_GE_ANIM_MAGIC || u16_at(kind + 4) >= DGX_GE_ANIM_TCL_VERSION || at < table) return false;
-        for (uint32_t params = u16_at(kind + 10); params; --params) {
-            const uint8_t *end = at < size ? memchr(p + at, 0, size - at) : NULL;
-            if (!end) return false;
-            at = (uint32_t)(end - p) + 1;
-        }
-    }
-    return true;
-}
-#endif
-
 /*
  * The variables of the store as the structure ::game. Its description is made of their names once and stays with the store,
  * so that the interpreter has it as long as the values: one of a game outlives these scripts.
@@ -100,7 +72,7 @@ static bool link_variables(dgx_tcl_t *tcl, const dgx_ge_pack_t *pack, dgx_ge_var
     if (has && has != given) REFUSE("the pack has %d variables of the game, %d are given: open its blob VARIABLES with dgx_ge_vars_open()", has, given);
     if (!given) return true;
     if (vars->count > STRUCT_FIELDS) REFUSE("%d variables of the game, scripts of Tcl know %d at most", vars->count, STRUCT_FIELDS);
-    if (!vars->names) REFUSE("the pack has not the names of the variables of the game, it was made before kinds of Tcl: make it anew");
+    if (!vars->names) REFUSE("the pack has not the names of the variables of the game, made by an engine older than 0.9: pack it again");
     if (!vars->described) {
         struct {
             dgx_tcl_struct_t desc;
@@ -160,11 +132,6 @@ bool dgx_ge_scripts_load(dgx_ge_scripts_t *s, struct dgx_tcl_t *tcl, const dgx_g
     if (!tcl) REFUSE("no interpreter");
     if (!module) REFUSE("the pack has no blob %d", blob);
     if ((uintptr_t)pack->base & 3) REFUSE("the pack must lie at an address divisible by 4: embed it with dgx_ge_embed_pack()");
-#if DGX_GE_ANIM
-    size_t         names_size;
-    const uint8_t *names = blob_named(pack, PARAM_NAMES_MAGIC, &names_size);
-    if (names && !names_ok(pack, names, names_size)) REFUSE("the names of the params of the kinds of .anim are damaged");
-#endif
 
     /*
      * An error at the top of the files is told only to the error function of the interpreter, so it is heard in between.
@@ -182,9 +149,6 @@ bool dgx_ge_scripts_load(dgx_ge_scripts_t *s, struct dgx_tcl_t *tcl, const dgx_g
     if (!good) return memset(s, 0, sizeof *s), false;
     s->tcl  = tcl;
     s->pack = pack;
-#if DGX_GE_ANIM
-    s->param_names = names;
-#endif
     return true;
 }
 
@@ -223,4 +187,3 @@ bool dgx_ge_scripts_kind(const dgx_ge_scripts_t *s, dgx_ge_anim_t *kind, int id)
     kind->id = (uint16_t)id;
     return true;
 }
-#endif /* DGX_GE_TCL */

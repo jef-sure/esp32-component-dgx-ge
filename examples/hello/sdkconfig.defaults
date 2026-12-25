@@ -1,10 +1,7 @@
 # The game's own part of the sdkconfig, after the board's (CMakeLists.txt gives the list): the loop steps by vTaskDelay
 # in milliseconds, so a tick a millisecond; what its robot does is written in Tcl (game_data/BOT.tcl).
-# None of its scripts is in .anim, the older language, so the machine of that one is left out.
 CONFIG_FREERTOS_HZ=1000
 CONFIG_COMPILER_OPTIMIZATION_PERF=y
-CONFIG_DGX_GE_TCL=y
-CONFIG_DGX_GE_ANIM=n
 # The scripts run in app_main, on its stack: 8 KB, as DGX asks for its interpreter, where ESP-IDF gives 3584 bytes. The
 # computer, whose window needs more, has its own number in sdkconfig.defaults.linux.
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192

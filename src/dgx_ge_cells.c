@@ -80,31 +80,19 @@ DGX_GE_STEP static void say(dgx_ge_actor_t *a, dgx_ge_anim_say_t what, uint8_t v
 }
 
 /*
- * Where a life is in its script, as an actor of it comes and goes: its place in the code; of a kind of Tcl its light
- * context, which is numbers alone and goes on from a copy (one played inside its own say goes on from another).
+ * Where a life is in its script, as an actor of it comes and goes: its light context, which is numbers alone and goes on
+ * from a copy (one played inside its own say goes on from another).
  */
 DGX_GE_STEP static void place_to(dgx_ge_actor_t *a, const dgx_ge_life_t *life)
 {
-#if DGX_GE_TCL
-    if (a->anim->is_tcl) {
-        memcpy(&a->steps, &life->steps, sizeof a->steps);
-        a->entering = life->entering, a->framed = life->framed;
-        return;
-    }
-#endif
-#if DGX_GE_ANIM
-    a->pc = life->pc;
-#endif
+    memcpy(&a->steps, &life->steps, sizeof a->steps);
+    a->entering = life->entering, a->framed = life->framed;
 }
 
 DGX_GE_STEP static void place_of(dgx_ge_life_t *life, const dgx_ge_actor_t *a)
 {
-    life->pc = a->pc;
-#if DGX_GE_TCL
-    if (!a->anim->is_tcl) return;
     memcpy(&life->steps, &a->steps, sizeof life->steps);
     life->entering = a->entering, life->framed = a->framed;
-#endif
 }
 
 /*
@@ -189,34 +177,19 @@ DGX_GE_STEP void dgx_ge_cells_play(dgx_ge_cells_t *c, uint32_t now_ms)
 }
 
 /*
- * A life in the save, so many bytes. One of a kind of Tcl has two marks in place of its place in the code, LIFE_*, and
- * after all this its light context (save_steps).
+ * A life in the save, so many bytes, its two marks (LIFE_*) among them; after them its light context: the length of its
+ * record u16, its bytes as the interpreter keeps them.
  */
 #define LIFE_BYTES(l) (2 + 2 + 1 + 1 + 1 + 2 + 4 + DGX_GE_LOAD_PARAM_BYTES(l) * DGX_GE_CELL_OWN)
 
-#if DGX_GE_TCL
 #define LIFE_ENTERING 1u
 #define LIFE_FRAMED   2u
 
-static bool of_tcl(const dgx_ge_cells_t *c, const dgx_ge_life_t *f)
+/* The light context read into a life; false when it is not of this build's length, or not there. */
+static bool load_steps(dgx_ge_life_t *f, unsigned marks, dgx_ge_load_t *l)
 {
-    const dgx_ge_anim_t *anim = dgx_ge_kind(c->kinds, f->kind);
-    return anim && anim->is_tcl;
-}
-
-/* The light context of a life of a kind of Tcl: the length of its record u16, its bytes as the interpreter keeps them. */
-static void save_steps(const dgx_ge_life_t *f, dgx_ge_save_t *s)
-{
-    dgx_ge_save_u16(s, (uint16_t)sizeof f->steps);
-    dgx_ge_save_bytes(s, &f->steps, sizeof f->steps);
-}
-
-/* The same read into a life whose pc is read already; false when it is not of this build's length, or not there. */
-static bool load_steps(dgx_ge_life_t *f, dgx_ge_load_t *l)
-{
-    if (f->pc > (LIFE_ENTERING | LIFE_FRAMED) || dgx_ge_load_u16(l) != sizeof f->steps || dgx_ge_load_left(l) < sizeof f->steps) return false;
-    f->entering = f->pc & LIFE_ENTERING, f->framed = f->pc & LIFE_FRAMED;
-    f->pc       = 0;
+    if (marks > (LIFE_ENTERING | LIFE_FRAMED) || dgx_ge_load_u16(l) != sizeof f->steps || dgx_ge_load_left(l) < sizeof f->steps) return false;
+    f->entering = marks & LIFE_ENTERING, f->framed = marks & LIFE_FRAMED;
     dgx_ge_load_bytes(l, &f->steps, sizeof f->steps);
     return true;
 }
@@ -230,7 +203,6 @@ static bool steps_ok(const dgx_ge_anim_t *anim, const dgx_ge_life_t *f)
     return f->entering || (dgx_tcl_light_class(&f->steps.light).id == anim->cls.id && dgx_tcl_light_proc(&f->steps.light).id &&
                            dgx_tcl_light_check(anim->tcl, &f->steps.light, DGX_GE_ACTOR_CELLS) == DGX_TCL_OK);
 }
-#endif
 
 void dgx_ge_cells_save(const dgx_ge_cells_t *c, dgx_ge_save_t *s)
 {
@@ -244,17 +216,11 @@ void dgx_ge_cells_save(const dgx_ge_cells_t *c, dgx_ge_save_t *s)
         dgx_ge_save_u8(s, f->script);
         dgx_ge_save_u8(s, f->pending);
         dgx_ge_save_u8(s, f->pending_when);
-#if DGX_GE_TCL
-        const bool tcl = of_tcl(c, f);
-        dgx_ge_save_u16(s, tcl ? (uint16_t)((f->entering ? LIFE_ENTERING : 0) | (f->framed ? LIFE_FRAMED : 0)) : f->pc);
-#else
-        dgx_ge_save_u16(s, f->pc);
-#endif
+        dgx_ge_save_u16(s, (uint16_t)((f->entering ? LIFE_ENTERING : 0) | (f->framed ? LIFE_FRAMED : 0)));
         dgx_ge_save_u32(s, f->due_ms);
         for (int k = 0; k < DGX_GE_CELL_OWN; ++k) dgx_ge_save_i32(s, f->own[k]);
-#if DGX_GE_TCL
-        if (tcl) save_steps(f, s);
-#endif
+        dgx_ge_save_u16(s, (uint16_t)sizeof f->steps);
+        dgx_ge_save_bytes(s, &f->steps, sizeof f->steps);
     }
     dgx_ge_save_chunk_end(s);
 }
@@ -272,17 +238,15 @@ static bool load(const dgx_ge_cells_t *c, dgx_ge_cells_t *into, dgx_ge_load_t *l
         f.script       = dgx_ge_load_u8(l);
         f.pending      = dgx_ge_load_u8(l);
         f.pending_when = dgx_ge_load_u8(l);
-        f.pc           = dgx_ge_load_u16(l);
+        const unsigned marks = dgx_ge_load_u16(l);
         f.due_ms       = dgx_ge_load_u32(l) + later_ms;
         for (int k = 0; k < DGX_GE_CELL_OWN; ++k) f.own[k] = dgx_ge_load_param(l);
-        /* its kind's: its script and the passing it waits for (a script + 1, 0 none) of it; where it is in the code is checked as it plays */
+        /* its kind's: its script and the passing it waits for (a script + 1, 0 none) of it */
         const dgx_ge_anim_t *anim = dgx_ge_kind(c->kinds, f.kind);
         if (!anim || f.script >= anim->scripts || f.pending > anim->scripts || (c->io.cells && f.cell >= c->io.cells)) return false;
-#if DGX_GE_TCL
         /* asked once, as it is checked: the asking takes memory, and what is taken after it must not fail */
-        if (anim->is_tcl && (!load_steps(&f, l) || (!into && !steps_ok(anim, &f)))) return false;
-#endif
-        if (l->failed) return false; /* the lives of kinds of Tcl are longer than was counted */
+        if (!load_steps(&f, marks, l) || (!into && !steps_ok(anim, &f))) return false;
+        if (l->failed) return false; /* the lives are longer than was counted */
         if (into) into->lives[i] = f;
     }
     if (dgx_ge_load_left(l)) return false; /* no save has more after its last life: this one was made otherwise */

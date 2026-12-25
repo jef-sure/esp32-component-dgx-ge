@@ -355,9 +355,6 @@ int main(int argc, char **argv)
         l = run(anim, OR_TURNER_SCRIPT_LOOKS, 0, 0);
         CHECK(l.params[OR_TURNER_PARAM_D] == -1 && l.params[OR_TURNER_PARAM_GOT] == 0); /* not the one it looks for */
         seen = NULL;
-        /* an expression of the actor, as a dialog's condition is worked out for the one choosing: rotation == 90 */
-        static const uint8_t is_90[] = {7, 55, 1, 0, 0, 0xB4, 0x42, 23};
-        CHECK(dgx_ge_actor_eval(&other, is_90) == 1 && dgx_ge_actor_eval(&l, is_90) == 1 && dgx_ge_actor_eval(&r, is_90) == 0);
     }
 
     /* a mask watched in front: as it faces, the floor below its feet is in front only when it faces down */

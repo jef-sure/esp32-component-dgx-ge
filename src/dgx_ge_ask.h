@@ -1,0 +1,54 @@
+#pragma once
+
+/*
+ * What scripts and dialogs ask the game and the engine: the dice, the buttons and the axes of the input the game gave, a
+ * timer, the music playing, and the one a sense has found (its.). Inside the engine only: the commands of
+ * src/tcl/dgx_ge_actor.tcmd answer by these. What the game points at its own is in dgx_ge_anim.h (dgx_ge_dice,
+ * dgx_ge_expr_input, dgx_ge_expr_ask, dgx_ge_expr_sound) and dgx_ge_game.h (dgx_ge_game_vars).
+ */
+#include <stdint.h>
+
+#include "dgx_ge_anim.h"
+#include "dgx_ge_game.h"
+
+/*
+ * A button by its code: bits 0-4 the bit's number of DGX_GE_KEY_*, or the pointer, the arrow forward and back by the way
+ * the actor faces; bits 5-6 how it is read: held now, held and not used by a move, went down since the last look (the
+ * pointer: down, down, went down).
+ */
+enum { KEY_TAP = 29, KEY_FWD = 30, KEY_BACK = 31 };
+enum { KEY_HELD = 0, KEY_FRESH = 1, KEY_PRESSED = 2 };
+
+/*
+ * The one a sense found, for its. while a method the sense calls runs; NULL otherwise, and in the method that takes what
+ * is found when nobody is.
+ */
+typedef struct {
+    const int32_t *params;
+    int            count;
+    float          vx, vy; /* points a second, x forward of the one looking */
+    int            image, script, flip, tile, mod, cell;
+    int            rotation; /* its turn, degrees clockwise */
+    const dgx_ge_actor_t *actor; /* the actor it is, whose kind names its params: NULL none */
+    bool                  is_cell;
+    bool                  of_any; /* looked for as one of any kind */
+} dgx_ge_its_t;
+extern const dgx_ge_its_t *dgx_ge_ask_its;
+
+/* The arrow forward of an actor as it faces now in the scene (DGX_GE_KEY_*), or back; NULL: 0. */
+uint32_t dgx_ge_ask_arrow(const dgx_ge_actor_t *who, bool back);
+
+/* The next number of the dice of the game, 0..n; n 0 casts them as any other, below 0 (or with no dice given) they stay, and the answer is 0. */
+int32_t dgx_ge_ask_rnd(int32_t n);
+
+/* Is a button down, by its code, fwd and back by the way who faces; no input: no. */
+bool dgx_ge_ask_key(unsigned code, const dgx_ge_actor_t *who);
+
+/* An axis of the pad, DGX_GE_AXIS_*: -1..1, a trigger 0..1; no input, no such axis: 0. */
+float dgx_ge_ask_axis(unsigned axis);
+
+/* Milliseconds from the start of a timer of the game to a moment, that of the step which asks; -1 when none such goes. */
+int32_t dgx_ge_ask_timer(unsigned name, uint32_t at_ms);
+
+/* The music playing, -1 none. */
+int32_t dgx_ge_ask_music(void);

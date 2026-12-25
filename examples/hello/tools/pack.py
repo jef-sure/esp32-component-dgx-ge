@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 The pack of the game from game_data/, the folder the sprite editor keeps (its document, its pictures by kind,
-<KIND>.tcl and scripts/*.tcl, dialogs/*.dlg), by the engine's packer: main/assets/<name>.pack and its header
+<KIND>.tcl and scripts/*.tcl, dialogs/*.tcl), by the engine's packer: main/assets/<name>.pack and its header
 <name>_pack.h. The builds call it (make and idf.py alike), nobody needs to: python3 tools/pack.py <engine> [<the game's
 folder>]
 

@@ -91,7 +91,7 @@ static int class_number(const char *procs, const char *cls)
     return found;
 }
 
-/* the parts of a kind of Tcl, which kind_blob makes the blob of */
+/* the parts of a kind, which kind_blob makes the blob of */
 typedef struct {
     uint16_t             cls;     /* the number of the class in the module */
     const uint16_t      *methods; /* the number of the method of each script */

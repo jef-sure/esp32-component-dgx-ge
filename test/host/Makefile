@@ -12,7 +12,7 @@ CFLAGS  += -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare
 PYTHON  ?= python3
 BUILD   := build
 
-TESTS := test_pack test_scene test_frame test_anim test_mask test_tiles test_world test_save test_shots test_pockets test_cells test_graph test_timers test_show test_chase test_walk test_walk_bind test_dialog test_talk_tcl test_text test_label test_sounds test_music test_old_names test_old_names_first test_old_names_last test_talk_view test_crowd test_input test_layout test_hits test_now test_now_2 test_glue test_freertos test_game_vars test_orient test_keys test_going test_board test_take test_tcl_actor test_tcl_actor_alone test_tcl_parity test_scripts
+TESTS := test_pack test_scene test_frame test_anim test_mask test_tiles test_world test_save test_shots test_pockets test_cells test_graph test_timers test_show test_chase test_walk test_walk_bind test_dialog test_talk_tcl test_text test_label test_sounds test_music test_talk_view test_crowd test_input test_layout test_hits test_now test_now_2 test_glue test_freertos test_game_vars test_orient test_keys test_going test_board test_take test_tcl_actor test_tcl_parity test_scripts
 
 # what of DGX the engine stands on, as DGX gives it for a computer (DGX 0.8: host/dgx_host.mk, its sources by group, the
 # stubs of ESP-IDF); its fonts each test names
@@ -29,8 +29,6 @@ CPPFLAGS += -DDGX_GE_TCL_OWNER_PARAMS=$(ANIM_PARAMS)
 # the events at once an actor's own say may give in one step, as a game's build says them (dgx_ge_now_events): the
 # engine's default said aloud; test_now_2 is built with 2
 CPPFLAGS += -DDGX_GE_ANIM_NOW_EVENTS=4
-# the Tcl of the engine (src/dgx_ge_tcl.c) is built when a build says DGX_GE_TCL, as the host tests say it
-CPPFLAGS += -DDGX_GE_TCL=1
 # fm-synthesizer, the mixer of the sounds and the music, as DGX is found: the managed component of the project the engine
 # sits in, else a checkout next to the engine's (../esp32-component-fm-synthesizer); FM_SYNTH=<path> takes another copy
 FM_SYNTH ?= $(firstword $(wildcard $(ROOT)/../../managed_components/jef-sure__fm-synthesizer) $(ROOT)/../esp32-component-fm-synthesizer)
@@ -39,7 +37,7 @@ CPPFLAGS += $(FM_SYNTH_HOST_CPPFLAGS)
 # the packer takes its tools from the same copy
 export FM_SYNTHESIZER_DIR := $(FM_SYNTH_ROOT)
 SYNTH_TOOLS := $(ROOT)/tools/dgx_ge_synth.py $(wildcard $(FM_SYNTH_ROOT)/tools/*.py) $(wildcard $(FM_SYNTH_ROOT)/tools/music_sets/*.mml)
-# the synthesizers of music, as a game's build says them (dgx_ge_synths): all three
+# the synthesizers of music, as a game's build says them (fm_synth_use): all three
 SYNTHS   := -DFM_SYNTH_CHIP=1 -DFM_SYNTH_NES=1 -DFM_SYNTH_FM=1
 CPPFLAGS += $(SYNTHS)
 # the display input DGX-DI, as DGX is found: the managed component of the project the engine sits in, a component
@@ -62,7 +60,7 @@ HEADERS := $(wildcard $(ROOT)/include/*.h) $(wildcard $(ROOT)/src/*.h) $(wildcar
 # the tools that make or run scripts in Tcl: with the compiler of this DGX, built once here
 TCL_PYTHON = CC=$(CC) DGX_DIR=$(abspath $(DGX)) XDG_CACHE_HOME=$(abspath $(BUILD))/cache $(PYTHON)
 
-all: $(addprefix run-, $(TESTS)) run-rules run-sprites run-scenes run-explain run-dialog-rules run-talk-rules run-text-layout run-pack-rules run-palettes run-music-rules run-now-rules run-game-vars run-orient-rules run-keys-rules run-going-rules run-take-rules run-kinds run-translate run-translate-talks run-new run-build-of-game run-old-names run-new-names run-log-statement
+all: $(addprefix run-, $(TESTS)) run-sprites run-scenes run-strings-rules run-talk-rules run-text-layout run-pack-rules run-palettes run-music-rules run-now-rules run-game-vars run-orient-rules run-going-rules run-kinds run-translate run-translate-talks run-new run-build-of-game run-new-names run-log-statement
 
 $(BUILD)/dgx_ui/%.o: $(DGX_UI_ROOT)/src/%.c | $(BUILD)
 	@mkdir -p $(dir $@)
@@ -73,9 +71,6 @@ $(UI_LIB): $(UI_OBJS)
 
 # every test links it after the engine's sources: made before any of them, whatever the rule of each names
 $(addprefix $(BUILD)/,$(TESTS)): $(UI_LIB)
-
-run-rules:
-	$(PYTHON) -I test_anim_rules.py
 
 run-test_pack: $(BUILD)/test_pack
 	./$< $(BUILD)/test.pack
@@ -199,45 +194,20 @@ $(BUILD)/few.pack $(BUILD)/few_pack.h &: make_few_pack.py $(ROOT)/tools/dgx_ge_p
 $(BUILD)/test_glue: test_glue.c $(ROOT)/src/dgx_ge_glue.c $(ROOT)/src/dgx_ge_pack.c $(ENGINE_SRCS) $(BUILD)/test_pack.h $(BUILD)/few_pack.h $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) test_glue.c $(ROOT)/src/dgx_ge_glue.c $(ROOT)/src/dgx_ge_pack.c $(ENGINE_SRCS) $(DGX_SRCS) -lm -o $@
 
-# the engine on FreeRTOS (dgx_ge_freertos.h), over a board of the test's own (its sound, its clock, its pause): the
+# the engine on FreeRTOS (dgx_ge_pace.h) and the sound of a pack there, over a board of the test's own (its sound, its clock, its pause): the
 # test's stubs before DGX's (the mutex, the pause, the clock)
 FREERTOS_SRCS := $(ROOT)/src/dgx_ge_freertos.c $(FM_SYNTH_ROOT)/src/fm_synth_freertos.c $(FM_SYNTH_HOST_SRCS)
 FREERTOS_DEPS := $(FREERTOS_SRCS) $(wildcard stubs/*.h stubs/*/*.h) $(HEADERS)
 $(BUILD)/test_freertos: test_freertos.c $(FREERTOS_DEPS) $(ROOT)/src/dgx_ge_pack.c $(BUILD)/test_pack.h | $(BUILD)
 	$(CC) -Istubs $(CPPFLAGS) $(CFLAGS) test_freertos.c $(FREERTOS_SRCS) $(ROOT)/src/dgx_ge_pack.c -o $@ -pthread
 
-# the names the sound of the engine had up to 0.7: a program of them alone, with the headers of fm-synthesizer before
-# them and after; as C linked, as C and as C++ checked in the languages ESP-IDF builds in, no warning let by. The
-# synthesizers: none said, the chip alone (as dgx_ge_synths(chip) says it), all three
-OLD_NAMES_CPPFLAGS = -Istubs $(filter-out $(SYNTHS),$(CPPFLAGS))
-$(BUILD)/test_old_names: test_old_names.c $(FREERTOS_DEPS) | $(BUILD)
-	$(CC) $(OLD_NAMES_CPPFLAGS) $(CFLAGS) -Werror test_old_names.c $(FREERTOS_SRCS) -o $@ -pthread
-$(BUILD)/test_old_names_first: test_old_names.c $(FREERTOS_DEPS) | $(BUILD)
-	$(CC) -DNEW_NAMES=1 $(OLD_NAMES_CPPFLAGS) -DFM_SYNTH_CHIP=1 -DDGX_GE_SYNTH_CHIP=1 $(CFLAGS) -Werror test_old_names.c $(FREERTOS_SRCS) -o $@ -pthread
-$(BUILD)/test_old_names_last: test_old_names.c $(FREERTOS_DEPS) | $(BUILD)
-	$(CC) -DNEW_NAMES=2 $(OLD_NAMES_CPPFLAGS) $(SYNTHS) $(CFLAGS) -Werror test_old_names.c $(FREERTOS_SRCS) -o $@ -pthread
+# a header checked in the languages ESP-IDF builds in, no warning let by
+HEADER_C    = $(CC) -Wall -Wextra -Werror -Wno-unused-parameter -Wno-sign-compare -Istubs $(CPPFLAGS) -fsyntax-only
+HEADER_CXX  = $(CXX) -Wall -Wextra -Werror -Wno-unused-parameter -Wno-sign-compare -Wno-missing-field-initializers -Istubs $(CPPFLAGS) -x c++ -fsyntax-only
 
-OLD_NAMES_C    = $(CC) -Wall -Wextra -Werror -Wno-unused-parameter -Wno-sign-compare -Istubs $(CPPFLAGS) -fsyntax-only
-OLD_NAMES_CXX  = $(CXX) -Wall -Wextra -Werror -Wno-unused-parameter -Wno-sign-compare -Wno-missing-field-initializers -Istubs $(CPPFLAGS) -x c++ -fsyntax-only
-OLD_SYNTHS     = $(CC) -Wall -Wextra -Werror $(OLD_NAMES_CPPFLAGS) -std=gnu11 -fsyntax-only
-run-old-names: | $(BUILD)
-	@set -e; for as in "-DNEW_NAMES=0 test_old_names.c" "-DNEW_NAMES=1 test_old_names.c" "-DNEW_NAMES=2 test_old_names.c" \
-	    "-DNEW_NAMES=1 -DBACKWARDS test_old_names.c" "-DBACKWARDS test_old_names.c" test_old_names_anim.c "-DFROM_LAYOUT test_old_names_anim.c"; do \
-	    for std in gnu11 gnu23; do $(OLD_NAMES_C) -std=$$std $$as; done; \
-	    for std in gnu++20 gnu++26; do $(OLD_NAMES_CXX) -std=$$std $$as; done; \
-	done
-	@set -e; for from in "" -DBY_MIXER; do for name in CHIP NES; do \
-	    $(OLD_SYNTHS) $$from -DDGX_GE_SYNTH_$$name=1 -DFM_SYNTH_$$name=1 test_old_synths.c; \
-	    for others in "" -DFM_SYNTH_FM=1; do \
-	        ! $(OLD_SYNTHS) $$from -DDGX_GE_SYNTH_$$name=1 $$others test_old_synths.c 2> $(BUILD)/old_synths.txt || { echo "DGX_GE_SYNTH_$$name=1 alone is let by"; exit 1; }; \
-	        grep -q "#error.*write FM_SYNTH_$$name=1" $(BUILD)/old_synths.txt || { cat $(BUILD)/old_synths.txt; exit 1; }; \
-	    done; \
-	done; $(OLD_SYNTHS) $$from test_old_synths.c; $(OLD_SYNTHS) $$from -DDGX_GE_SYNTH_FM=1 test_old_synths.c; done
-	@echo "test_old_names.c, test_old_names_anim.c: ok in C and in C++; test_old_synths.c: ok"
-
-# a game on the names of fm-synthesizer: in C and in C++ its two files linked; then every header of the engine but those
-# of the old names, each before the headers of fm-synthesizer
-NEW_NAMES_HEADERS := $(filter-out dgx_ge_freertos.h dgx_ge_mixer.h dgx_ge_synth.h $(if $(DI),,dgx_ge_input_di.h),$(notdir $(wildcard $(ROOT)/include/*.h)))
+# a game on the names of fm-synthesizer: in C and in C++ its two files linked; then every header of the engine,
+# each before the headers of fm-synthesizer
+NEW_NAMES_HEADERS := $(filter-out $(if $(DI),,dgx_ge_input_di.h),$(notdir $(wildcard $(ROOT)/include/*.h)))
 $(BUILD)/dgx_ge_freertos.o: $(ROOT)/src/dgx_ge_freertos.c $(FREERTOS_DEPS) | $(BUILD)
 	$(CC) -Istubs $(CPPFLAGS) $(CFLAGS) -c $< -o $@
 run-new-names: $(BUILD)/dgx_ge_freertos.o
@@ -246,8 +216,8 @@ run-new-names: $(BUILD)/dgx_ge_freertos.o
 	$(CXX) $(CPPFLAGS) $(filter-out -std=%,$(CFLAGS)) -std=gnu++20 -Werror -x c++ test_new_names.c test_new_names_board.c -x none $< -o $(BUILD)/test_new_names_cxx
 	./$(BUILD)/test_new_names_cxx
 	@set -e; for h in $(NEW_NAMES_HEADERS); do \
-	    $(OLD_NAMES_C) $(DI_FLAGS) -std=gnu23 "-DENGINE_HEADER=\"$$h\"" test_new_names.c; \
-	    $(OLD_NAMES_CXX) $(DI_FLAGS) -std=gnu++26 "-DENGINE_HEADER=\"$$h\"" test_new_names.c; \
+	    $(HEADER_C) $(DI_FLAGS) -std=gnu23 "-DENGINE_HEADER=\"$$h\"" test_new_names.c; \
+	    $(HEADER_CXX) $(DI_FLAGS) -std=gnu++26 "-DENGINE_HEADER=\"$$h\"" test_new_names.c; \
 	done
 	@echo "test_new_names.c: ok in C and in C++, after each header of the engine"
 
@@ -257,11 +227,11 @@ $(BUILD)/test_scene: test_scene.c $(ENGINE_SRCS) $(HEADERS) | $(BUILD)
 $(BUILD)/test_frame: test_frame.c $(ENGINE_SRCS) $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) test_frame.c $(ENGINE_SRCS) $(DGX_SRCS) $(DGX)/src/fonts/GLCD5x7.c -lm -o $@
 
-# DGX's Tcl, built once into a library (the Tcl part below): an actor of a kind of Tcl steps by its light context, so
-# each test of the actors links it
+# DGX's Tcl, built once into a library (the Tcl part below): an actor steps by its light context, so each
+# test of the actors links it
 TCL_OBJS  := $(patsubst $(DGX_ROOT)/src/tcl/%.c,$(BUILD)/dgx_tcl/%.o,$(DGX_HOST_SRCS_TCL))
 TCL_LIB   := $(BUILD)/libdgx_tcl.a
-# the scripts: what draws from pockets and lays into the world goes with them; the Tcl library for a kind of Tcl
+# the scripts: what draws from pockets and lays into the world goes with them, and the Tcl library
 ANIM_SRCS := $(ROOT)/src/dgx_ge_anim.c $(ROOT)/src/dgx_ge_mask.c $(ROOT)/src/dgx_ge_pockets.c $(ROOT)/src/dgx_ge_world.c $(ROOT)/src/dgx_ge_cells.c $(ROOT)/src/dgx_ge_links.c $(ROOT)/src/dgx_ge_graph.c $(ROOT)/src/dgx_ge_game.c $(ROOT)/src/dgx_ge_timers.c $(ROOT)/src/dgx_ge_save.c $(TCL_LIB)
 
 # the whole engine that plays packs, with its commands of Tcl, built once into a library of the tests' flags: what a test
@@ -297,7 +267,7 @@ $(BUILD):
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all clean run-log-statement run-old-names run-new-names run-rules run-explain run-dialog-rules run-talk-rules run-text-layout run-pack-rules run-music-rules run-now-rules run-game-vars run-palettes run-orient-rules run-build-of-game
+.PHONY: all clean run-log-statement run-new-names run-strings-rules run-talk-rules run-text-layout run-pack-rules run-music-rules run-now-rules run-game-vars run-palettes run-orient-rules run-build-of-game
 
 # dgx_ge_now_events of project_include.cmake, by cmake -P
 run-now-rules:
@@ -313,34 +283,25 @@ run-palettes: | $(BUILD)
 run-text-layout: $(BUILD)/text_lay
 	DGX=$(DGX) $(PYTHON) -I test_text_layout.py $(BUILD)/text_lay
 
-run-dialog-rules:
-	$(TCL_PYTHON) -I test_dialog_rules.py
+# strings, their translations and letters, the text fields
+run-strings-rules: | $(BUILD)
+	$(TCL_PYTHON) -I test_strings_rules.py
 
 # dialogs in Tcl, as the packer makes them
 run-talk-rules: | $(BUILD)
 	$(TCL_PYTHON) -I test_talk_rules.py
 
-# the game's variables in the tools: the packer, scripts, dialogs, the explainer
+# the game's variables in the tools: the packer, scripts, dialogs
 run-game-vars: | $(BUILD)
-	$(PYTHON) -I test_game_vars.py
+	$(TCL_PYTHON) -I test_game_vars.py
 
-run-explain:
-	$(PYTHON) -I test_explain.py
-# an actor's orientation in the tools: rotate and rotation of scripts, a dialog's condition, the explainer, the packer
-run-orient-rules:
-	$(PYTHON) -I test_orient_rules.py
+# an actor's orientation in the packer: a show, a crowd
+run-orient-rules: | $(BUILD)
+	$(TCL_PYTHON) -I test_orient_rules.py
 
-# the keys rules in the tools: key(), fresh(), pressed(), image, in() of expressions, keys blocks, the explainer
-run-keys-rules:
-	$(PYTHON) -I test_keys_rules.py
-
-# tints and transitions in the tools: the step tint, an exit's time in the graph
-run-going-rules:
-	$(PYTHON) -I test_going_rules.py
-
-# what is done with a thing taken, in the tools: take on of an animation
-run-take-rules:
-	$(PYTHON) -I test_take_rules.py
+# a graph of scenes in the packer: its exits, their time, the rules of its maps
+run-going-rules: | $(BUILD)
+	$(TCL_PYTHON) -I test_going_rules.py
 
 # kinds whose scripts are Tcl: the packer compiles them with the compiler of DGX, which it builds into the cache of the
 # tests; the pack of kinds/ in build/kinds/. The kinds shown in the documents of docs/ are packed with them, then played
@@ -358,7 +319,7 @@ run-build-of-game:
 	CC=$(CC) $(PYTHON) -I test_build.py
 
 run-sprites: | $(BUILD)
-	$(PYTHON) -I test_sprites.py
+	$(TCL_PYTHON) -I test_sprites.py
 
 $(BUILD)/test_world: test_world.c pack_scripts.h $(SCRIPTED) $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) test_world.c $(SCRIPTED) -lm -o $@
@@ -427,8 +388,8 @@ $(BUILD)/test_chase: test_chase.c $(ROOT)/src/dgx_ge_chase.c $(ROOT)/src/dgx_ge_
 	$(CC) $(CPPFLAGS) $(CFLAGS) test_chase.c $(ROOT)/src/dgx_ge_chase.c $(ROOT)/src/dgx_ge_pack.c $(ENGINE_SRCS) $(DGX_SRCS) -lm -o $@
 
 # the walker moves an actor bound to it: the scripts go with it
-$(BUILD)/test_walk: test_walk.c $(ROOT)/src/dgx_ge_walk.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(HEADERS) | $(BUILD)
-	$(CC) $(CPPFLAGS) $(CFLAGS) test_walk.c $(ROOT)/src/dgx_ge_walk.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c -lm -o $@
+$(BUILD)/test_walk: test_walk.c $(ROOT)/src/dgx_ge_walk.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_ask.c $(ROOT)/src/dgx_ge_pack.c $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) test_walk.c $(ROOT)/src/dgx_ge_walk.c $(ANIM_SRCS) $(ROOT)/src/dgx_ge_ask.c $(ROOT)/src/dgx_ge_pack.c -lm -o $@
 
 $(BUILD)/test_walk_bind: test_walk_bind.c pack_scripts.h $(ROOT)/src/dgx_ge_walk.c $(SCRIPTED) $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) test_walk_bind.c $(ROOT)/src/dgx_ge_walk.c $(SCRIPTED) -lm -o $@
@@ -454,8 +415,8 @@ $(BUILD)/music/music.pack $(BUILD)/music/music_pack.h $(BUILD)/music/music.sound
 $(BUILD)/test_music: test_music.c pack_scripts.h $(FM_SYNTH_HOST_SRCS) $(SCRIPTED) $(BUILD)/music/music_pack.h $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) -I$(BUILD)/music $(CFLAGS) test_music.c $(FM_SYNTH_HOST_SRCS) $(SCRIPTED) -lm -o $@
 
-run-music-rules:
-	$(PYTHON) -I test_music.py
+run-music-rules: | $(BUILD)
+	$(TCL_PYTHON) -I test_music.py
 	$(PYTHON) -I test_synths.py
 
 $(BUILD)/test_input: test_input.c $(ROOT)/src/dgx_ge_input.c $(DI_SRCS) $(HEADERS) | $(BUILD)
@@ -506,6 +467,7 @@ $(BUILD)/scripted/%.o: $(BUILD)/%.c $(HEADERS) $(TCL_GEN) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) $(CFLAGS) -c $< -o $@
 
 $(SCRIPTED_LIB): $(SCRIPTED_OBJS)
+	rm -f $@ # a source that is gone leaves none of its functions here
 	$(AR) rcs $@ $^
 
 $(TCL_LIB): $(TCL_OBJS)
@@ -559,25 +521,21 @@ $(HELLO_FILES) &: make_hello.py $(shell find $(HELLO_DATA) -type f) $(PACK_TOOLS
 	mkdir -p $(BUILD)/hello
 	$(TCL_PYTHON) -I make_hello.py $(HELLO_DATA)/hello.json $(BUILD)/hello
 
-TCL_ACTOR_SRCS := $(ROOT)/src/dgx_ge_scripts.c $(ROOT)/src/dgx_ge_shots.c $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(ROOT)/src/dgx_ge_input.c
+TCL_ACTOR_SRCS := $(ROOT)/src/dgx_ge_scripts.c $(ROOT)/src/dgx_ge_shots.c $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_ask.c $(ROOT)/src/dgx_ge_pack.c $(ROOT)/src/dgx_ge_input.c
 TCL_ACTOR_DEPS := test_tcl_actor.c test_tcl.h trace.h $(TCL_ACTOR_SRCS) $(BUILD)/test_pack.h $(TCL_GEN) tcl_game.h $(GAME_GEN) $(HELLO_FILES) $(ROOT)/src/dgx_ge_script.h $(HEADERS)
 TCL_ACTOR_CC    = $(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) -I$(BUILD)/hello -I. $(CFLAGS) test_tcl_actor.c $(BUILD)/tcl_game_desc.c $(TCL_ACTOR_SRCS) -lm
 TCL_ACTOR_ARGS := $(BUILD)/tcl_hop.dgxt $(BUILD)/tcl_hop.procs $(BUILD)/tcl_big.dgxt $(BUILD)/test.pack $(BUILD)/hello/hello.pack traces/actor.txt
 $(BUILD)/test_tcl_actor: $(TCL_ACTOR_DEPS) | $(BUILD)
 	$(TCL_ACTOR_CC) -o $@
-# the same with no machine of .anim, as a game whose scripts are all in Tcl is built (CONFIG_DGX_GE_ANIM=n)
-$(BUILD)/test_tcl_actor_alone: $(TCL_ACTOR_DEPS) | $(BUILD)
-	$(TCL_ACTOR_CC) -DDGX_GE_ANIM=0 -o $@
-
-run-test_tcl_actor run-test_tcl_actor_alone: run-%: $(BUILD)/% $(TCL_ACTOR_ARGS)
+run-test_tcl_actor: run-%: $(BUILD)/% $(TCL_ACTOR_ARGS)
 	./$< $(TCL_ACTOR_ARGS)
 
 # the scripts of tcl_parity.tcl by tapes, against the recorded trace (trace.h)
 $(BUILD)/tcl_parity.dgxt $(BUILD)/tcl_parity.procs &: tcl_parity.tcl tcl_parity.tcmd tcl_game.tcmd $(TCMDS) $(TCLC) | $(BUILD)
 	$(TCLC) $(addprefix -c ,$(TCMDS)) -c tcl_parity.tcmd -c tcl_game.tcmd -g -p $(BUILD)/tcl_parity.procs -o $(BUILD)/tcl_parity.dgxt tcl_parity.tcl
 
-$(BUILD)/test_tcl_parity: test_tcl_parity.c test_tcl.h $(ENGINE_SRCS) $(ROOT)/src/dgx_ge_tiles.c $(BUILD)/test_pack.h $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(ROOT)/src/dgx_ge_input.c $(TCL_GEN) tcl_game.h $(GAME_GEN) tcl_parity_kind.h trace.h $(ROOT)/src/dgx_ge_script.h $(HEADERS) | $(BUILD)
-	$(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) -I. $(CFLAGS) test_tcl_parity.c $(BUILD)/tcl_game_desc.c $(ENGINE_SRCS) $(ROOT)/src/dgx_ge_tiles.c $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(ROOT)/src/dgx_ge_input.c $(DGX_SRCS) -lm -o $@
+$(BUILD)/test_tcl_parity: test_tcl_parity.c test_tcl.h $(ENGINE_SRCS) $(ROOT)/src/dgx_ge_tiles.c $(BUILD)/test_pack.h $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_ask.c $(ROOT)/src/dgx_ge_pack.c $(ROOT)/src/dgx_ge_input.c $(TCL_GEN) tcl_game.h $(GAME_GEN) tcl_parity_kind.h trace.h $(ROOT)/src/dgx_ge_script.h $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) -I. $(CFLAGS) test_tcl_parity.c $(BUILD)/tcl_game_desc.c $(ENGINE_SRCS) $(ROOT)/src/dgx_ge_tiles.c $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_ask.c $(ROOT)/src/dgx_ge_pack.c $(ROOT)/src/dgx_ge_input.c $(DGX_SRCS) -lm -o $@
 
 run-test_tcl_parity: $(BUILD)/test_tcl_parity $(BUILD)/tcl_parity.dgxt $(BUILD)/tcl_parity.procs $(BUILD)/test.pack traces/parity.txt
 	./$(BUILD)/test_tcl_parity $(BUILD)/tcl_parity.dgxt $(BUILD)/tcl_parity.procs $(BUILD)/test.pack traces/parity.txt
@@ -591,7 +549,7 @@ $(SCRIPTS_PACKS) &: make_scripts_pack.py lamp.tcmd $(shell find kinds -type f) $
 $(BUILD)/lamp_tcl.h $(BUILD)/lamp_tcl.c &: lamp.tcmd $(TCLC) | $(BUILD)
 	$(TCLC) -H $< -o $(BUILD)/lamp_tcl
 
-SCRIPTS_SRCS := $(ROOT)/src/dgx_ge_scripts.c $(ROOT)/src/dgx_ge_dialog.c $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_expr.c $(ROOT)/src/dgx_ge_pack.c $(ROOT)/src/dgx_ge_input.c
+SCRIPTS_SRCS := $(ROOT)/src/dgx_ge_scripts.c $(ROOT)/src/dgx_ge_dialog.c $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_ask.c $(ROOT)/src/dgx_ge_pack.c $(ROOT)/src/dgx_ge_input.c
 
 # test_now with a queue of 2
 $(BUILD)/test_now_2: test_now.c pack_scripts.h $(SCRIPTS_SRCS) $(TCL_GEN) $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
@@ -601,7 +559,7 @@ $(BUILD)/test_now_2: test_now.c pack_scripts.h $(SCRIPTS_SRCS) $(TCL_GEN) $(BUIL
 $(BUILD)/test_scripts: test_scripts.c test_tcl.h $(SCRIPTS_SRCS) $(TCL_GEN) $(BUILD)/lamp_tcl.h $(BUILD)/lamp_tcl.c $(SCRIPTS_PACKS) $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) -DDGX_GE_ACTOR_CELLS=5 -I$(BUILD)/scripts $(CFLAGS) test_scripts.c $(BUILD)/lamp_tcl.c $(SCRIPTS_SRCS) -lm -o $@
 
-# dialogs in Tcl beside the same of .dlg, and what ends one; the actors keep as many local variables as the pack needs
+# dialogs played against the recorded trace (trace.h), and what ends one; the actors keep as many local variables as the pack needs
 $(BUILD)/talk_tcl/talks.pack $(BUILD)/talk_tcl/talks_pack.h &: make_talks_pack.py $(ROOT)/tools/dgx_ge_dialog_tcl.py $(ROOT)/tools/dgx_ge_anim_tcl.py $(PACK_TOOLS) $(wildcard $(ROOT)/src/tcl/*.tcmd) | $(BUILD)
 	$(TCL_PYTHON) -I make_talks_pack.py $(BUILD)/talk_tcl
 
@@ -644,13 +602,9 @@ run-translate: $(BUILD)/test_translate $(BUILD)/test_tcl_parity $(TRANSLATED) $(
 	./$(BUILD)/test_translate $(BUILD)/translate traces/translated.txt
 	./$(BUILD)/test_tcl_parity $(BUILD)/translate/tcl_parity.dgxt $(BUILD)/translate/tcl_parity.procs $(BUILD)/test.pack traces/parity.txt
 
-# every source of the engine compiled, no more than checked, with a log that is a statement as ESP-IDF's is, with the Tcl
-# of the engine and without, and with no machine of actors but that of Tcl; the touch of the display only with DGX-DI, as its test
+# every source of the engine compiled with a log that is a statement as ESP-IDF's is, and with nothing in it that nobody
+# calls; the touch of the display only with DGX-DI, as its test
 LOG_SRCS  := $(filter-out $(if $(DI),,%/dgx_ge_di.c),$(wildcard $(ROOT)/src/*.c))
 LOG_FLAGS  = -include log_statement.h -Iboard_stub $(DI_FLAGS) $(CFLAGS)
-LOG_CHECK  = $(LOG_FLAGS) -fsyntax-only $(LOG_SRCS)
-# the last is compiled whole: a check of the syntax alone does not tell of the functions nobody calls
 run-log-statement: $(TCL_GEN)
-	$(CC) -Istubs $(CPPFLAGS) $(TCL_CPPFLAGS) $(LOG_CHECK)
-	$(CC) -Istubs $(filter-out -DDGX_GE_TCL=1,$(CPPFLAGS)) $(LOG_CHECK)
-	for f in $(LOG_SRCS); do $(CC) -Istubs $(CPPFLAGS) -DDGX_GE_ANIM=0 $(TCL_CPPFLAGS) $(LOG_FLAGS) -Werror=unused -S -o /dev/null $$f || exit 1; done
+	for f in $(LOG_SRCS); do $(CC) -Istubs $(CPPFLAGS) $(TCL_CPPFLAGS) $(LOG_FLAGS) -Werror=unused -S -o /dev/null $$f || exit 1; done

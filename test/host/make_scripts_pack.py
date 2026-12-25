@@ -1,9 +1,9 @@
 """
-The packs of test_scripts.c, whose scripts are Tcl (dgx_ge_scripts.h). scripts.pack is the document of kinds/, a kind of
-.anim and one of Tcl, with two more: a mouse that reads and gives the params of the cat by their names, and a slider, the
-control of a page of settings. changed.pack is the same with another constant in a script. own.pack has a command of the
-game's own (lamp.tcmd). ruled.pack is a graph of scenes whose maps have rules in Tcl. The rest are packs a game cannot run: the top of their scripts ends with an error, waits, or
-never ends.
+The packs of test_scripts.c (dgx_ge_scripts.h). scripts.pack is the document of kinds/ with two more: a mouse that reads
+and gives the params of the cat by their names, and a slider, the control of a page of settings. changed.pack is the same
+with another constant in a script. own.pack has a command of the game's own (lamp.tcmd). ruled.pack is a graph of scenes
+whose maps have rules. The rest are packs a game cannot run: the top of their scripts ends with an error, waits, or never
+ends.
 """
 import os
 import shutil
@@ -35,6 +35,13 @@ oo::class create SLIDER {
     variable value least most step
     constructor {} {set value 0; set least -2; set most 100000; set step 2}
     method rest {} {frame CAT_SIT 100; hold}
+}
+"""
+
+PAGE = """enum role game
+
+oo::class create page {
+    method start {} {setting "Lives" SLIDER lives; choose game}
 }
 """
 
@@ -107,7 +114,7 @@ def whole(name, changes=()):
     folder = document(name, changes)
     pack.add_sprites(os.path.join(folder, "kinds.json"))
     pack.add_kinds([("MOUSE", written(f"{name}/MOUSE.tcl", MOUSE)), ("SLIDER", written(f"{name}/SLIDER.tcl", SLIDER))])
-    pack.add_dialog('dialog page\nchoose game\n    "Lives" control SLIDER game_var.lives\n')
+    pack.add_dialogs([written(f"{name}/dialogs/page.tcl", PAGE)])
     pack.write(os.path.join(out, name + ".pack"), os.path.join(out, name + "_pack.h"))
 
 

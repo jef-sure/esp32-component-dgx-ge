@@ -20,8 +20,6 @@ from collections import Counter, namedtuple
 
 MAGIC = 0x4E414744  # "DGAN"
 VERSION = 14
-NAMES_MAGIC = 0x4E504744  # "DGPN": the blob PARAM_NAMES (include/dgx_ge_pack.h)
-NAMES_VERSION = 1
 WHEN_GROUP = 0x80  # DGX_GE_ANIM_RULE_GROUP: the source of a rule is a group
 TAKE = {"pockets": 1, "hand": 2, "search": 3}  # DGX_GE_TAKE_*
 SCRIPTS_MAX = 255
@@ -660,20 +658,10 @@ def later_of(doc, folder):
     for name in sorted(os.listdir(dialogs)) if os.path.isdir(dialogs) else []:
         if name.endswith(".tcl"):
             talks.append(name[:-4])
-        elif name.endswith(".dlg"):
-            with open(os.path.join(dialogs, name), encoding="utf-8") as f:
-                talks += re.findall(r"^\s*dialog\s+(\w+)", f.read(), flags=re.M)[:1]
     scenes = doc.get("scenes", [])
     return {"talk": talks, "timer": [t["name"] for t in doc.get("timers", [])],
             "exit": [ex["name"] for of in scenes + doc.get("maps", []) for ex in of.get("exits", []) if not ex.get("edge")] if doc.get("graph") else [],
             "music": doc.get("music", []) + [sc["music"] for sc in scenes if isinstance(sc.get("music"), str) and sc["music"] not in ("", "stop")]}
-
-
-def named_in(texts):
-    """The timers and the musics scripts of .anim name: a pack gets them as those are made (assemble of dgx_ge_anim.py)."""
-    text = "\n".join(line.split("#")[0] for t in texts for line in t.splitlines())
-    return {"timer": re.findall(r"\btimer\s*\(\s*([A-Za-z_]\w*)", text) + re.findall(r"^\s*timer\s+\w+\s+([A-Za-z_]\w*)", text, flags=re.M),
-            "music": [n for n in re.findall(r"^\s*music\s+([A-Za-z_]\w*)", text, flags=re.M) if n not in ("stop", "volume")]}
 
 
 class Scripts:
@@ -734,15 +722,6 @@ class Scripts:
                     why[word, name] = PROMISED
         return {**names, "const": pack.constants, "game": [n for n, _ in pack.variables], "why": why}
 
-    def params(self, pack, texts):
-        """
-        The params of the kinds, {kind: names}, for the kinds of .anim of these texts that are made next: all have their
-        numbers in the pack, but not yet the timers and musics that only those texts name.
-        """
-        named = named_in(texts)
-        module = self._module(pack, self._names(pack, False, {word: given + named.get(word, []) for word, given in self.later.items()}))
-        return {kind: [n for n, _ in module.procs.classes[kind].variables] for kind, _ in self.kinds}
-
     def _module(self, pack, names, lines=None):
         """The scripts compiled with these names, each kind and each dialog a class of its file."""
         from dgx_ge_talk import misplaced
@@ -795,7 +774,7 @@ class Scripts:
 
     @staticmethod
     def _talks(names, pack):
-        """The dialogs take may name: those of the scripts, and any blob, as the talk of .anim does."""
+        """The dialogs take may name: those of the scripts, and any blob."""
         return {**{n: i for i, (n, _) in enumerate(pack.blobs)}, **names["talk"]}
 
     @staticmethod
@@ -817,30 +796,11 @@ class Scripts:
         """How many variables of its own each dialog has: its params, kept as an actor's."""
         return [len(self.module.procs.classes[name].variables) for name, _ in self.dialogs]
 
-    def param_names(self, pack):
-        """
-        The blob PARAM_NAMES: the names of the params of the kinds of .anim, whose own blobs do not have them, for its and
-        appear -with of these scripts; None when none of them has params.
-        """
-        tcl, blobs = {kind for kind, _ in self.kinds}, {n: i for i, (n, _) in enumerate(pack.blobs)}
-        named = sorted((blobs[name], params) for name, _, _, params in pack.anims if params and name not in tcl)
-        if not named:
-            return None
-        rows, names, at = b"", b"", 8 + 4 * len(named)
-        size = at + sum(len(p.encode()) + 1 for _, params in named for p in params)
-        if size > 65535:
-            raise ValueError(f"the names of the params of the kinds of .anim take {size} bytes: 65535 at most in a pack with kinds of Tcl")
-        for number, params in named:
-            rows += struct.pack("<HH", number, at + len(names))
-            names += b"".join(p.encode() + b"\0" for p in params)
-        return struct.pack("<IHH", NAMES_MAGIC, NAMES_VERSION, len(named)) + rows + names
-
     def header(self, prefix):
         """The lines of the header for the build of the game: the cells of a script, the commands the firmware keeps."""
         cells = cells_of([kind for kind, _ in self.kinds], [name for name, _ in self.dialogs], self.module, self.commands)
         commands = sorted(u.split(" ", 1)[1] for u in self.module.used if u.startswith(("command ", "core ")))
-        return [f"#define {prefix}_ACTOR_CELLS {cells}", f'#define {prefix}_TCL_COMMANDS "{",".join(commands)}"', "#if !DGX_GE_TCL",
-                '#error "the scripts of this pack are in Tcl, the build runs none: CONFIG_DGX_GE_TCL=y"',
-                f"#elif DGX_GE_ACTOR_CELLS < {prefix}_ACTOR_CELLS",
+        return [f"#define {prefix}_ACTOR_CELLS {cells}", f'#define {prefix}_TCL_COMMANDS "{",".join(commands)}"',
+                f"#if DGX_GE_ACTOR_CELLS < {prefix}_ACTOR_CELLS",
                 f'#error "the scripts of this pack have {cells} local variables, the build keeps fewer (DGX_GE_ACTOR_CELLS): '
                 'dgx_ge_params_of_pack(<this header>) in the game\'s main/CMakeLists.txt"', "#endif", ""]

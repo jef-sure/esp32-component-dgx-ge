@@ -213,7 +213,7 @@ static bool played(const char *kind, int blob, int script, int event)
     int                     music = -1;
     const fm_synth_output_t sound = {.ctx = &music, .music_now = music_now};
 
-    if (!k || !k->is_tcl) return fprintf(stderr, "%s: not a kind\n", kind), false;
+    if (!k) return fprintf(stderr, "%s: not a kind\n", kind), false;
     dgx_ge_expr_sound = &sound;
     begins(&now, k, script);
     errors = 0;

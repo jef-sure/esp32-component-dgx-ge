@@ -10,100 +10,58 @@ extern "C" {
 #include "dgx_ge_input.h"
 #include "dgx_ge_sound.h"
 #include "dgx_ge_types.h"
-#if DGX_GE_TCL
 #include "dgx_tcl.h"
-#endif
-
-/*
- * The machine of the scripts in .anim, the bytecode of the blobs of versions 11 to 13: 1 there is one, 0 none, for a game
- * whose scripts are all in Tcl; its kinds of .anim are then refused. One value for the whole build, the engine's and the
- * game's (CONFIG_DGX_GE_ANIM; a build that says nothing has it).
- */
-#ifndef DGX_GE_ANIM
-#define DGX_GE_ANIM 1
-#endif
-#if !DGX_GE_ANIM && !DGX_GE_TCL
-#error "DGX_GE_ANIM 0 is for a build with scripts in Tcl (DGX_GE_TCL 1): this one has no machine of actors"
-#endif
 
 /*
  * Animation: scripts and the rules of passing from one to another.
  *
- * A script is a little program of frames, written as text and put into the
- * pack by tools/dgx_ge_anim.py (see there for the language). A frame is a
- * picture shown for a time; between frames the script moves its actor, turns
+ * A script is a method of a class in Tcl, a class a kind, compiled into the
+ * pack by the packer (docs/animation-en.md tells of its commands). A frame is
+ * a picture shown for a time; between frames the script moves its actor, turns
  * it round (flip) or by quarter turns (rotate), sets its speed, tells the game
  * something. Time is real time: an
  * actor is moved on to a moment, and every step whose time has come is made,
  * so a slow frame rate shows fewer pictures but the same way travelled.
  *
- * Scripts are entry points; labels inside them are only places to go to. The
- * script an actor is in is the one it was last started at or sent to by name.
+ * The script an actor is in is the one it was last started at or sent to by name.
  *
  * Passing between scripts is a matrix: for a script and an event, the script
  * to go to and when: at once, at the next branch point of the script, or at
  * its end. An empty cell: the event means nothing there. Nothing else decides;
- * conditions are the game's, checked before it sends an event, or the keys
- * rules' of a script, which send events by the buttons (dgx_ge_actor_control).
+ * conditions are the game's, checked before it sends an event, or those of the
+ * rules of keys of a script, which send events by the buttons (dgx_ge_actor_control).
  *
  * Params: numbers every actor keeps for itself (lives, what it is doing),
  * declared with the scripts, with the values they start with; scripts set and
  * change them, the game reads them by the numbers the pack gives. What they
- * mean is the game's. A param is a whole number of 32 bits (a moment of the
- * clock in seconds holds as long as the clock: dgx_ge_param); the values it
- * starts with are of 16, as the pack keeps them.
+ * mean is the game's. A param is a whole number of 32 bits.
  *
- * The blob ("DGAN"), little-endian, read where it lies:
- *
- *   header   20 bytes: "DGAN", version, scripts, events, params, size of code u16,
- *            rules u16 (of the matrix);
- *            pockets u8 (places a character has), stack u8 (how many of the kind
- *            go into one place, 0 as 1), keys u16: where in the code the table of
- *            the keys rules lies + 1 (0 none; a blob made before them has 0): a
- *            u16 a script, where its rules begin in the code + 1, 0 none; when
- *            the code goes on past that table, a u16 after it: where the take
- *            rules lie + 1 (0 none): count u8, then each 6 bytes, the event u8,
- *            how u8 (DGX_GE_TAKE_*), the point u8 (0xFF none), the event for
- *            the taker u8 (0xFF none), the talk u16 (a blob, 0xFFFF none)
- *   scripts  2 bytes each: where in the code the script begins
- *   params   2 bytes each: the value it starts with
- *   matrix   the rules as written (on), 4 bytes each, each once, sorted by
- *            event and then source (the scripts, then the groups): event u8,
- *            source u8 (a script, or a group with DGX_GE_ANIM_RULE_GROUP in
- *            when), target script + 1 u8, when u8 (DGX_GE_WHEN_*, and
- *            DGX_GE_ANIM_RULE_GROUP); then the groups the rules name, each the
- *            bits of its scripts, (scripts + 7) / 8 bytes (script s: bit s & 7
- *            of byte s >> 3), as many as one more than the highest group a rule
- *            names (none when no rule names one). A script on an event goes
- *            where the first of the event's rules that names it, by itself or
- *            in a group, says (they all say the same); none: the event means
- *            nothing there. Blobs made before are read as they were: version
- *            12 (0.7.6) a rule a cell, script u8, event u8, target + 1 u8,
- *            when u8, sorted by script and then event, no groups; version 11
- *            (before 0.7.6) the code's size u32 in the header, and a matrix of
- *            every cell, scripts * events of 2 bytes, target + 1 (0 empty),
- *            when
- *   code     the steps, see dgx_ge_anim.c
- *
- * A kind of Tcl is a blob of version 14, which dgx_ge_anim_open_tcl opens: its scripts are methods of a class of a
- * module of bytecode, and the blob has their numbers there, as dgx_tclc -p tells them, in place of code. The numbers
- * little-endian too, read a byte at a time, so it may lie at any address; the parts each right after the one before:
+ * The blob ("DGAN", dgx_ge_anim_open_tcl opens it): the scripts are methods of a class of a module of bytecode, and the
+ * blob has their numbers there, as dgx_tclc -p tells them. The numbers little-endian, read a byte at a time, so it may
+ * lie at any address; the parts each right after the one before:
  *
  *   header    28 bytes: "DGAN", version, scripts, events (of the pack), params, rules, groups u16, pockets u8, stack u8
- *             (as above), class u16, event names u16 (how many events the file of the class names), takes u16, keys u8
+ *             (places a character has; how many of the kind go into one place, 0 as 1), class u16, event names u16 (how many events the file of the class names), takes u16, keys u8
  *             (1: there is the table of the keys rules), three bytes of 0
  *   methods   2 bytes a script: the number of its method, a procedure of the module
  *   keys      2 bytes a script, only when the header says so: the number of the method of its keys rules + 1, 0 none
  *   initial   4 bytes a param: the value it starts with
- *   rules     as the matrix of version 13: the rules, 4 bytes each, then the groups, (scripts + 7) / 8 bytes each
+ *   rules     of the matrix, 4 bytes each, each once, sorted by event and then source (the scripts, then the groups):
+ *             event u8, source u8 (a script, or a group with DGX_GE_ANIM_RULE_GROUP in when), target script + 1 u8,
+ *             when u8 (DGX_GE_WHEN_*, and DGX_GE_ANIM_RULE_GROUP); then the groups the rules name, each the bits of its
+ *             scripts, (scripts + 7) / 8 bytes (script s: bit s & 7 of byte s >> 3). A script on an event goes where the
+ *             first of the event's rules that names it, by itself or in a group, says (they all say the same); none:
+ *             the event means nothing there
  *   event_of  1 byte an event name: the pack's number of the event that has this number in the file of the class
- *   takes     the take rules, 6 bytes each, as above
+ *   takes     the take rules, 6 bytes each: the event u8, how u8 (DGX_GE_TAKE_*), the point u8 (0xFF none), the event
+ *             for the taker u8 (0xFF none), the talk u16 (a blob, 0xFFFF none)
  *   names     of the params, by their numbers, each with a 0 after it
+ *
+ * The blobs of engines before 0.9 (versions 11 to 13, the bytecode of .anim) are refused: the pack is made again.
  */
-#define DGX_GE_ANIM_MAGIC       0x4E414744u /* "DGAN" */
-#define DGX_GE_ANIM_VERSION     13u
-#define DGX_GE_ANIM_TCL_VERSION 14u
-/* In the when of a rule of the blob (version 13, 14): its source is a group, by its number among those after the rules. */
+#define DGX_GE_ANIM_MAGIC   0x4E414744u /* "DGAN" */
+#define DGX_GE_ANIM_VERSION 14u
+/* In the when of a rule of the blob: its source is a group, by its number among those after the rules. */
 #define DGX_GE_ANIM_RULE_GROUP 0x80u
 
 /* How many points an actor holds things at (carry): a sword and a shield. */
@@ -133,23 +91,21 @@ extern "C" {
 #define DGX_GE_ANIM_PARAMS 4
 #endif
 
-#if DGX_GE_TCL
-/* The cells of the light context of an actor of a kind of Tcl: the local variables its methods may have, 5 bytes each. */
+/* The cells of the light context of an actor: the local variables its methods may have, 5 bytes each. */
 #ifndef DGX_GE_ACTOR_CELLS
 #define DGX_GE_ACTOR_CELLS 4
 #endif
-/* The hits a script of Tcl may say in one step (hit), kept in the actor, 10 bytes each; one more is an error of Tcl. */
+/* The hits a script may say in one step (hit), kept in the actor, 10 bytes each; one more is an error of Tcl. */
 #ifndef DGX_GE_ANIM_HITS
 #define DGX_GE_ANIM_HITS 4
 #endif
 #if DGX_GE_ANIM_HITS < 1 || DGX_GE_ANIM_HITS > 255
 #error "DGX_GE_ANIM_HITS: 1 to 255"
 #endif
-#endif
 
 /*
  * A whole number as a param keeps it: within its 32 bits, the nearest limit
- * beyond them (add, a hit's damage stop there instead of overflowing).
+ * beyond them (a hit's damage stops there instead of overflowing).
  */
 static inline int32_t dgx_ge_param(int64_t v)
 {
@@ -163,57 +119,38 @@ typedef enum {
 } dgx_ge_when_t;
 
 typedef struct {
-    const uint8_t *base;
-    uint16_t       scripts, events, params;
-    uint16_t       rules;   /* of the matrix kept as rules (versions 12 to 14), 4 bytes each; 0 of a full one (11) */
-    bool           sparse;  /* the matrix as rules (12 to 14), not every cell (11) */
-    uint8_t        version; /* of the blob: 13, or 12 and 11 made before; 14 of a kind of Tcl */
-    uint8_t        group_bytes;  /* of a group of the rules (version 13, 14): (scripts + 7) / 8 */
-    uint16_t       group_count;  /* the groups the rules name (version 13, 14), 0 none */
-    const uint8_t *groups;       /* their bits, after the rules: NULL none */
-    uint16_t       id;      /* the kind it is: its blob in the pack (dgx_ge_kind), 0xFFFF not known */
-    uint8_t        pockets; /* places for things of a character, 0 none */
-    uint8_t        stack;   /* how many of a thing of this kind go into one place */
-    uint32_t       code_size;
-    const uint8_t *table, *initial, *matrix, *code;
-    const uint8_t *tables;      /* its constant tables, after the code (table name 1 2 3): NULL none */
-    const uint8_t *keys;        /* its keys rules by script (dgx_ge_actor_control), in the code: NULL none */
-    const uint8_t *takes;       /* what is done with one of it taken (take on), in the code (of a kind of Tcl in its blob, without their count): NULL none */
-    uint32_t       tables_size;
-#if DGX_GE_TCL
-    /* A kind of Tcl (dgx_ge_anim_open_tcl): a class of a module, whose methods are the scripts; code is NULL. The parts lie in its blob, any address */
-    bool                  is_tcl;
+    const uint8_t        *base;
+    uint16_t              scripts, events, params;
+    uint16_t              rules;       /* of the matrix, 4 bytes each */
+    uint8_t               group_bytes; /* of a group of the rules: (scripts + 7) / 8 */
+    uint16_t              group_count; /* the groups the rules name, 0 none */
+    const uint8_t        *groups;      /* their bits, after the rules: NULL none */
+    uint16_t              id;          /* the kind it is: its blob in the pack (dgx_ge_kind), 0xFFFF not known */
+    uint8_t               pockets;     /* places for things of a character, 0 none */
+    uint8_t               stack;       /* how many of a thing of this kind go into one place */
+    const uint8_t        *matrix;
+    const uint8_t        *takes;       /* what is done with one of it taken (take): NULL none */
+    uint16_t              take_count;  /* the rules in takes */
     struct dgx_tcl_t     *tcl;
-    const dgx_tcl_unit_t *unit; /* the module */
+    const dgx_tcl_unit_t *unit;        /* the module of its class, whose methods are the scripts */
     dgx_tcl_ooclass_t     cls;
     const uint8_t        *methods;     /* the number of the method of each script, u16 */
     const uint8_t        *key_methods; /* the number of the method of the keys rules of each script + 1, 0 none, u16: NULL no rules */
-    const uint8_t        *initial32;   /* the values the params start with, 32 bits each */
-    const char           *param_names; /* the names of its params, by their numbers, one after another, each with its 0: NULL not known (of a kind of code dgx_ge_kind knows them, given scripts) */
+    const uint8_t        *initial;     /* the values the params start with, 32 bits each */
+    const char           *param_names; /* the names of its params, by their numbers, one after another, each with its 0: NULL it has none */
     const uint8_t        *event_of;    /* the pack's number of each event of its file: NULL it names none */
     uint16_t              event_names; /* how many events its file names, in event_of */
-    uint16_t              take_count;  /* the rules in takes */
-#endif
 } dgx_ge_anim_t;
 
-#if DGX_GE_TCL
 /*
- * Open the blob of a kind of Tcl (DGAN 14) at data, whose methods are those of the module unit of tcl. Nothing is
+ * Open the blob of a kind at data, whose methods are those of the module unit of tcl. Nothing is
  * copied: the blob, at any address, the interpreter and unit stay as long as the kind is used. False, the kind left
- * empty, when it is no such blob or is cut, has a rule, a take rule or an event that no pack could have, more params than
+ * empty, when it is no such blob, one of an engine before 0.9, or is cut, has a rule, a take rule or an event that no pack could have, more params than
  * an actor holds (DGX_GE_ANIM_PARAMS), or a class or a method that the module has not, or when the module is not loaded:
  * the log has one line with the cause, at every call, so a caller that would ask again remembers that it was refused.
  * Its kind is not known (id 0xFFFF).
  */
 bool dgx_ge_anim_open_tcl(dgx_ge_anim_t *kind, struct dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const void *data, size_t size);
-#endif
-
-/*
- * Take the blob of scripts that lies at data; false when it is not one, is one of a kind of Tcl, or the build has no
- * machine for it (DGX_GE_ANIM 0): the log told once of either.
- * Its kind is not known (id 0xFFFF): dgx_ge_kind knows it.
- */
-bool dgx_ge_anim_open(dgx_ge_anim_t *anim, const void *data, size_t size);
 
 typedef struct dgx_ge_terrain dgx_ge_terrain_t;
 struct dgx_ge_sense;  /* dgx_ge_sense_t, below */
@@ -237,7 +174,6 @@ typedef struct {
 /* What an actor is: where it is, what it shows, what its script has set. */
 typedef struct dgx_ge_actor {
     const dgx_ge_anim_t *anim;
-    uint16_t             pc;     /* the next step in the code */
     uint8_t              script; /* the row of the matrix */
     uint8_t              pending; /* a transition waiting for a branch point or the end: target + 1, 0 none */
     uint8_t              pending_when;
@@ -253,7 +189,6 @@ typedef struct dgx_ge_actor {
     bool                 flip;   /* facing the other way than its pictures */
     uint8_t              turn;   /* turned clockwise by so many quarter turns (0..3), after the mirror: dgx_ge_actor_rotation */
     uint16_t             masks;  /* the masks of collisions that are active */
-    uint16_t             hits;   /* where what they do when they meet is in the code + 1 (hit), 0 nothing; of a kind of Tcl: hit[] */
     uint16_t             now[DGX_GE_ANIM_NOW_EVENTS]; /* events at once its own say gave in this step, in turn: event + 1, 0 none */
     /*
      * What is held, by points: the frame to show it by (carry: the hand as it
@@ -277,7 +212,7 @@ typedef struct dgx_ge_actor {
     signed int           rest_x : 21, rest_vx : 11;
     signed int           rest_y : 21, rest_vy : 11;
     /* a path: the place a formula of the time gives, from where and when it began */
-    uint16_t             path;   /* where its step is in the code + 1, of a kind of Tcl 1 (path_by); 0 none */
+    bool                 path;   /* it is on one: path_by */
     uint8_t              path_orient; /* the way it faced when it began (dgx_ge_orient): its formula is of those axes */
     uint32_t             path_ms;
     int32_t              path_x, path_y;
@@ -318,9 +253,8 @@ typedef struct dgx_ge_actor {
         uint8_t first;   /* begun with nothing within so many points: lost at once (at its first look with a terrain); 0 none */
     } contacts[DGX_GE_ANIM_CONTACTS];
     struct dgx_ge_pockets *pockets; /* what it has besides its hands (dgx_ge_pockets.h), NULL none; set by the game after the start */
-#if DGX_GE_TCL
     /*
-     * Of a kind of Tcl: the light context that runs the method of its script, paused at a frame; whether that method
+     * The light context that runs the method of its script, paused at a frame; whether that method
      * has shown a frame since the script was entered; and a script entered whose method the light context is put at
      * the start of before it runs again (a script is entered while its light context runs, at a frame, too).
      */
@@ -328,7 +262,7 @@ typedef struct dgx_ge_actor {
     bool                 framed;
     bool                 entering;
     dgx_tcl_proc_t       path_by[2]; /* while it is on a path: the methods of t that give the place, x forward and y down */
-    uint16_t             made; /* the frames shown since the script was entered, counted round: its place in the script, as pc is for a kind of code */
+    uint16_t             made; /* the frames shown since the script was entered, counted round: its place in the script */
     /*
      * The params its script has changed that the game is still to be told of, a bit each: a write runs inside the
      * interpreter, where the game may not step an actor of Tcl, so it is told before the next step is made.
@@ -341,7 +275,6 @@ typedef struct dgx_ge_actor {
     dgx_ge_hit_t         hit[DGX_GE_ANIM_HITS];
     uint8_t              hit_count;
     uint16_t             hit_step;
-#endif
 } dgx_ge_actor_t;
 
 /*
@@ -416,8 +349,7 @@ typedef struct dgx_ge_sense {
     bool           cells;  /* cells of a grid (not empty), not bodies */
     int            x, y;   /* where the one looking is, points of the scene */
     int            radius; /* points */
-    const uint8_t *where;  /* what the one found must make true: opaque, an expression of the one looking or, of a kind of Tcl,
-                              what stands for its method. Only for dgx_ge_actor_sees with the actor this query came from,
+    const uint8_t *where;  /* what the one found must make true: opaque, what stands for a method of the one looking. Only for dgx_ge_actor_sees with the actor this query came from,
                               good during the sense; NULL none */
     bool           seen;   /* only one the look reaches within radius, as the terrain's sight says (sense ... seen) */
 } dgx_ge_sense_t;
@@ -438,8 +370,8 @@ typedef struct dgx_ge_sensed {
  */
 /*
  * Does where of the one looking hold of one found (its. reads it: a cell when cells)? NULL where: yes. For the answers to a
- * sense: where is opaque, that of the query being answered, and looking the actor the query came from, no other. One of a
- * kind of Tcl calls its method; when that breaks, no other is asked in this sense, and the answer is no.
+ * sense: where is opaque, that of the query being answered, and looking the actor the query came from, no other. It calls
+ * a method of its kind; when that breaks, no other is asked in this sense, and the answer is no.
  */
 bool dgx_ge_actor_sees(const dgx_ge_actor_t *looking, const uint8_t *where, const dgx_ge_sensed_t *found, bool cells);
 
@@ -459,7 +391,7 @@ bool dgx_ge_terrain_ray(const dgx_ge_terrain_t *terrain, int32_t x0, int32_t y0,
 
 /*
  * Where the actor is and how fast it goes at a moment between its last two looks (or any moment of its present motion).
- * On a path of Tcl whose formula breaks at that moment: where it is now, at rest; the path itself ends as it is moved on.
+ * On a path whose formula breaks at that moment: where it is now, at rest; the path itself ends as it is moved on.
  */
 void dgx_ge_actor_state_at(const dgx_ge_actor_t *actor, uint32_t ms, int32_t *x, int32_t *y, int32_t *vx, int32_t *vy);
 
@@ -474,7 +406,7 @@ void dgx_ge_contact_refine(const dgx_ge_actor_t *actor, dgx_ge_contact_t *contac
 /* From at_ms on the actor is at x, y with this velocity (1/256 of a point, a second); its acceleration stays, a path ends. */
 void dgx_ge_actor_restart(dgx_ge_actor_t *actor, uint32_t at_ms, int32_t x, int32_t y, int32_t vx, int32_t vy);
 
-/* What a mask of the actor does when it meets a mask of another now (dgx_ge_hit_t), of a kind of code or of Tcl. False: nothing. */
+/* What a mask of the actor does when it meets a mask of another now (dgx_ge_hit_t). False: nothing. */
 bool dgx_ge_actor_hit(const dgx_ge_actor_t *actor, int mask, int on_mask, dgx_ge_hit_t *hit);
 
 /*
@@ -519,7 +451,7 @@ typedef enum {
     DGX_GE_ANIM_SIGNAL = 0, /* something for the game: a step touched the floor, the hand let go */
     DGX_GE_ANIM_SOUND  = 1,
     DGX_GE_ANIM_RELEASE = 2, /* let go what was held at a point (the value): actor->released; a thing of its own is free */
-    DGX_GE_ANIM_PARAM   = 3, /* a param (the value: its number) has changed by the script (set, add): drunk, the world turns another color */
+    DGX_GE_ANIM_PARAM   = 3, /* a param (the value: its number) has changed by the script: drunk, the world turns another color */
     DGX_GE_ANIM_TELL    = 4, /* an event (the value) for the one holding this actor (tell holder): the game sends it on */
     DGX_GE_ANIM_SHOOT   = 5, /* a shot fired from a point (the value): actor->shot; the game fires it (dgx_ge_shots_fire) */
     /* a timer of the pack (the value: its name) started, stopped, held, let go, its owner the one saying it (dgx_ge_timers_said) */
@@ -548,7 +480,7 @@ typedef enum {
      */
     DGX_GE_ANIM_MUSIC       = 15,
     DGX_GE_ANIM_MUSIC_LEVEL = 16,
-    DGX_GE_ANIM_VAR         = 17, /* a variable of the game (the value: its number) has changed by the script (set, add game_var.<name>; of Tcl ::game(<name>)) */
+    DGX_GE_ANIM_VAR         = 17, /* a variable of the game (the value: its number) has changed by the script (::game(<name>)) */
     /*
      * a tint of the frame (tint): the value its layer, dgx_ge_anim_said 0 the color (RGB888), 1 how much of it (0..255,
      * 0 none); the game's frame takes it (dgx_ge_frame_said)
@@ -571,15 +503,10 @@ int32_t dgx_ge_anim_said(int i);
 bool dgx_ge_anim_said_sound(const fm_synth_output_t *out, dgx_ge_anim_say_t what, uint8_t value);
 
 /*
- * appear ... with <param> = <expression>, ...: in the say of that appear
- * only, the params given to the one appearing, worked out by the one that
- * made it appear at the moment of its step, written into child (its params
- * and those it entered its script with). The game calls it after it has
- * started the child and before the child hears its event. How many were
- * written; 0 outside such a say. A script of Tcl (appear ... -with {<param>
- * <number> ...}) names them as the kind of child does (its param_names): a
- * name it has not, or any for a kind whose names are not known, is passed by,
- * and the log says so once.
+ * appear ... -with {<param> <number> ...}: in the say of that appear only, the params given to the one appearing, written
+ * into child (its params and those it entered its script with), by the names of its kind. The game calls it after it has
+ * started the child and before the child hears its event. How many were written; 0 outside such a say. A name the kind of
+ * child has not is passed by, and the log says so once.
  */
 int dgx_ge_anim_said_params(dgx_ge_actor_t *child);
 
@@ -593,39 +520,33 @@ int dgx_ge_anim_said_params(dgx_ge_actor_t *child);
 typedef void (*dgx_ge_anim_say_fn)(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx);
 
 /*
- * The dice of the game: rnd(n) of an expression casts the next of their
+ * The dice of the game: rnd of a script casts the next of their
  * numbers, 0..n (a step of 214013 x + 2531011 on this seed, the high half of
  * it). The game points it at a seed of its own; NULL: rnd is 0.
  */
 extern uint32_t *dgx_ge_dice;
 
 /*
- * game.<name> of an expression: a question to the game, by its number (the
- * names an animation declares with game, in their order), answered by the
- * game's function with its context, at the moment of the step; NULL: 0.
- * who is the actor whose script asks: the one advanced or told, or the one an
- * event reaches from inside another's step (the game's say telling it), each
- * asking of itself. An actor the engine makes for a moment to play a script
- * (a cell's life, a thing lying or in a pocket, a control of a dialog) asks as
- * itself too: its params and kind are there, the pointer is good only while it
- * asks. NULL: no actor asks (an expression of no actor: none the assembler
- * makes asks the game). The game's variables (game_var.<name>, dgx_ge_game.h) are no questions: the engine reads
- * them itself.
+ * ask of a script: a question to the game, by its number (the enum GAME of the packer), answered by the game's function
+ * with its context, at the moment of the step; NULL: 0. who is the actor whose script asks: the one advanced or told, or
+ * the one an event reaches from inside another's step (the game's say telling it), each asking of itself. An actor the
+ * engine makes for a moment to play a script (a cell's life, a thing lying or in a pocket, a control of a dialog, the talk
+ * itself) asks as itself too: its params and kind are there, the pointer is good only while it asks. NULL: no actor asks.
+ * The game's variables (::game, dgx_ge_game.h) are no questions: scripts read them themselves.
  */
 typedef float (*dgx_ge_ask_fn)(int what, const dgx_ge_actor_t *who, void *ctx);
 extern dgx_ge_ask_fn dgx_ge_expr_ask;
 extern void         *dgx_ge_expr_ask_ctx;
 
 /*
- * axis(lx) of an expression: an axis of the pad of this input (dgx_ge_input.h), -1..1, a trigger 0..1, as it is at
- * the moment of the step; the game gives the input of its player once (NULL: every axis 0). key(), fresh(), pressed()
- * read its buttons the same way (NULL: 0); in dgx_ge_actor_control, the input given there.
+ * The input of the player, which scripts read (axis, key held, key fresh, key pressed) as it is at the moment of the step:
+ * the game gives it once (NULL: every axis 0, no button down); in dgx_ge_actor_control, the input given there.
  */
 extern const dgx_ge_input_t *dgx_ge_expr_input;
 
 /*
- * music of an expression: the music the game's output of sounds plays now (fm_synth_output_music_now: its number, -1
- * none), so a script waits for one to end (goto waiting if music >= 0); the game gives its output once (NULL: -1).
+ * The game's output of sounds, for what music plays now (fm_synth_output_music_now: its number, -1 none), so a script
+ * waits for one to end; the game gives it once (NULL: -1).
  */
 extern const fm_synth_output_t *dgx_ge_expr_sound;
 
@@ -653,7 +574,7 @@ void dgx_ge_actor_start(dgx_ge_actor_t *actor, const dgx_ge_anim_t *anim, int sc
 bool dgx_ge_actor_event(dgx_ge_actor_t *actor, int event, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx);
 
 /*
- * What is done with a thing of a kind taken (take on <event>: of its animation): into the taker's pockets, as many of
+ * What is done with a thing of a kind taken (its line take): into the taker's pockets, as many of
  * its stack as go in (and one drawn into the taker's hand at a point); held in the taker's hand at a point, the thing's
  * actor itself; searched, what it holds shown by the game. The taker told an event, the game a talk to start.
  */
@@ -669,25 +590,22 @@ typedef struct {
 bool dgx_ge_take_rule(const dgx_ge_anim_t *kind, int event, dgx_ge_take_t *take);
 
 /*
- * The keys rules of the script the actor is in (keys <scripts> of the animation): what the buttons of this input make
- * of it, worked out once a tick, before the actor is moved on to the tick (dgx_ge_actor_advance), as a game looks at
- * its buttons and then steps. Its lines in order, each one whose condition is true doing what it says: an event
- * (dgx_ge_actor_event at now), a use (dgx_ge_input_use of these buttons), a signal (the game's say at now, which may
- * send events itself: they are taken at now, as from the game), a stop (no line after it is looked at). A line reads
- * the actor as it is when it comes: after an event, in the script the event led to. key(), fresh() and pressed() of
- * its expressions read this input; no rules there, nothing is done. Each actor that has buttons has an input of its
- * own: a hero the player's buttons, another what its mind presses, each given by dgx_ge_input_update once a tick. True
- * when an event of its lines was taken.
+ * The rules of keys of the script the actor is in (the line keys of its class): what the buttons of this input make of it,
+ * worked out once a tick, before the actor is moved on to the tick (dgx_ge_actor_advance), as a game looks at its buttons
+ * and then steps. They are a method, run to its end by this call: send is an event (dgx_ge_actor_event at now), key use a
+ * use (dgx_ge_input_use of these buttons), signal the game's say at now, which may send events itself: they are taken at
+ * now, as from the game. It reads the actor as it is when a line comes: after an event, in the script the event led to. No
+ * rules there, nothing is done. Each actor that has buttons has an input of its own: a hero the player's buttons, another
+ * what its mind presses, each given by dgx_ge_input_update once a tick. True when an event it sent was taken.
  *
  * Called from what the actor's own step says, its events wait as those the game sends there (dgx_ge_actor_event).
  *
- * Of a kind of Tcl the rules are a method of its class that its blob names, run to its end by this call: send, key
- * use and signal are the event, the use and the signal, return the stop. It reads the params and the fields and asks the
- * questions; a step, a param or a variable of the game written is an error. An error ends the rules of this tick, told by
- * the error function of the interpreter: the actor and its script go on, what was done before it stays, and the answer is the same:
- * true when an event sent before the error was taken. The steps of Tcl they make in a tick are DGX_GE_TCL_CALL_STEPS at
- * most, those of the methods they call among them, 1024 unless a build says another: past them they end as by an error. The
- * steps of the script an event leads to are not of these. A rehearsal (dgx_ge_actor_rehearse) looks at no rules of keys.
+ * The method reads the params and the fields and asks the questions; a step, a param or a variable of the game written is
+ * an error. An error ends the rules of this tick, told by the error function of the interpreter: the actor and its script
+ * go on, what was done before it stays, and the answer is the same: true when an event sent before the error was taken. The
+ * steps of Tcl they make in a tick are DGX_GE_TCL_CALL_STEPS at most, those of the methods they call among them, 1024
+ * unless a build says another: past them they end as by an error. The steps of the script an event leads to are not of
+ * these. A rehearsal (dgx_ge_actor_rehearse) looks at no rules of keys.
  */
 bool dgx_ge_actor_control(dgx_ge_actor_t *actor, dgx_ge_input_t *input, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx);
 
@@ -697,7 +615,7 @@ bool dgx_ge_actor_control(dgx_ge_actor_t *actor, dgx_ge_input_t *input, uint32_t
  * for their moves add up and their branch points may change the script; time
  * is never lost. Give it the clock of the game, which stands while the game
  * is paused. A game does not advance an actor from inside that actor's own say
- * (a kind of Tcl then stops with an error); events may be sent to it there
+ * (its script then stops with an error); events may be sent to it there
  * (dgx_ge_actor_event).
  */
 void dgx_ge_actor_advance(dgx_ge_actor_t *actor, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx);
@@ -705,7 +623,7 @@ void dgx_ge_actor_advance(dgx_ge_actor_t *actor, uint32_t now_ms, dgx_ge_anim_sa
 /*
  * A rehearsal: the actor moved on to now, or sent the event, as by dgx_ge_actor_advance and dgx_ge_actor_event, to learn
  * the state its script comes to, not as a step of the game: it says nothing and writes no variable of the game
- * (game_var.<name>). For an actor made again from its record (dgx_ge_object_actor, dgx_ge_pocket_actor) caught up to
+ * (::game). For an actor made again from its record (dgx_ge_object_actor, dgx_ge_pocket_actor) caught up to
  * now, whose script from where it entered it was played once already, and for a model that is no thing of the game. The
  * engine rehearses so itself where a thing of a pocket is made again (taken into a hand, caught up before its event) and
  * for a control of a dialog and the model of a shot. Without a say an actor's steps are still the game's: they write.
@@ -742,9 +660,6 @@ typedef dgx_ge_hit_verdict_t (*dgx_ge_hit_fn)(int by, dgx_ge_actor_t *actor, int
  */
 int dgx_ge_collisions_hits(struct dgx_ge_collisions *c, uint32_t now_ms, dgx_ge_hit_fn fn, dgx_ge_anim_say_fn say, void *ctx);
 
-/* The value of an expression of the blobs (dgx_ge_anim.py, Expr) for an actor: its params, its pockets (count), now its last step. */
-float dgx_ge_actor_eval(const dgx_ge_actor_t *actor, const uint8_t *expr);
-
 /* Where the actor is, in pixels. */
 static inline int dgx_ge_actor_x(const dgx_ge_actor_t *actor)
 {
@@ -766,7 +681,7 @@ static inline unsigned dgx_ge_actor_orient(const dgx_ge_actor_t *actor)
     return dgx_ge_orient(actor->flip, actor->turn);
 }
 
-/* Its turn in degrees clockwise: 0, 90, 180 or 270 (rotation in a script). */
+/* Its turn in degrees clockwise: 0, 90, 180 or 270 (the field rotation of a script). */
 static inline int dgx_ge_actor_rotation(const dgx_ge_actor_t *actor)
 {
     return (actor->turn & 3) * 90;

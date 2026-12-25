@@ -28,8 +28,8 @@ extern "C" {
  * from there (script 0 looks at the modifier). The game may end one itself
  * (a torch out of sight).
  *
- * A life may be of a kind of Tcl too: its methods read the modifier and the
- * tile as the first two variables of its class, its own params after them.
+ * The methods of a life read the modifier and the tile as the first two
+ * variables of its class, its own params after them.
  * It is kept in the middle of its method, as the light context that runs it:
  * what a frame does not keep there (a list or a text the method has made) is
  * an error of the script at that frame. An event the game sends to a cell in
@@ -57,17 +57,14 @@ typedef struct {
     uint16_t cell; /* the game's number of the cell */
     uint16_t kind; /* its life: an animation of the pack */
     uint8_t  script, pending, pending_when;
-    uint16_t pc;
     uint32_t due_ms;
     int32_t  own[DGX_GE_CELL_OWN];
-#if DGX_GE_TCL
     /*
-     * Of a kind of Tcl, in place of pc (0): the light context paused in the method of its script, and what goes with it
+     * The light context paused in the method of its script, and what goes with it
      * (dgx_ge_actor_t): the script entered, its method to run from the start; a frame shown since it was entered.
      */
     DGX_TCL_LIGHT_OF(DGX_GE_ACTOR_CELLS) steps;
     bool     entering, framed;
-#endif
 } dgx_ge_life_t;
 
 typedef struct {
@@ -121,7 +118,7 @@ void dgx_ge_cells_play(dgx_ge_cells_t *cells, uint32_t now_ms);
  * count of own params, a kind that is no animation, a script or a passing waited for past its scripts, a cell past
  * the game's. The check alone reads and checks, changing nothing (not even l).
  *
- * A life of a kind of Tcl has the record of its light context after the rest of it: its length u16 and its bytes. One of
+ * A life has the record of its light context after the rest of it: its length u16 and its bytes. One of
  * another length (a build with other DGX_GE_ACTOR_CELLS), of another class, or that no light context of these scripts
  * could have left (dgx_tcl_light_check, told by the error function of the interpreter) is refused too. A record of other
  * scripts may pass and go on somewhere else in them: a game whose scripts are not in the pack its saves are known by

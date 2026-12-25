@@ -45,12 +45,7 @@ extern "C" {
  * 0: the names are not in it, and a pack made again of the same content has the one it had with that header. It is not the
  * CRC-32 of these bytes.
  *
- * The packer adds blobs of its own, each known by its first four bytes and told of where it is read. One of them, for a
- * pack with kinds whose scripts are Tcl: "PARAM_NAMES", the names of the params of its kinds of .anim, which the scripts
- * in Tcl read and give by their names (read by dgx_ge_scripts_open). It is there when at least one kind of .anim has params:
- *   0 "DGPN"   4 version 1 u16   6 kinds u16
- *   then for each such kind, by its number: u16 its blob, u16 where its names begin, from the start of this blob
- *   then the names: of each kind, its params by their numbers, each with a NUL; 65535 bytes at most in all
+ * The packer adds blobs of its own, each known by its first four bytes and told of where it is read.
  *
  * - masks of collisions: 1-bit pictures of the zones of a picture (body,
  *   blade, shield) by an index 0..15, from its origin, mirrored and turned with it.

@@ -247,6 +247,27 @@ static bool broke(const char *why)
     return one.talk.state == DGX_GE_TALK_OVER && errors == 0 && !dgx_ge_talk_answer(&one.talk, 0, &string) && !dgx_ge_talk_pauses(&one.talk);
 }
 
+/* a dialog as engines older than 0.9 have it is not opened, and the log says what to do */
+static size_t found_size;
+
+static void open_older(void *copy)
+{
+    dgx_ge_dialog_t dialog;
+    CHECK(!dgx_ge_dialog_open(&dialog, copy, found_size));
+}
+
+static void older(void)
+{
+    dgx_ge_dialog_t dialog;
+    uint8_t *const  data = (uint8_t *)dgx_ge_pack_blob(&pack, TALKS_BLOB_FOUND, &found_size);
+
+    CHECK(data && dgx_ge_dialog_open(&dialog, data, found_size));
+    if (!data) return;
+    data[4] = DGX_GE_DIALOG_VERSION - 1;
+    CHECK(log_lines_with(open_older, data, "made by an engine older than 0.9: pack it again") == 1);
+    data[4] = DGX_GE_DIALOG_VERSION;
+}
+
 /* what ends a dialog at its first steps */
 static void refused(void)
 {
@@ -429,6 +450,7 @@ int main(int argc, char **argv)
 #define PLAYED(name, blob) played(name " translated", blob, 2, 2);
     TALKS_MADE(PLAYED)
     trace_close();
+    older();
     refused();
     begin_world(&one, TALKS_BLOB_FOUND, 0);
     CHECK(log_lines_with(begin_without, NULL, "scripts") == 1);

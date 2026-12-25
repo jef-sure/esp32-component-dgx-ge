@@ -15,17 +15,4 @@
  * to its output (dgx_ge_anim_said_sound does it all). Which one plays now (music_now) is what the expression "music" of
  * scripts reads (dgx_ge_expr_sound), so a script waits for a music to end with no C. With an output without music none
  * plays.
- *
- * The names below are those of the engine up to 0.7, kept for all of 0.8.x: each is the new name written another way,
- * so the two may stand side by side. They leave in 0.9.0. Write instead:
- *     dgx_ge_sound_t                 fm_synth_output_t
- *     dgx_ge_sound_play, _stop       fm_synth_output_play, _stop
- *     dgx_ge_sound_music*            fm_synth_output_music*
  */
-typedef fm_synth_output_t dgx_ge_sound_t;
-
-#define dgx_ge_sound_play        fm_synth_output_play
-#define dgx_ge_sound_stop        fm_synth_output_stop
-#define dgx_ge_sound_music       fm_synth_output_music
-#define dgx_ge_sound_music_level fm_synth_output_music_level
-#define dgx_ge_sound_music_now   fm_synth_output_music_now

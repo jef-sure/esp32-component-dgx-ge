@@ -551,7 +551,7 @@ refused("a path of dice", "script s\n    path x: rnd(3) * t, y: 0\n    hold\n", 
 refused("a constant of a function not known here", "define a min(TICK, 3)\n", "k.anim:1", "min(TICK, 3)", "with no function")
 refused("a table of constants not known here", "table a 1 TICK\n", "k.anim:1", "table a")
 refused("a param of a fraction not known here", "param a TICK / 2\n", "k.anim:1", "TICK / 2")
-refused("a rule that is none", "script s\n    hold\non hit: s now\n", "k.anim:3", "not a statement as the assembler of .anim takes it")
+refused("a rule that is none", "script s\n    hold\non hit: s now\n", "k.anim:3", "not a statement of .anim")
 for line in ("frame STAND", "frame (STAND 20ms", "set a", "goto a if", "velocity 1", "rotate", "path x: t", "path y: t, x: t", "steer", "steer seek 1",
              "steer over 1 to 2",
              "contact", "contact BODY", "contact BODY below on", "hit 1 2", "hit 1 on 2 damage", "carry hand", "shoot hand", "release", "music", "music volume",

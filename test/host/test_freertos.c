@@ -1,23 +1,25 @@
 /*
- * What the engine gives every game alike on FreeRTOS (dgx_ge_freertos.h), over a board of the test's own: the end of a
- * pass of the loop (dgx_ge_pace) against the line every game wrote, with the clock and vTaskDelay the board's; and a sound
- * of a pack started and played as a game of 0.7 does it, by the names of then. (The start of a sound is fm-synthesizer's,
+ * What every game does alike on FreeRTOS, over a board of the test's own: the end of a pass of the loop (dgx_ge_pace)
+ * against the line every game wrote, with the clock and vTaskDelay the board's; and a sound of a pack started and played
+ * by fm-synthesizer. (The start of a sound is fm-synthesizer's,
  * and so are the tests of all it does.) The mutex of FreeRTOS is the stub's, stubs/freertos/semphr.h.
  */
 #include <stdio.h>
 #include <stdlib.h>
 
 #include "check.h"
-#include "dgx_ge_freertos.h"
+#include "dgx_ge_pace.h"
 #include "dgx_ge_pack.h"
+#include "fm_synth_freertos.h"
+#include "fm_synth_mixer.h"
 #include "freertos/task.h"
 #include "test_pack.h"
 
 /* the board's task: where it takes its samples */
-static dgx_ge_sound_source_t source;
+static fm_synth_source_t source;
 static void                 *given;
 
-static bool board_sound_start(dgx_ge_sound_source_t from, void *ctx, uint32_t *rate_out)
+static bool board_sound_start(fm_synth_source_t from, void *ctx, uint32_t *rate_out)
 {
     (void)rate_out;
     source = from, given = ctx;
@@ -54,24 +56,24 @@ static uint8_t *read_file(const char *path, size_t *size)
 
 static void test_sound(const dgx_ge_pack_t *pack)
 {
-    static dgx_ge_mixer_t  mixer;
-    static dgx_ge_sounds_t sounds;
+    static fm_synth_mixer_t  mixer;
+    static fm_synth_sounds_t sounds;
     size_t                 size;
     const uint8_t         *blob  = dgx_ge_pack_blob(pack, TEST_BLOB_SOUNDS, &size);
-    dgx_ge_sound_t         sound = dgx_ge_sound_open(&mixer, &sounds, blob, size, 3, 8000, 255, board_sound_start);
+    fm_synth_output_t         sound = fm_synth_output_open(&mixer, &sounds, blob, size, 3, 8000, 255, board_sound_start);
     CHECK(sound.play && given == &mixer && sounds.count == TEST_SOUND_COUNT);
-    dgx_ge_sound_play(&sound, TEST_SOUND_HUM);
+    fm_synth_output_play(&sound, TEST_SOUND_HUM);
     int16_t samples[4] = {0};
     if (source) source(given, samples, 4);
     CHECK(samples[0] == 256 && samples[1] == 512 && samples[2] == 768 && samples[3] == 1024); /* its samples (make_test_pack.py) */
-    dgx_ge_sound_stop(&sound, -1);
-    CHECK(!dgx_ge_mixer_busy(&mixer));
+    fm_synth_output_stop(&sound, -1);
+    CHECK(!fm_synth_mixer_busy(&mixer));
     /* a blob of the pack that is not SOUNDS: no output, and its calls do nothing */
-    dgx_ge_mixer_free(&mixer);
+    fm_synth_mixer_free(&mixer);
     blob  = dgx_ge_pack_blob(pack, TEST_BLOB_SHOW, &size);
-    sound = dgx_ge_sound_open(&mixer, &sounds, blob, size, 3, 8000, 255, board_sound_start);
+    sound = fm_synth_output_open(&mixer, &sounds, blob, size, 3, 8000, 255, board_sound_start);
     CHECK(blob && !sound.play);
-    dgx_ge_sound_play(&sound, TEST_SOUND_HUM);
+    fm_synth_output_play(&sound, TEST_SOUND_HUM);
 }
 
 static void test_pace(void)

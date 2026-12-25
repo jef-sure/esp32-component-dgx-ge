@@ -748,7 +748,7 @@ static void event_to_another(void)
     CHECK(errors == 0);
 }
 
-/* an actor of a kind of Tcl in one of its scripts, with the pockets as they begin and one of the things there in its hand (4) */
+/* an actor in one of its scripts, with the pockets as they begin and one of the things there in its hand (4) */
 static void start_laden(dgx_ge_actor_t *a, const dgx_ge_anim_t *kind, int script)
 {
     store_begins();

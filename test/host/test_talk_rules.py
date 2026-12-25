@@ -111,7 +111,7 @@ CAST = 'cast guard GUARD -name "Guard" -face GUARD_FACE\ncast kid KID\n'
 
 
 def example():
-    """The dialog the description of the commands shows, taken out of it, and the same in the language of .dlg."""
+    """The dialog the description of the commands shows, taken out of it."""
     with open(os.path.join(here, "..", "..", "src", "tcl", "dgx_ge_actor.tcmd"), encoding="utf-8") as f:
         text = f.read().split("# --- dialogs ---", 1)[1]
     shown = "\n".join(line[6:] for line in text.splitlines() if line.startswith("#     ")) + "\n"
@@ -129,13 +129,10 @@ def example():
     equal(struct.unpack_from("<H", t["kind"], 6)[0], 4, "every method of a dialog is a script of it: start, Friend, Drink, Silent")
     head = p.header("K")
     check("#define K_GUARD_POST_ROLE_GUARD 0\n#define K_GUARD_POST_ROLE_KID 1\n" in head, "the roles in the header")
-    # the same said in .dlg: the same strings in the same context
-    old = new_pack("example")
-    old.add_dialog('dialog guard_post\nroles guard GUARD "Guard" face GUARD_FACE, kid KID "Prince" face KID_FACE\n'
-                   + "".join(f'    say guard "{m}"\n' for _, m, _ in p.strings.used if m not in ("Guard", "Prince")) + "    end\n")
-    equal(sorted(p.strings.used), sorted(old.strings.used), "the strings of the template")
-    entries = [set(s.strings.pot().split("\n\n")) for s in (p, old)]
-    equal(entries[0], entries[1], "the template of translations")
+    # what a translator gets, in the context of the dialog
+    equal(sorted(m for _, m, _ in p.strings.used), sorted(("Guard", "Prince", "Halt! Who goes there?", "A friend.", "Have a drink.", "Pass, then.", "Well? Speak!")),
+          "the strings of the template")
+    check({c for c, _, _ in p.strings.used} == {"guard_post"}, "their context")
 
 
 def layout():
@@ -272,7 +269,7 @@ def refusals():
 
 
 def alone():
-    """A pack of dialogs and no kinds of Tcl; what take and later names name."""
+    """A pack of dialogs and no kinds; what take and later names name."""
     p = Pack("K")
     p.add_dialogs([file("alone", "dialogs/found.tcl", 'enum role game\noo::class create found {method start {} {timer dusk 100; say game "Found!"}}\n'
                                                       .replace("timer dusk 100; ", ""))])
@@ -290,7 +287,7 @@ def alone():
 
 
 def documents():
-    """The dialogs of a document: dialogs/*.tcl beside it, with the bases of scripts/, beside those of .dlg."""
+    """The dialogs of a document: dialogs/*.tcl beside it, with the bases of scripts/."""
     from PIL import Image
 
     folder = os.path.join(out, "doc")
@@ -303,14 +300,11 @@ def documents():
     file("doc", "scripts/parting.tcl", 'enum role game kid\noo::class create PARTING {method bye {} {say kid "Bye."}}\n')
     file("doc", "dialogs/gate.tcl", "oo::class create gate {superclass PARTING; method start {} {timer dusk start 100; goto bye}}\ncast kid KID\n"
                                     .replace("timer dusk start 100; ", ""))
-    file("doc", "dialogs/old.dlg", 'dialog old\nroles kid KID\n    say kid "Old."\n    end\n')
     doc = {"format": "dgx-ge-sprites", "formatVersion": 1, "sets": [{"name": "KID", "frames": [{"image": "A.png", "width": 1, "height": 1, "origin": {"x": 0, "y": 0}}]}]}
     path = file("doc", "doc.json", json.dumps(doc))
     p = Pack("K")
     p.add_sprites(path)
-    equal([n for n, _ in p.dialogs], ["gate", "old"], "the dialogs of a document")
-    file("doc", "dialogs/old.tcl", 'enum role game\noo::class create old {method start {} {say game "x"}}\n')
-    refused("a dialog in both languages", lambda: Pack("K").add_sprites(path), ("old.dlg", "old.tcl"))
+    equal([n for n, _ in p.dialogs], ["gate"], "the dialogs of a document")
 
 
 def older():

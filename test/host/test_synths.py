@@ -1,14 +1,11 @@
 """
 The synthesizers in the packer: the project's (Pack.set_music_synth, add_music(synth=), a document's "synth") and a
-song's own; the project's sets of instruments (add_music_set, a document's music/sets/); dgx_ge_music.py, the name the
-assembler of the notes had; dgx_ge_synths of project_include.cmake. The synthesizers in the notes themselves are tested
-in fm-synthesizer (test/host/test_synths.py there).
+song's own; the project's sets of instruments (add_music_set, a document's music/sets/). The synthesizers in the notes
+themselves are tested in fm-synthesizer (test/host/test_synths.py there).
 """
 import json
 import os
-import shutil
 import struct
-import subprocess
 import sys
 import tempfile
 
@@ -93,70 +90,6 @@ try:
     check(False, "a document's synth unknown")
 except ValueError as e:
     check("opl3" in str(e), f"{e}")
-
-# the assembler's command line by the name it had, tools/dgx_ge_music.py (up to 0.9.0)
-with tempfile.TemporaryDirectory() as tmp:
-    src, dst, sets = os.path.join(tmp, "s.mml"), os.path.join(tmp, "s.dgmu"), os.path.join(tmp, "sets")
-    os.mkdir(sets)
-    bells = "#synth nes\n@1 bell = square 75%\n"
-    with open(os.path.join(sets, "bells.mml"), "w") as fh:
-        fh.write(bells)
-    for text, args, song in (("#set msx-music\nA @organ c\n", ["--synth", "fm"], notes.assemble("#set msx-music\nA @organ c\n", "fm")),
-                             ("#set msx-music\nA @organ c\n", [], notes.assemble("#set msx-music\nA @organ c\n", "fm")),
-                             ("#set bells\nA @bell c\n", ["--synth", "nes", "--sets", sets], notes.assemble("#set bells\nA @bell c\n", "nes", {"bells": bells}.get)),
-                             ("#set msx-music\nA @organ c\n", ["--synth", "chip"], None)):
-        with open(src, "w") as fh:
-            fh.write(text)
-        if os.path.exists(dst):
-            os.remove(dst)
-        r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools", "dgx_ge_music.py"), src, dst, *args], capture_output=True, text=True)
-        if song is None:
-            check(r.returncode == 1 and "s.mml: line 1, column 6" in r.stderr and "of the fm" in r.stderr and not os.path.exists(dst), f"dgx_ge_music.py {args}, its error: {r}")
-        else:
-            check(r.returncode == 0 and ("the nes" if "nes" in args else "the fm") in r.stdout, f"dgx_ge_music.py {args}: {r}")
-            with open(dst, "rb") as fh:
-                check(fh.read() == song, f"dgx_ge_music.py {args}: the song")
-
-# dgx_ge_synths of project_include.cmake: the list handed to fm_synth_use of fm-synthesizer, FM_SYNTH_<NAME>=1 for each,
-# and DGX_GE_SYNTH_<NAME>=1 for the code of a game of 0.7; said once, chip|nes|fm each once, an error by the name written.
-# Before project() (dgx_ge.cmake) fm-synthesizer is not in the build yet: the same comes of it
-INCLUDE = os.path.join(ROOT, "project_include.cmake")
-FM_INCLUDE = os.path.join(synth_dir(), "project_include.cmake")
-
-
-def configure(*calls, early=False):
-    with tempfile.TemporaryDirectory() as tmp:
-        script = os.path.join(tmp, "t.cmake")
-        with open(script, "w") as fh:
-            fh.write("function(idf_build_get_property var prop)\n    get_property(v GLOBAL PROPERTY IDF_BUILD_${prop})\n"
-                     "    set(${var} \"${v}\" PARENT_SCOPE)\nendfunction()\n"
-                     "function(idf_build_set_property prop value)\n    set_property(GLOBAL APPEND PROPERTY IDF_BUILD_${prop} \"${value}\")\n"
-                     f"endfunction()\ninclude(\"{INCLUDE}\")\n" + ("" if early else f"include(\"{FM_INCLUDE}\")\n") + "".join(f"{c}\n" for c in calls) +
-                     "get_property(v GLOBAL PROPERTY IDF_BUILD_COMPILE_DEFINITIONS)\nmessage(\"DEFS=${v}\")\n")
-        r = subprocess.run(["cmake", "-P", script], capture_output=True, text=True)
-        defs = [line[5:] for line in r.stderr.splitlines() if line.startswith("DEFS=")]
-        return r.returncode, sorted(defs[0].split(";")) if defs and defs[0] else [], r.stderr
-
-
-if shutil.which("cmake"):
-    for early in (False, True):
-        rc, defs, said = configure("dgx_ge_synths(chip fm)", early=early)
-        check(rc == 0 and defs == ["DGX_GE_SYNTH_CHIP=1", "DGX_GE_SYNTH_FM=1", "FM_SYNTH_CHIP=1", "FM_SYNTH_FM=1"],
-              f"dgx_ge_synths(chip fm), early {early}: {rc} {defs} {said[-300:]}")
-        rc, defs, said = configure("dgx_ge_synths(nes)", early=early)
-        check(rc == 0 and defs == ["DGX_GE_SYNTH_NES=1", "FM_SYNTH_NES=1"], f"dgx_ge_synths(nes), early {early}: {defs}")
-        for bad, words in (("", "one synthesizer at least"), ("opl", "not opl"), ("chip chip", "not chip"), ("FM", "not FM"), ("nes opl", "not opl")):
-            rc, defs, said = configure(f"dgx_ge_synths({bad})", early=early)
-            given = bad.replace(" ", ";")
-            check(rc != 0 and not defs and f"dgx_ge_synths({given})" in said and words in " ".join(said.split()) and "fm_synth_use(" not in said,
-                  f"dgx_ge_synths({bad}), early {early}: {rc} {defs} {said[-300:]}")
-        rc, defs, said = configure("dgx_ge_synths(chip)", "dgx_ge_synths(fm)", early=early)
-        check(rc != 0 and "dgx_ge_synths(fm)" in said and "said already" in said, f"said twice, early {early}: {said[-300:]}")
-    for calls in (("fm_synth_use(chip)", "dgx_ge_synths(fm)"), ("dgx_ge_synths(fm)", "fm_synth_use(chip)")):
-        rc, defs, said = configure(*calls)
-        check(rc != 0 and calls[1].strip() in said and "said already" in said, f"said by both names: {said[-300:]}")
-else:
-    print("test_synths.py: dgx_ge_synths skipped (no cmake)")
 
 if failed:
     print("\n".join(failed))

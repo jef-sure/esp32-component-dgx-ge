@@ -276,7 +276,7 @@ int main(int argc, char **argv)
     const uint8_t *blob = dgx_ge_pack_blob(&pack, TEST_BLOB_HERO, &n);
     dgx_ge_anim_t  anim;
     CHECK(blob && open_kind(&anim, blob, n));
-    CHECK(anim.is_tcl && anim.scripts == 39 && anim.params == 3 && anim.rules == 9 && anim.group_count == 1 && anim.groups);
+    CHECK(anim.scripts == 39 && anim.params == 3 && anim.rules == 9 && anim.group_count == 1 && anim.groups);
 
     /* a run: frames at their times, the moves between them */
     dgx_ge_actor_t a;

@@ -6,24 +6,17 @@ config DGX_GE_DGX_PARTS
     default y
     select DGX_ENABLE_VSCREEN
 
-menu "DGX-GE, the game engine"
-
+# The scripts of a game are in Tcl, compiled into its pack and run from flash by the interpreter of DGX: no prompt either.
 config DGX_GE_TCL
-    bool "Scripts of actors in Tcl"
-    default n
+    bool
+    default y
     select DGX_ENABLE_TCL
-    help
-        The scripts of a kind of actors in Tcl, <KIND>.tcl of the game's data,
-        which the packer compiles into the pack and the interpreter of DGX
-        runs from flash. A pack that has such scripts does not build without
-        it.
 
-        Takes the interpreter of DGX and those of its commands the scripts
-        call.
+menu "DGX-GE, the game engine"
 
 config DGX_GE_TCL_IN_IRAM
     bool "Keep the engine's code of the steps of actors in Tcl in IRAM"
-    depends on DGX_GE_TCL && !IDF_TARGET_LINUX
+    depends on !IDF_TARGET_LINUX
     default n
     help
         Makes the steps of actors in Tcl faster. They run once a tick, and the
@@ -36,17 +29,5 @@ config DGX_GE_TCL_IN_IRAM
         Takes 8 to 18 KB of IRAM, by the commands the scripts call. On an
         ESP32 the linker says "IRAM0 segment data does not fit" when there is
         no room; on other chips it is taken from the heap.
-
-config DGX_GE_ANIM
-    bool "Scripts of actors in .anim (the old language, until 0.9.0)" if DGX_GE_TCL
-    default y
-    help
-        The machine of the scripts in .anim, <KIND>.anim of the game's data and
-        the rules of its maps. The language is frozen: new things come to the
-        scripts in Tcl alone, and 0.9.0 has it no more. A pack that has such
-        scripts does not build without it.
-
-        A game whose scripts are all in Tcl turns it off, and its firmware has
-        nothing of that machine. One that goes over kind by kind has both on.
 
 endmenu

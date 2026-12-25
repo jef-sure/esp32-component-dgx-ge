@@ -15,8 +15,8 @@
  * DGX_GE_STEP marks the code that the steps of actors in Tcl run, tick after tick: the machine of the steps, the look for
  * contacts, the rules of keys, the commands of frames, moves, masks, senses and transitions. CONFIG_DGX_GE_TCL_IN_IRAM lays
  * it in IRAM, past the instruction cache: the actors step once a tick, and the drawing between two ticks has pushed their
- * code out of the cache. Not marked is what an actor does now and then: a shot, an actor that appears, a steering;
- * and the machine of .anim. It is a section by itself for every function, so that the linker still drops those a game does
+ * code out of the cache. Not marked is what an actor does now and then: a shot, an actor that appears, a steering. It is a
+ * section by itself for every function, so that the linker still drops those a game does
  * not use.
  *
  * The section is named only in a build that has the linker fragment for it (CMakeLists.txt defines DGX_GE_STEP_SECTION);
@@ -33,7 +33,7 @@
 /* Is a step of this actor being made now, by itself or under a step of another its say has led to? */
 bool dgx_ge_actor_stepping(const dgx_ge_actor_t *actor);
 
-/* The value a param of a kind begins with, of either language, by the number of the param, one the kind has. */
+/* The value a param of a kind begins with, by the number of the param, one the kind has. */
 int32_t dgx_ge_anim_initial(const dgx_ge_anim_t *kind, int param);
 
 /*

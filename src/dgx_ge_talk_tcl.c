@@ -5,7 +5,6 @@
  * Copyright (c) 2026 Anton Petrusevich
  *     Author: Anton Petrusevich
  */
-#if DGX_GE_TCL
 
 #include <stddef.h>
 
@@ -261,4 +260,3 @@ dgx_tcl_status_t dgx_ge_tcl_param(dgx_tcl_call_t *call, int32_t r, dgx_tcl_str_t
     return dgx_tcl_return_int(call, a->params[i]);
 }
 
-#endif

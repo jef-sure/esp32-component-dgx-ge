@@ -8,6 +8,7 @@ chases. It writes build/layout/layout.pack for test_layout.c.
 import copy
 import json
 import os
+import shutil
 import struct
 import sys
 
@@ -17,7 +18,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "tools"))
 from dgx_ge_pack import Pack  # noqa: E402
 
 out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "build", "layout")
-os.makedirs(os.path.join(out, "hero"), exist_ok=True)
+shutil.rmtree(out, ignore_errors=True)  # what a build made before is none of this document
+os.makedirs(os.path.join(out, "hero"))
 failed = []
 
 
@@ -30,9 +32,6 @@ im = Image.new("P", (4, 3))
 im.putpalette([0, 0, 0, 255, 0, 0, 0, 255, 0] + [0] * 759)
 im.putdata([0, 1, 1, 0, 0, 1, 1, 0, 2, 2, 2, 2])
 im.save(os.path.join(out, "hero", "stand-1.png"))
-for old in ("hero.anim", "rules.anim"):
-    if os.path.exists(os.path.join(out, old)):
-        os.remove(os.path.join(out, old))  # a build made before: its scripts are in Tcl now
 with open(os.path.join(out, "hero.tcl"), "w") as f:
     f.write("""enum event second go
 oo::class create HERO {
@@ -203,10 +202,10 @@ check(g.scenes[0][3][1] == 1 and g.scenes[1][3][0] == 0, "the sides: room1 right
 check(g.scenes[0][5][3] == "fell", "the event of leaving room1 down")
 # the exits' transitions and their times: as the document says, none said: the engine's (0)
 check([(e[5], e[6]) for e in g.exits] == [(1, 600), (0, 0)], f"the exits' transitions and times {g.exits}")
-# refused: an actor of a set with no animation, cells not of the size, two zones of one name, an object of no type
+# refused: an actor of a set with no scripts, cells not of the size, two zones of one name, an object of no type
 bad = copy.deepcopy(doc)
 bad["scenes"][0]["layers"][0]["objects"][1]["set"] = "nobody"
-cases = {"an actor of no animation": bad}
+cases = {"an actor of no scripts": bad}
 bad = copy.deepcopy(doc)
 bad["scenes"][0]["grids"][0]["cells"] = [[0, 1], [1, 1]]
 cases["cells not 3 x 2"] = bad

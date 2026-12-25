@@ -1,7 +1,8 @@
 """
-The translator of animations of DGX-GE from their language (.anim, tools/dgx_ge_anim.py) into scripts in Tcl, for a
-person to go on with by hand: a kind becomes a class of its name, its scripts the exported methods of the class. The
-commands the methods call are described in src/tcl/dgx_ge_actor.tcmd (and dgx_ge_music.tcmd, dgx_ge_timer.tcmd).
+The translator of animations of DGX-GE from the language of its scripts up to 0.8 (.anim, tools/dgx_ge_anim.py) into
+scripts in Tcl, for a person to go on with by hand: a kind becomes a class of its name, its scripts the exported methods
+of the class. The commands the methods call are described in src/tcl/dgx_ge_actor.tcmd (and dgx_ge_music.tcmd,
+dgx_ge_timer.tcmd).
 
     python3 tools/dgx_ge_anim_tcl.py KID.anim -o KID.tcl [--class KID]
 
@@ -9,7 +10,7 @@ It takes a dialog (.dlg) and a document (.json, the expressions of its tiles) as
 
 The packer builds the translation (Pack.add_kinds, or a <KIND>.tcl beside the pictures of a document), and gives it the
 numbers of all it names: pictures, masks, points, kinds, talks, timers, tunes, constants and variables of the game. A text
-is taken as the assembler takes it: what the assembler refuses is not looked for here, so translate one that assembles.
+is taken for one the packer of 0.8 packs: what that refuses is not looked for here.
 
 How the language goes over:
 
@@ -91,7 +92,7 @@ HIDDEN = ("image", "amount", "rotation")  # the fields .anim lets a param be nam
 TCL_WORDS = {"set", "incr", "if", "for", "foreach", "while", "proc", "return", "expr", "list", "my", "next", "self", "variable", "method",
              "constructor", "destructor", "destroy", "create", "new", "unexport", "export", "superclass", "tailcall"}
 
-# what follows the word of a statement, as the assembler takes it; what is worked out in it is read later
+# what follows the word of a statement; what is worked out in it is read later
 MASK_WORD, MS = r"(?!(?:damage|event|recoil)(?:\s|$))\S+", r"\s+\d+(?:ms|s)"
 SHAPES = {
     **dict.fromkeys(("define", "table", "param"), r"[A-Za-z_]\w*\s+\S.*"),
@@ -155,12 +156,12 @@ def number(value):
 
 
 class Formula(Expr):
-    """An expression of .anim, by the grammar of the assembler, whose tree keeps the names it was written with."""
+    """An expression of .anim, by the grammar of dgx_ge_anim.py, whose tree keeps the names it was written with."""
 
     def __init__(self, text, translator, where, path=False):
         self.translator = translator
         self.named = {}  # the defines and the params it names -> what each is
-        super().__init__(text, {}, {}, path, where)
+        super().__init__(text, path, where)
 
     def name_in_brackets(self):
         self.take("(")
@@ -577,7 +578,7 @@ class Translator:
 
     @staticmethod
     def wrong(where):
-        return AnimError(f"{where}: not a statement as the assembler of .anim takes it")
+        return AnimError(f"{where}: not a statement of .anim")
 
     def groups(self, word, text, where):
         """What follows a word, by its shape."""

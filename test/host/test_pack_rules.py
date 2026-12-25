@@ -19,7 +19,6 @@ import zlib
 from PIL import Image
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "tools"))
-from dgx_ge_anim import AnimError, assemble  # noqa: E402
 from dgx_ge_dialog import DialogError, read_po  # noqa: E402
 from dgx_ge_graph import Graph  # noqa: E402
 import dgx_ge_pack  # noqa: E402
@@ -39,10 +38,10 @@ def check(ok, what):
 
 
 def refused(what, call, words=()):
-    """call raises a ValueError (an AnimError, a DialogError) whose message has all the words."""
+    """call raises a ValueError (a DialogError) whose message has all the words."""
     try:
         call()
-    except (ValueError, AnimError, DialogError) as e:
+    except (ValueError, DialogError) as e:
         check(all(w in str(e) for w in words), f"{what}: {e}")
         return
     except Exception as e:  # noqa: BLE001
@@ -51,7 +50,15 @@ def refused(what, call, words=()):
     check(False, f"{what}: taken")
 
 
-SCRIPT = "script stand\n    hold\n"
+def kind(name, methods="    method stand {} {hold}\n", params=0):
+    """A kind in Tcl: a class of these methods and so many params, in a file: its name and the file's, as add_kinds takes them."""
+    path = os.path.join(out, "scripts", f"{name}.tcl")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    names = [f"p{i}" for i in range(params)]
+    of = f"    variable {' '.join(names)}\n    constructor {{}} {{{'; '.join(f'set {n} 0' for n in names)}}}\n" if params else ""
+    with open(path, "w", encoding="utf-8") as text:
+        text.write(f"oo::class create {name} {{\n{of}{methods}}}\n")
+    return name, path
 
 # the prefix begins every name of the header, and the build finds <PREFIX>_ANIM_PARAMS by it: capitals, digits, _
 for bad in ("mygame", "My_Game", "my-game", "1GAME", "", "MY GAME"):
@@ -74,8 +81,8 @@ p = Pack("T")
 p.add_blob("count", b"x")  # T_BLOB_COUNT is the header's own
 refused("a blob named COUNT", lambda: p.header("T"), ("T_BLOB_COUNT",))
 p = Pack("T")
-p.add_anim("hero-one", SCRIPT)
-check("#define T_HERO_ONE_SCRIPT_STAND 0" in p.header("T"), "an animation's name cleaned in the header")
+p.add_kinds([kind("hero_one")])
+check("#define T_HERO_ONE_SCRIPT_STAND 0" in p.header("T"), "a kind's name in the header")
 
 
 def map_bytes(pack):
@@ -102,9 +109,12 @@ refused("a set named COLOR_COUNT", lambda: p.header("T"), ("T_SET_COLOR_COUNT",)
 # the names of the blobs the packer adds itself as it writes the pack
 for name in ("GAME", "STRINGS", "TIMERS", "STYLES", "CHASE", "SOUNDS", "strings"):
     refused(f"a blob named {name}", lambda: Pack("T").add_blob(name, b"x"), ("packer",))
-refused("an animation named TIMERS", lambda: Pack("T").add_anim("TIMERS", SCRIPT), ("packer",))
-refused("animations, one named GAME", lambda: Pack("T").add_anims([("HERO", SCRIPT), ("GAME", SCRIPT)]), ("packer",))
-refused("a dialog named styles", lambda: Pack("T").add_dialog('dialog styles\n    say game "Hi."\n    end\n'), ("packer",))
+refused("a kind named TIMERS", lambda: Pack("T").add_kinds([kind("TIMERS")]), ("packer",))
+refused("kinds, one named GAME", lambda: Pack("T").add_kinds([kind("HERO"), kind("GAME")]), ("packer",))
+os.makedirs(os.path.join(out, "dialogs"))
+with open(os.path.join(out, "dialogs", "styles.tcl"), "w") as f:
+    f.write("enum role game\noo::class create styles {\n    method start {} {say game {Hi.}}\n}\n")
+refused("a dialog named styles", lambda: Pack("T").add_dialogs([os.path.join(out, "dialogs", "styles.tcl")]), ("packer",))
 # written twice, the packer's own blobs are made again, not kept from before
 p = Pack("T")
 p.add_game(LIVES=3)
@@ -170,13 +180,6 @@ except Exception as e:  # noqa: BLE001
 finally:
     Image.Image.getdata = saved
 
-# a script with no steps: in the middle it runs on into the next, the last has nothing, the engine does not open it
-refused("an empty last script", lambda: assemble("script stand\n    hold\nscript idle\n"), ("idle",))
-try:
-    assemble("script idle\nscript stand\n    hold\n")
-except AnimError as e:
-    check(False, f"an empty script before another: {e}")
-
 # a graph's references: a side to a scene that is not, by a side that is not, an exit to an entry its scene has not
 g = Graph("W")
 g.map("m")
@@ -206,24 +209,44 @@ refused("an entry of no scene", lambda: g.blob(lambda n: 0xFFFF, lambda e: 0), (
 refused("leaving by a side that is not", lambda: g.leave(a, "back", "gone"), ("back",))
 refused("an exit by a transition that is not", lambda: g.exit(a, "out", a, "start", "dissolve"), ("dissolve",))
 
-# errors of scripts and dialogs name the file (or the animation, the dialog) besides the line
-refused("an error of an animation", lambda: Pack("T").add_anim("HERO", "script stand\n    jump\n"), ("HERO", "line 2"))
-refused("an error of an animation from a file", lambda: Pack("T").add_anim("HERO", "script stand\n    jump\n", path="hero.anim"),
-        ("hero.anim", "line 2"))
-refused("an error of animations together", lambda: Pack("T").add_anims([("HERO", SCRIPT), ("WOLF", "script x\n    jump\n")]), ("WOLF", "line 2"))
-refused("an error of a dialog", lambda: Pack("T").add_dialog('dialog hi\n    shout game "Hi."\n'), ("dialog hi", "line 2"))
-refused("an error of a dialog from a file", lambda: Pack("T").add_dialog('dialog hi\n    shout game "Hi."\n', path="hi.dlg"),
-        ("hi.dlg", "line 2"))
-with open(os.path.join(sprites, "hero.anim"), "w") as f:
-    f.write("script stand\n    jump\n")
-refused("an error of the editor's animation", lambda: Pack("T").add_sprites(sprites_doc([("a.png", 2)])), (os.path.join(sprites, "hero.anim"), "line 2"))
-os.remove(os.path.join(sprites, "hero.anim"))
-os.makedirs(os.path.join(sprites, "dialogs"))
-with open(os.path.join(sprites, "dialogs", "hi.dlg"), "w") as f:
-    f.write('dialog hi\n    shout game "Hi."\n')
-refused("an error of the editor's dialog", lambda: Pack("T").add_sprites(sprites_doc([("a.png", 2)])),
-        (os.path.join(sprites, "dialogs", "hi.dlg"), "line 2"))
-shutil.rmtree(os.path.join(sprites, "dialogs"))
+# an error of a script names its file and the line
+said = kind("HERO", "    method stand {} {\n        jump\n    }\n")
+refused("an error of a kind", lambda: Pack("T").add_kinds([said]), ("HERO.tcl:3", "jump"))
+
+# the languages the engine had before Tcl (.anim, .dlg, the rules of a map as text): refused, with the command that translates
+TRANSLATOR = os.path.join("tools", "dgx_ge_anim_tcl.py")
+OLD, TALK = "script stand\n    hold\n", 'dialog hi\n    say game "Hi."\n    end\n'
+refused("a text of .anim", lambda: Pack("T").add_anim("HERO", OLD), (TRANSLATOR + " HERO.anim -o HERO.tcl", "add_kinds"))
+refused("a text of .anim from a file", lambda: Pack("T").add_anim("HERO", OLD, path="art/hero.anim"), (TRANSLATOR + " art/hero.anim -o art/hero.tcl",))
+refused("texts of .anim", lambda: Pack("T").add_anims([("WOLF", OLD), ("SHEEP", OLD, "sheep.anim")]), ("WOLF", TRANSLATOR + " WOLF.anim -o WOLF.tcl", "add_kinds"))
+refused("a text of .dlg", lambda: Pack("T").add_dialog(TALK), (TRANSLATOR + " hi.dlg -o hi.tcl", "add_dialogs"))
+refused("a text of .dlg from a file", lambda: Pack("T").add_dialog(TALK, path="talks/hi.dlg"), (TRANSLATOR + " talks/hi.dlg -o talks/hi.tcl",))
+refused("the rules of a map as text", lambda: Graph("W").map("m", rules="event died\n" + OLD), ("map m", TRANSLATOR, "add_kinds"))
+
+
+def beside(where, old, *kept):
+    """The document of the sprites with files beside it, old the first of them: what the packer says of it."""
+    for name in (old, *kept):
+        os.makedirs(os.path.dirname(os.path.join(sprites, name)), exist_ok=True)
+        with open(os.path.join(sprites, name), "w") as text:
+            text.write("oo::class create hero {method stand {} {hold}}\n")
+    full = os.path.join(sprites, old)
+    words = (full, "remove") if kept else (f"{TRANSLATOR} {full} -o {os.path.splitext(full)[0]}.tcl",)
+    refused(f"{old} beside a document" + (f" with {kept[0]}" if kept else ""), lambda: Pack("T").add_sprites(where), words)
+    for name in (old, *kept):
+        os.remove(os.path.join(sprites, name))
+
+beside(sprites_doc([("a.png", 2)]), "hero.anim")
+beside(sprites_doc([("a.png", 2)]), "hero.anim", "hero.tcl")
+beside(sprites_doc([("a.png", 2)]), os.path.join("dialogs", "hi.dlg"))
+beside(sprites_doc([("a.png", 2)]), os.path.join("dialogs", "hi.dlg"), os.path.join("dialogs", "hi.tcl"))
+with open(sprites_doc([("a.png", 2)])) as f:
+    ruled = json.load(f)
+ruled.update(maps=[{"name": "m", "rules": "level"}])
+with open(os.path.join(sprites, "ruled.json"), "w") as f:
+    json.dump(ruled, f)
+beside(os.path.join(sprites, "ruled.json"), "level.anim")
+beside(os.path.join(sprites, "ruled.json"), "level.anim", "level.tcl")
 
 # a .po with a BOM (as some editors save it), and one in NFD (as macOS writes names): read as any other, in NFC
 po = 'msgid ""\nmsgstr "Plural-Forms: nplurals=3; plural=n%10==1 && n%100!=11 ? 0 : 1;\\n"\n\nmsgctxt "hi"\nmsgid "Hi."\nmsgstr "Й!"\n'
@@ -237,7 +260,9 @@ got = read_po(os.path.join(out, "nfd.po"))
 check(got.get(("hi", "Hi.")) == "Й!" and got.get(("hi", "Йо.")) == "Ёж.", f"a .po in NFD read in NFC: {got}")
 p = Pack("T")
 p.translate(os.path.join(out, "nfd.po"))
-p.add_dialog(unicodedata.normalize("NFD", 'dialog hi\n    say game "Йо."\n    end\n'))
+with open(os.path.join(out, "dialogs", "hi.tcl"), "w", encoding="utf-8") as f:
+    f.write(unicodedata.normalize("NFD", "enum role game\noo::class create hi {\n    method start {} {say game {Йо.}}\n}\n"))
+p.add_dialogs([os.path.join(out, "dialogs", "hi.tcl")])
 check(p.strings.texts == ["Ёж."], f"a dialog in NFD translated by its msgid in NFC: {p.strings.texts}")
 
 # the outputs whole or not at all: a header that cannot be written leaves the pack written before as it was
@@ -266,13 +291,13 @@ check(open(os.path.join(out, "keep.pack"), "rb").read() == before, "the pack as 
 
 # the params of the pack as the game compiles: a build that keeps fewer than the pack needs stops there
 p = Pack("PR")
-p.add_anim("HERO", "".join(f"param p{i} 0\n" for i in range(6)) + SCRIPT)
+p.add_kinds([kind("HERO", params=6)])
 p.write(os.path.join(out, "pr.pack"), os.path.join(out, "pr_pack.h"))
 with open(os.path.join(out, "pr.c"), "w") as f:
     f.write('#include "pr_pack.h"\nint hero_params = PR_ANIM_PARAMS;\n')
 cc = os.environ.get("CC", "gcc")
-# the engine's headers take in those of fm-synthesizer
-includes = ["-I", os.path.join(here, "..", "..", "include"), "-I", os.path.join(synth_dir(), "include")]
+# the engine's headers take in those of fm-synthesizer and of DGX
+includes = [f"-I{os.path.join(root, 'include')}" for root in (os.path.join(here, "..", ".."), synth_dir(), os.environ["DGX_DIR"])]
 
 
 def compiles(*flags):
@@ -287,7 +312,7 @@ for n in ("6", "8"):
     r = compiles(f"-DDGX_GE_ANIM_PARAMS={n}")
     check(r.returncode == 0, f"a build with {n} params: {r.stderr[-300:]}")
 p = Pack("PS")
-p.add_anim("HERO", "param a 0\n" + SCRIPT)  # 2, the engine's 4 enough
+p.add_kinds([kind("HERO", params=1)])  # 2, the engine's 4 enough
 p.write(os.path.join(out, "ps.pack"), os.path.join(out, "ps_pack.h"))
 with open(os.path.join(out, "ps.c"), "w") as f:
     f.write('#include "ps_pack.h"\nint hero_params = PS_ANIM_PARAMS;\n')
@@ -299,7 +324,7 @@ check(r.returncode == 0, f"a pack of few params, built without them: {r.stderr[-
 p = Pack("K")
 p.add_constants(TICK_MS=83, ODD=-5, LEAST=-2 ** 31, MOST=2 ** 31 - 1, WHOLE=7.0)
 p.add_constants(TICK_MS=84)  # replaced, its place kept
-p.add_anim("HERO", "script stand\n    frame 0 TICK_MS ms\n    hold\n")
+p.add_kinds([kind("HERO", "    method stand {} {frame 0 $TICK_MS; hold}\n")])
 p.write(os.path.join(out, "k.pack"), os.path.join(out, "k_pack.h"))
 header = p.header("K")
 check(["#define K_TICK_MS 84", "#define K_ODD (-5)", "#define K_LEAST (-2147483647 - 1)", "#define K_MOST 2147483647", "#define K_WHOLE 7"]
@@ -318,8 +343,8 @@ p.add_constants(GAME_LIVES=0)
 p.add_game(LIVES=3)  # K_GAME_LIVES 0, the place of LIVES: the same line, still two things
 refused("a constant named as a place of the game", lambda: p.header("K"), ("constant GAME_LIVES", "K_GAME_LIVES", "#define K_GAME_LIVES 0", "another name"))
 p = Pack("K")
-p.add_anim("HERO", SCRIPT)
-p.add_constants(EVENT_X=1, HERO_SCRIPT_STAND=1)  # an animation's name after the constants
+p.add_kinds([kind("HERO")])
+p.add_constants(EVENT_X=1, HERO_SCRIPT_STAND=1)  # a kind's name after the constants
 refused("a constant named as a script", lambda: p.header("K"), ("constant HERO_SCRIPT_STAND", "#define K_HERO_SCRIPT_STAND 0"))
 p = Pack("K")
 p.add_constants(tick=1, TICK=1)
@@ -366,7 +391,7 @@ refused("a sound of the document's folder given samples again", lambda: p.add_so
 
 # the header ends with a line's end, whatever its last name is
 p = Pack("NL")
-p.add_anim("HERO", SCRIPT)
+p.add_kinds([kind("HERO")])
 p.screen = (320, 240)  # as a document's screen sets it: its lines come last, with no empty line after them
 check(p.header("NL").endswith("\n") and not p.header("NL").endswith("\n\n"), f"the header's end: {p.header('NL')[-20:]!r}")
 
@@ -390,14 +415,17 @@ check(po.get(("d", "Hello")) == "Привет" and "charset=UTF-8" in po.get((""
 
 # the fingerprint of the names of a pack (<PREFIX>_PACK_NAMES, dgx_ge_pack_names): a program knows by it that the pack it
 # finds has the numbers it was built with; it is the CRC-32 of the lines #define of the C header but for its own
-def built(colors=((255, 0, 0), (0, 0, 255)), pixel=1, extra=None, ms=100, script="stand", const=5):
+def built(colors=((255, 0, 0), (0, 0, 255)), pixel=1, extra=None, ms=100, script="stand", const=5, whole=True):
+    """A small pack, whole as it is written, or as it is before (its scripts are not in it yet)."""
     p = Pack("T")
     s = p.add_set("hero", list(colors))
     p.add_image("HERO", s, 2, 1, [pixel, 0], 4)
     if extra:
         p.add_image(extra, s, 1, 1, [1], 4)
     p.add_constants(speed=const)
-    p.add_anim("MAN", f"script stand\n    frame HERO {ms}ms\n    hold\n" + ("" if script == "stand" else f"script {script}\n    hold\n"))
+    p.add_kinds([kind("MAN", f"    method stand {{}} {{frame HERO {ms}; hold}}\n" + ("" if script == "stand" else f"    method {script} {{}} {{hold}}\n"))])
+    if whole:
+        p.write(os.path.join(out, "built.pack"), os.path.join(out, "built_pack.h"))
     return p
 
 
@@ -446,9 +474,9 @@ p = built()
 p.__class__ = Guarded
 check(p.build() == blob and names_of_header(p.header("T")) == names, "another check in the header: the names or the pack are not to change")
 # the same whichever is made first, and written together
-q = built()
-check(q.build() == blob and q.header("T") == header, "the pack first, then its header")
-q = built()
+q, r = built(whole=False), built(whole=False)
+early = q.header("T")
+check(r.build() == q.build() and r.header("T") == early, "the pack first, then its header")
 q.write(os.path.join(out, "names.pack"), os.path.join(out, "names_pack.h"))
 with open(os.path.join(out, "names.pack"), "rb") as f, open(os.path.join(out, "names_pack.h"), encoding="utf-8") as h:
     check(f.read() == blob and h.read() == header, "the pack and its header as written")
@@ -536,7 +564,8 @@ os.environ["FM_SYNTHESIZER_DIR"] = nothing
 try:
     p = Pack("N")
     p.set_music_synth("nes")
-    p.add_anim("PLAYER", "script go\n    sound 1\n    music theme\n    hold\n")
+    p.add_kinds([kind("PLAYER", "    method go {} {sound 1; music play theme; hold}\n")], later={"music": ["theme"]})
+    p.add_music("theme")
     p.add_sound("step")
     p.add_sound("hum", samples=None, rate=8000, codec="pcm8", side=None, loop=True)
     p.add_music("jingle")
@@ -638,24 +667,6 @@ check((run_in(engine, SONG), run_in(engine, SONG, managed), run_in(engine, SONG,
 # a copy a script has taken already stays in Python for good: another one named after it is not passed over in silence
 said = run_in(engine, f"sys.path.insert(0, {os.path.join(managed, 'tools')!r})\nimport fm_synth_music\n{SONG}", other)
 check("ValueError" in said and all(w in said for w in (os.path.join(managed, "tools"), os.path.join(other, "tools"))), f"another copy taken before: {said}")
-
-# the names these modules had for the sound before it was a component: kept for 0.8.x
-OLD = {"dgx_ge_pack": ("fm_synth_sounds", "SOUND_CODECS IMA_STEPS IMA_INDEX ima_adpcm_stream ima_code read_wav"),
-       "dgx_ge_music": ("fm_synth_music", "MAGIC VERSION TICKS CHANNELS SYNTHS WAVES DUTIES NES_DUTIES NES_NOISES NOTES NOTE REST SLUR INSTRUMENT VOLUME TEMPO GATE "
-                        "END LONGEST DEFAULT NO_TAIL NEVER MULTS KSL FM_WAVES FM_FLAGS SETS NAME MusicError FM default_of read_set engine_set assemble "
-                        "channels_of synth_of main")}
-for module, (now, names) in OLD.items():
-    said = run_in(os.path.dirname(tools), f"from {module} import {', '.join(names.split())}\nimport {module}\nfrom dgx_ge_synth import synth_module\n"
-                  f"print([n for n in {names.split()} if getattr({module}, n) != getattr(synth_module({now!r}), n)])", synth)
-    check(said == "[]", f"the old names of {module}: {said}")
-# fm-synthesizer is looked for once for each of them, not at every use: ima_code is called for each sample
-said = run_in(os.path.dirname(tools), "import dgx_ge_pack\nlooked, was = [], dgx_ge_pack.synth_module\n"
-              "dgx_ge_pack.synth_module = lambda name: looked.append(name) or was(name)\n"
-              "print(dgx_ge_pack.ima_code is dgx_ge_pack.ima_code, len(looked))", synth)
-check(said == "True 1", f"ima_code looked for: {said}")
-check(not hasattr(dgx_ge_pack, "no_such_name"), "a name the packer never had")
-r = subprocess.run([sys.executable, "-I", os.path.join(tools, "dgx_ge_music.py"), "none.mml"], capture_output=True, text=True, env={**os.environ, "FM_SYNTHESIZER_DIR": nothing})
-check(r.returncode == 1 and "FM_SYNTHESIZER_DIR" in r.stderr and r.stderr.count("\n") == 1, f"the assembler by its old name, no fm-synthesizer: {r}")
 
 # the expressions of tiles in Tcl ($mod): the packer works them out for all they read, the pack has a table of answers
 TILE_FIELDS = {"lo": ("mod", 0, 4), "hi": ("mod", 4, 4), "tone": ("variant", 4, 2), "wide": ("variant", 8, 12), "wider": ("variant", 8, 13)}

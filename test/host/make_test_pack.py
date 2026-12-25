@@ -1,12 +1,10 @@
 """A small pack for test_pack.c: three sets, pictures of every depth, a blob."""
 import os
-import random
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "tools"))
 from dgx_ge_pack import Pack  # noqa: E402
 from dgx_ge_graph import Graph  # noqa: E402
-from dgx_ge_dialog_tcl import translate_tile_expr  # noqa: E402
 
 pack = Pack("TEST")
 
@@ -62,7 +60,7 @@ pack.add_tileset("TILES", 8, 8, [
         {"by_mod": [one, four, eight, None], "slot": 0},
         {"cycle": [(one, 100), (four, 300)], "slot": 1},
         {"image": eight, "dx": 5, "dy": -2, "slot": 0, "variant": 1},
-        {"image": four, "dx": 1, "dy": "-mod / 4", "slot": 1, "around": {"left": "not block", "down": ["block", "floor"]}},
+        {"image": four, "dx": 1, "dy": "-$mod / 4.0", "slot": 1, "around": {"left": "not block", "down": ["block", "floor"]}},
     ]},
     # a body at step 1, a silhouette of color 2 of its set; an edge laid with the cell on the right, at step 0, as a card
     {"name": "edge", "kind": 8, "pieces": [
@@ -71,7 +69,7 @@ pack.add_tileset("TILES", 8, 8, [
     ]},
     # decoration by fields of the variant: a mark picked by bits 4..5, moved by bits 0..3; a fill of 3 x 2 in color mark + 1
     {"name": "decor", "kind": 9, "pieces": [
-        {"pick": "$mark", "pictures": [None, one, four], "dx": "shift", "slot": 0},
+        {"pick": "$mark", "pictures": [None, one, four], "dx": "$shift", "slot": 0},
         {"draw": "fill", "size": [3, 2], "dx": 1, "slot": 1, "color": (hero, "$mark + 1")},
         {"image": eight, "slot": 0, "when": "$mark >= 2 && $shift != 3"},
     ]},
@@ -91,63 +89,42 @@ pack.add_tileset("TILES", 8, 8, [
     {"name": "ward", "kind": 15, "bodies": [{"dx": 0, "dy": -2, "w": 8, "h": 2, "for": [2]}, {"dx": 0, "dy": -2, "w": 4, "h": 2}],
      "pieces": []},
     # a door: closes nothing, stops nothing; its opening 12 wide (4 into the next cell), 6 - mod high from the bottom
-    {"name": "door", "kind": 16, "opening": {"dx": 0, "dy": 0, "w": 12, "h": "6 - mod"}, "pieces": []},
+    {"name": "door", "kind": 16, "opening": {"dx": 0, "dy": 0, "w": 12, "h": "6 - $mod"}, "pieces": []},
 ], ["back", "front"], fields={"shift": ("variant", 0, 4), "mark": ("variant", 4, 2)})
-# the same expressions in both languages: a tile a pair, a piece each (test_tiles.c looks that they stand in one place)
-pack.add_tileset("PAIRS", 8, 8, [
-    {"name": f"pair{i}", "pieces": [{"image": eight, "slot": 0, "dx": was}, {"image": eight, "slot": 0, "dx": now}]} for i, (was, now) in enumerate((
-        ("-mod / 4", "-$mod / 4.0"),
-        ("shift", "$shift"),
-        ("mark", "$mark"),
-        ("mark + 1", "$mark + 1"),
-        ("mark >= 2 and not shift == 3", "$mark >= 2 && !($shift == 3)"),
-        ("8 - mod", "8 - $mod"),
-        ("mod < 6", "$mod < 6"),
-        ("6 - mod", "6 - $mod"),
-        ("mod * 100 - 12000", "$mod * 100 - 12000"),
-        ("mod / 2", "$mod / 2.0"),
-        ("0 - mod / 2", "0 - $mod / 2.0"),
-        ("mod % 7 - 3", "$mod % 7 - 3"),
-        ("(mod & 0x0F) | (shift & 3)", "($mod & 0x0F) | ($shift & 3)"),
-        ("mod == 3 or shift == 5", "$mod == 3 || $shift == 5"),
-        ("nibble > 6 ? -shift : mark * 3", "$nibble > 6 ? -$shift : $mark * 3"),
-        ("min(shift, 9) - max(mark, 1)", "min($shift, 9) - max($mark, 1)"),
-        ("abs(shift - 8) * 2", "abs($shift - 8) * 2"),
-        ("sin(mod / 10) * 100", "sin($mod / 10.0) * 100"),
-        ("cos(shift) * 30", "cos($shift) * 30"),
-        ("sqrt(mod) * 3", "sqrt($mod) * 3"),
-        ("exp(-shift / 4) * 200", "exp(-$shift / 4.0) * 200"),
-        ("top - shift", "$top - $shift"),
-        ("top * 1000 - 8000", "$top * 1000 - 8000"),
-        ("xor(shift, mark)", "$shift ^ $mark"),
-        ("bits(mod)", "bits($mod)"),
-        ("field(mod, 2, 3)", "($mod >> 2) & 7"),
-        ("nibble * 16 + shift", "$nibble * 16 + $shift"),
-        ("mod - nibble", "$mod - $nibble"),
-        ("0.5 - mark", "0.5 - $mark"),
-        ("shift > 7 ? 0.4 : 0.6", "$shift > 7 ? 0.4 : 0.6")))
+# expressions of the bits of a cell, a tile each: test_tiles.c works each out by itself in every cell
+pack.add_tileset("ANSWERS", 8, 8, [
+    {"name": f"answer{i}", "pieces": [{"image": eight, "slot": 0, "dx": answer}]} for i, answer in enumerate((
+        "-$mod / 4.0",
+        "$shift",
+        "$mark",
+        "$mark + 1",
+        "$mark >= 2 && !($shift == 3)",
+        "8 - $mod",
+        "$mod < 6",
+        "6 - $mod",
+        "$mod * 100 - 12000",
+        "$mod / 2.0",
+        "0 - $mod / 2.0",
+        "$mod % 7 - 3",
+        "($mod & 0x0F) | ($shift & 3)",
+        "$mod == 3 || $shift == 5",
+        "$nibble > 6 ? -$shift : $mark * 3",
+        "min($shift, 9) - max($mark, 1)",
+        "abs($shift - 8) * 2",
+        "sin($mod / 10.0) * 100",
+        "cos($shift) * 30",
+        "sqrt($mod) * 3",
+        "exp(-$shift / 4.0) * 200",
+        "$top - $shift",
+        "$top * 1000 - 8000",
+        "$shift ^ $mark",
+        "bits($mod)",
+        "($mod >> 2) & 7",
+        "$nibble * 16 + $shift",
+        "$mod - $nibble",
+        "0.5 - $mark",
+        "$shift > 7 ? 0.4 : 0.6"))
 ], ["back"], fields={"shift": ("variant", 0, 4), "mark": ("variant", 4, 2), "top": ("variant", 28, 4), "nibble": ("mod", 4, 4)})
-# the same with the translation of dgx_ge_dialog_tcl.py, of expressions made by dice, always the same
-dice, CELL = random.Random(20261225), {"shift": ("variant", 0, 4), "mark": ("variant", 4, 2)}
-
-
-def some(depth):
-    if depth == 0:
-        return dice.choice(("shift", "mark", "shift", "mark", "0", "1", "2", "3", "7", "0.5", "12"))
-    a, b = some(dice.randrange(depth)), some(depth - 1)
-    return dice.choice((f"({a}) + ({b})", f"({a}) - ({b})", f"({a}) * {dice.choice('123')}", f"({a}) / ({b})", f"({a}) % ({b})", f"({a}) & ({b})",
-                        f"({a}) | ({b})", f"(({a}) == ({b}))", f"(({a}) < ({b}))", f"({a}) and ({b})", f"({a}) or ({b})", f"(not ({a}))", f"-({a})",
-                        f"(({a}) ? {b} : {a})", f"min({a}, {b})", f"max({a}, {b})", f"abs({a})", f"bits({a})", f"xor({a}, {b})", f"field({a}, 1, 2)"))
-
-
-made_by_dice = {}
-while len(made_by_dice) < 120:
-    was = some(dice.randrange(1, 4))
-    if "shift" in was and "mark" in was:
-        made_by_dice[was] = translate_tile_expr(was, CELL, was)
-pack.add_tileset("PAIRS_MADE", 8, 8, [
-    {"name": f"made{i}", "pieces": [{"image": eight, "slot": 0, "dx": was}, {"image": eight, "slot": 0, "dx": now}]}
-    for i, (was, now) in enumerate(made_by_dice.items())], ["back"], fields=CELL)
 kinds("KNIFE")
 kinds("CARRIER")
 kinds("HEAP")

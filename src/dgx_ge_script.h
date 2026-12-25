@@ -12,7 +12,6 @@
 
 typedef struct dgx_ge_actor dgx_ge_actor_t;
 
-#if DGX_GE_TCL
 /*
  * The variables the owner line of src/tcl/dgx_ge_actor.tcmd gives the actor's commands: the interpreter reads a class's
  * variables straight from params[], so the count must be that of the array. The stock description says 4, the default
@@ -37,7 +36,7 @@ bool dgx_ge_tcl_owner_fits(void);
  */
 bool dgx_ge_game_vars_link(struct dgx_tcl_t *tcl, const dgx_ge_vars_t *vars, const dgx_tcl_struct_t *desc);
 
-/* The method of a script of a kind of Tcl, by the number of the script, one the kind has. */
+/* The method of a script of a kind, by the number of the script, one the kind has. */
 dgx_tcl_proc_t dgx_ge_anim_method(const dgx_ge_anim_t *kind, int script);
 
 /*
@@ -119,8 +118,7 @@ void dgx_ge_actor_tcl_write_refused(const char *what);
 /*
  * What the script has changed since the last step it made, told to the game now, before the next is made: the params
  * first, then the variables of the game, each in the order of their numbers (one written twice in between, once). An
- * event at once the answers give leads into its script from here, as one after a step of the code that set a param or a
- * variable: true then, and the step that was to be made is not. With nothing changed it is one test.
+ * event at once the answers give leads into its script from here: true then, and the step that was to be made is not. With nothing changed it is one test.
  */
 bool dgx_ge_actor_tcl_tell_changes(dgx_ge_actor_t *a);
 
@@ -162,7 +160,7 @@ enum { SENSE_ANY = -1, SENSE_CELL = -2 };
 const char *dgx_ge_actor_tcl_sense(dgx_ge_actor_t *a, int32_t what, float radius, const dgx_tcl_proc_t *cond, dgx_tcl_proc_t into, bool seen);
 
 /*
- * Of the one a sense has found (dgx_ge_expr_its, not NULL), by name: a param as its kind names it, or what every actor has:
+ * Of the one a sense has found (dgx_ge_ask_its, not NULL), by name: a param as its kind names it, or what every actor has:
  * its velocity along the axes of the one looking, picture, script, flip, rotation; of a cell its tile, mod and number. A
  * name that is both is the param when the sense looks for a kind, and what every actor has when it looks for any. False:
  * it has none such.
@@ -197,7 +195,7 @@ bool dgx_ge_actor_tcl_say(dgx_ge_actor_t *a, dgx_ge_anim_say_t what, uint8_t val
 /* The same with the numbers of the message: dgx_ge_anim_said answers them in this say only, those before it again after it. */
 bool dgx_ge_actor_tcl_say_with(dgx_ge_actor_t *a, dgx_ge_anim_say_t what, uint8_t value, const int32_t said[4]);
 
-/* A tint said, the color and how much of it kept within their limits as those of a step of the code are. */
+/* A tint said, the color and how much of it kept within their limits. */
 bool dgx_ge_actor_tcl_tint(dgx_ge_actor_t *a, uint8_t layer, int32_t rgb, int32_t amount);
 
 /*
@@ -250,4 +248,3 @@ void dgx_ge_actor_tcl_path(dgx_ge_actor_t *a, dgx_tcl_proc_t x, dgx_tcl_proc_t y
  * way 0.
  */
 int dgx_ge_actor_tcl_steer(dgx_ge_actor_t *a, unsigned way, const float v[STEER_EXPRS], float angle);
-#endif

@@ -1,4 +1,5 @@
 /* Tiles: a grid of cells laid into the set of a scene, the place of a cell, what is solid, the terrain of a grid. */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -165,48 +166,80 @@ static void touches_by_hand(const dgx_ge_grid_t *g, const dgx_ge_body_t *body, i
     }
 }
 
-/* A tile set of pairs of pieces, the same expression in both languages: the pieces of a pair stand in one place whatever the cell is. */
-/* the tiles of a set whose two pieces are one expression in both languages: how many of them have one that is not the same in every cell */
-static int pairs_of(const dgx_ge_tileset_t *set, dgx_ge_frame_t *frame)
+/* the expressions of the set of tiles ANSWERS (make_test_pack.py), each worked out here for a cell */
+static double answer_of(int i, int mod, int shift, int mark, int nibble, int top)
 {
-    int             vary  = 0;
+    switch (i) {
+    case 0: return -mod / 4.0;
+    case 1: return shift;
+    case 2: return mark;
+    case 3: return mark + 1;
+    case 4: return mark >= 2 && !(shift == 3);
+    case 5: return 8 - mod;
+    case 6: return mod < 6;
+    case 7: return 6 - mod;
+    case 8: return mod * 100 - 12000;
+    case 9: return mod / 2.0;
+    case 10: return 0 - mod / 2.0;
+    case 11: return mod % 7 - 3;
+    case 12: return (mod & 0x0F) | (shift & 3);
+    case 13: return mod == 3 || shift == 5;
+    case 14: return nibble > 6 ? -shift : mark * 3;
+    case 15: return fmin(shift, 9) - fmax(mark, 1);
+    case 16: return abs(shift - 8) * 2;
+    case 17: return sin(mod / 10.0) * 100;
+    case 18: return cos(shift) * 30;
+    case 19: return sqrt(mod) * 3;
+    case 20: return exp(-shift / 4.0) * 200;
+    case 21: return top - shift;
+    case 22: return top * 1000 - 8000;
+    case 23: return shift ^ mark;
+    case 24: return __builtin_popcount((unsigned)mod);
+    case 25: return (mod >> 2) & 7;
+    case 26: return nibble * 16 + shift;
+    case 27: return mod - nibble;
+    case 28: return 0.5 - mark;
+    case 29: return shift > 7 ? 0.4 : 0.6;
+    default: return NAN;
+    }
+}
+
+/* the pieces of the set stand where their expressions say, a half away from zero, in every cell */
+static void answers_right(const dgx_ge_tileset_t *set, dgx_ge_frame_t *frame)
+{
     dgx_ge_grid_t   grid  = {.tileset = set};
     dgx_ge_scene_t *scene = dgx_ge_scene_create(frame, 3, 4, 8);
     CHECK(scene != NULL);
+    dgx_ge_scene_actors_begin(scene);
+    CHECK(dgx_ge_grid_figure(&grid, 3, 0, 0, 0, 0, scene) && scene->actor_count == 1);
+    const int origin = scene->actors[0].x; /* where a piece moved by 0 stands: the third is the mark, 0 here */
     for (int tile = 1; tile <= set->tiles; ++tile) {
-        int differ = 0, least = INT16_MAX, most = INT16_MIN;
+        int wrong = 0;
         for (unsigned mod = 0; mod < 256; ++mod)
             for (unsigned low = 0; low < 64; ++low) {
                 const uint32_t variant = low | (mod * 7 + low) << 28 | (uint32_t)(rand() & 0x3FFFFF) << 6; /* the bits between belong to no name */
+                const int      want    = (int)lround(answer_of(tile - 1, (int)mod, (int)(low & 15), (int)(low >> 4), (int)(mod >> 4), (int)(variant >> 28)));
                 dgx_ge_scene_actors_begin(scene);
-                CHECK(dgx_ge_grid_figure(&grid, tile, (uint8_t)mod, variant, 0, 0, scene) && scene->actor_count == 2);
-                const int x = scene->actors[1].x;
-                if (scene->actors[0].x != x && !differ++) printf("pair %d, mod %u, variant %08x: %d, %d\n", tile - 1, mod, (unsigned)variant, scene->actors[0].x, x);
-                if (x < least) least = x;
-                if (x > most) most = x;
+                CHECK(dgx_ge_grid_figure(&grid, tile, (uint8_t)mod, variant, 0, 0, scene) && scene->actor_count == 1);
+                const int x = scene->actors[0].x - origin;
+                if (x != want && !wrong++) printf("answer %d, mod %u, variant %08x: %d, not %d\n", tile - 1, mod, (unsigned)variant, x, want);
             }
-        CHECK(!differ);
-        vary += least < most;
+        CHECK(!wrong);
     }
     dgx_ge_scene_destroy(&scene);
-    return vary;
 }
 
-static void pairs_agree(const dgx_ge_pack_t *pack, dgx_ge_frame_t *frame)
+static void answers_agree(const dgx_ge_pack_t *pack, dgx_ge_frame_t *frame)
 {
     size_t           n;
-    const uint8_t   *blob = dgx_ge_pack_blob(pack, TEST_BLOB_PAIRS, &n);
+    const uint8_t   *blob = dgx_ge_pack_blob(pack, TEST_BLOB_ANSWERS, &n);
     dgx_ge_tileset_t set;
-    dgx_ge_tileset_t made;
-    CHECK(blob && dgx_ge_tileset_open(&set, pack, blob, n) && set.tiles == 30 && pairs_of(&set, frame) == 30);
-    size_t         m;
-    const uint8_t *translated = dgx_ge_pack_blob(pack, TEST_BLOB_PAIRS_MADE, &m);
-    CHECK(translated && dgx_ge_tileset_open(&made, pack, translated, m) && made.tiles == 120 && pairs_of(&made, frame) > 60);
-    dgx_ge_tileset_close(&made);
+    CHECK(blob && dgx_ge_tileset_open(&set, pack, blob, n) && set.tiles == 30);
+    answers_right(&set, frame);
 
-    /* a table that says what cannot be is no set of tiles: the first pair's, by the parts of it, and the last one's, which ends the part of tables */
+    /* a table that says what cannot be is no set of tiles: the first tile's, by the parts of it, and the last one's, which ends the part of tables */
     uint8_t     *copy  = malloc(n);
-    const size_t part  = (size_t)(set.exprs - blob), piece = (size_t)(set.piece_table - blob) + 32 + 8, last_piece = piece + 58 * 32;
+    const size_t part  = (size_t)(set.exprs - blob), piece = (size_t)(set.piece_table - blob) + 8, last_piece = piece + 29 * 32;
     const size_t table = part + (blob[piece] | blob[piece + 1] << 8), last = part + (blob[last_piece] | blob[last_piece + 1] << 8);
     const unsigned past = set.expr_bytes - 1u;
     CHECK(!memcmp(blob + table, (const uint8_t[]){1, 1, 0xC0, 0xFF, 0, 0, 8}, 7)); /* from -64, a byte an answer, by the 8 bits of the modifier */
@@ -311,7 +344,7 @@ int main(void)
     CHECK(dgx_ge_grid_figure(&grid, TEST_TILES_TILE_RULES, 3, 0, 100, 50, fig) && fig->actor_count == count_mod1 - 1 && with_four >= 1);
     CHECK(!dgx_ge_grid_figure(&grid, TEST_TILES_TILE_FLOOR, 0, 0, 100, 50, fig) || fig->actor_count <= 4); /* no room past 4 actors */
     dgx_ge_scene_destroy(&fig);
-    pairs_agree(&pack, frame);
+    answers_agree(&pack, frame);
 
     /* rows from the bottom up, a cell drawn by the game: its pieces instead of those of the tile */
     dgx_ge_scene_reset(scene, 0);

@@ -2,7 +2,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "dgx_ge_expr.h"
 #include "dgx_ge_image.h"
 #include "dgx_ge_tiles.h"
 
@@ -22,7 +21,6 @@ enum { DRAW_NORMAL, DRAW_CARD, DRAW_SILHOUETTE, DRAW_FILL };
 #define OWN_SET 0xFF
 #define ANY_VARIANT 0xFF
 #define NO_EXPR     0xFFFF
-#define CODED       0x8000 /* of the place of an expression: steps of dgx_ge_expr.h there, no table */
 #define NO_PICTURE  0xFFFF /* by_mod: no piece in this state */
 
 static inline uint16_t u16_at(const uint8_t *p)
@@ -60,11 +58,10 @@ static void find_reach(dgx_ge_tileset_t *set)
     }
 }
 
-/* Whether an expression a table of the set points at lies in the blob whole: its table of answers, or its steps (CODED). */
+/* Whether an expression a table of the set points at lies in the blob whole: its table of answers. */
 static bool expr_whole(const dgx_ge_tileset_t *set, uint16_t expr)
 {
     if (expr == NO_EXPR) return true;
-    if (expr & CODED) return (expr & ~CODED) < set->expr_bytes;
     if (expr + 4u > set->expr_bytes) return false;
     const uint8_t *r    = set->exprs + expr;
     unsigned       bits = 0;
@@ -237,23 +234,20 @@ static bool around_holds(const dgx_ge_grid_t *g, int col, int row, const uint8_t
     return true;
 }
 
-/* What the expressions of a cell read: its modifier and variant (and their fields); made once for all of them. */
+/* What the expressions of a cell read, by the word of a field: its modifier and variant. */
 typedef struct {
-    uint32_t          words[2];
-    dgx_ge_expr_ctx_t c;
+    uint32_t words[2];
 } cell_expr_t;
 
 static void cell_expr(cell_expr_t *e, cell_t cell)
 {
     e->words[0] = cell.mod, e->words[1] = cell.variant;
-    e->c        = (dgx_ge_expr_ctx_t){.words = e->words, .word_count = 2};
 }
 
 /* The answer of an expression of a piece in a cell, a whole number; or 0 without one. */
 static int value_of(const dgx_ge_tileset_t *set, uint16_t expr, const cell_expr_t *e)
 {
     if (expr == NO_EXPR) return 0;
-    if (expr & CODED) return (int)lroundf(dgx_ge_expr_eval(set->exprs + (expr & ~CODED), &e->c));
     const uint8_t *r = set->exprs + expr, *f = r + 4;
     uint32_t       n = 0;
     for (unsigned i = r[0], at = 0; i; --i, at += f[2], f += 3) n |= (e->words[f[0]] >> f[1] & ((1u << f[2]) - 1)) << at;

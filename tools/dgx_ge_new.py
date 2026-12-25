@@ -9,7 +9,7 @@ game's to change from there.
 The example (--from): hello, the engine's (the default); snake, tetris or pacman, the games of the sprite editor
 (dgx-ge-editor: $DGX_GE_EDITOR, else its checkout beside the engine's folder); or the folder of another game laid out
 as they are, as the editor's workflow.md says a game is: its data in game_data/ (the document <name>.json, the
-pictures of each kind, its scripts <KIND>.tcl or <KIND>.anim, scripts/, dialogs/, sounds/, music/), its code in main/,
+pictures of each kind, its scripts <KIND>.tcl, scripts/, dialogs/, sounds/, music/), its code in main/,
 the packer over the data in tools/pack.py, its boards as board_select.py of jef-sure/boards 0.1 wrote them (sdkconfig.defaults.<board>,
 CMakePresets.json). The game's name (--name, else the folder's): its project, its program, its pack and the prefix of
 the pack's names in C (HELLO_BOT_EVENT_HOP of hello becomes MYGAME_BOT_EVENT_HOP), its NVS namespace; a C name in lower
@@ -54,8 +54,8 @@ ENGINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EDITOR_GAMES = ("snake", "tetris", "pacman")
 # what a pack is made of: game_data/, the folder the editor keeps (the sounds' samples and the music's notes beside the
 # document)
-PACK_INPUTS = ["game_data/*.json", "game_data/*/*.png", "game_data/*.tcl", "game_data/scripts/*.tcl", "game_data/*.anim",
-               "game_data/dialogs/*.dlg", "game_data/sounds/*.wav", "game_data/music/*.mml"]
+PACK_INPUTS = ["game_data/*.json", "game_data/*/*.png", "game_data/*.tcl", "game_data/scripts/*.tcl",
+               "game_data/dialogs/*.tcl", "game_data/sounds/*.wav", "game_data/music/*.mml"]
 # what the builds leave and what is made anew here: never taken from the example
 SKIP_DIRS = {".git", ".vscode", ".cache", ".boards", "__pycache__", "managed_components", "nvs", "build"}
 SKIP_FILES = {"sdkconfig", "sdkconfig.old", "CMakeLists.txt", "Makefile", ".gitignore", ".clangd"}
@@ -342,7 +342,7 @@ def readme(name, src_label, version, engine_rel, synth_rel, boards, linux_defaul
     board_cmds += [f"idf.py --preset {b} build flash monitor" for b in boards[1:] if not is_host(b)]
     what = [("`main/main.c`", "what the data cannot say"),
             ("`game_data/`", f"the data: the folder the sprite editor ([dgx-ge-editor](https://github.com/jef-sure/dgx-ge-editor)) "
-             f"keeps, `{name}.json`, the pictures, the scripts `*.tcl` (`*.anim`) and `scripts/`, `dialogs/`, `sounds/`, `music/`"),
+             f"keeps, `{name}.json`, the pictures, the scripts `*.tcl` and `scripts/`, `dialogs/`, `sounds/`, `music/`"),
             ("`tools/pack.py`", f"the pack from `game_data/`: `main/assets/{name}.pack` and `{name}_pack.h` (the build runs it)"),
             ("`CMakeLists.txt`, `main/CMakeLists.txt`, `main/idf_component.yml`", "the build, for a board and for the computer"),
             ("`sdkconfig.defaults.<board>`, `CMakePresets.json`", "the boards, as `tools/board_select.py` of "

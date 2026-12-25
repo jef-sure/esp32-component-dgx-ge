@@ -25,46 +25,11 @@ void dgx_ge_kinds_free(dgx_ge_kinds_t *k)
     memset(k, 0, sizeof(*k));
 }
 
-#if DGX_GE_TCL
-static uint16_t u16_at(const uint8_t *p)
+/* Is this the blob of a kind, of whichever version? */
+static bool of_kind(const uint8_t *p, size_t size)
 {
-    return (uint16_t)(p[0] | p[1] << 8);
+    return p && size >= 6 && (p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24) == DGX_GE_ANIM_MAGIC;
 }
-
-/* The version of the blob of a kind; 0: it is none of a kind. */
-static unsigned version_of(const uint8_t *p, size_t size)
-{
-    return size >= 6 && (p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24) == DGX_GE_ANIM_MAGIC ? u16_at(p + 4) : 0;
-}
-
-/* Is this the blob of a kind of Tcl? */
-static bool of_tcl(const uint8_t *p, size_t size)
-{
-    return version_of(p, size) == DGX_GE_ANIM_TCL_VERSION;
-}
-
-/* The kind of Tcl of a blob in a free place; what is refused stays there, a kind of no scripts, which none that opens is. */
-static const dgx_ge_anim_t *open_tcl(const dgx_ge_kinds_t *k, dgx_ge_anim_t *place, int id, const uint8_t *data, size_t size)
-{
-    const dgx_ge_scripts_t *s = k->scripts;
-    const bool good = s && dgx_ge_anim_open_tcl(place, s->tcl, &s->unit, data, size);
-    if (!s) ESP_LOGE("dgx-ge", "kinds: the kind of blob %d is of Tcl, and the kinds have no scripts (dgx_ge_kinds_t.scripts)", id);
-    else if (!good) ESP_LOGE("dgx-ge", "kinds: the kind of blob %d is refused, as said above, and not tried again", id);
-    place->id = (uint16_t)id;
-    return good ? place : NULL;
-}
-
-#if DGX_GE_ANIM
-/* The names of the params of a kind of .anim in the blob PARAM_NAMES, which was checked as the scripts were opened; NULL none. */
-static const char *names_of(const dgx_ge_scripts_t *s, int id)
-{
-    const uint8_t *names = s ? s->param_names : NULL;
-    for (unsigned i = 0; names && i < u16_at(names + 6); ++i)
-        if (u16_at(names + 8 + 4 * i) == id) return (const char *)names + u16_at(names + 10 + 4 * i);
-    return NULL;
-}
-#endif
-#endif
 
 DGX_GE_STEP const dgx_ge_anim_t *dgx_ge_kind(dgx_ge_kinds_t *k, int id)
 {
@@ -76,39 +41,21 @@ DGX_GE_STEP const dgx_ge_anim_t *dgx_ge_kind(dgx_ge_kinds_t *k, int id)
     }
     size_t         size;
     const uint8_t *data = dgx_ge_pack_blob(k->pack, id, &size);
-#if DGX_GE_TCL
-    const bool tcl = data && of_tcl(data, size);
-#else
-    const bool tcl = false;
-#endif
-#if DGX_GE_ANIM
-    dgx_ge_anim_t anim;
-    if (!data || (!tcl && !dgx_ge_anim_open(&anim, data, size))) return NULL;
-#else
-    const unsigned version = data ? version_of(data, size) : 0;
-    if (!tcl && (version < 11 || version > DGX_GE_ANIM_VERSION)) return NULL; /* of no machine, as dgx_ge_anim_open has it */
-#endif
+    if (!of_kind(data, size)) return NULL;
     if (free_at < 0) {
         /* more kinds than the game said: its constants are wrong, and what this kind would do is lost */
         if (!k->told) ESP_LOGE("dgx-ge", "kinds: no place for the kind of blob %d, the game said %d kinds", id, k->capacity);
         k->told = true;
         return NULL;
     }
-#if DGX_GE_TCL
-    if (tcl) return open_tcl(k, &k->anims[free_at], id, data, size);
-#endif
-#if DGX_GE_ANIM
-#if DGX_GE_TCL
-    anim.param_names = names_of(k->scripts, id);
-#endif
-    anim.id           = (uint16_t)id;
-    k->anims[free_at] = anim;
-    return &k->anims[free_at];
-#else
-    ESP_LOGE("dgx-ge", "kinds: the kind of blob %d is of .anim, and this build has no machine for it (CONFIG_DGX_GE_ANIM)", id);
-    k->anims[free_at].id = (uint16_t)id; /* stays there, of no scripts: refused, as one of Tcl is */
-    return NULL;
-#endif
+    /* what is refused stays in its place, a kind of no scripts, which none that opens is */
+    dgx_ge_anim_t           *place = &k->anims[free_at];
+    const dgx_ge_scripts_t *s     = k->scripts;
+    const bool               good  = dgx_ge_anim_open_tcl(place, s ? s->tcl : NULL, s ? &s->unit : NULL, data, size);
+    if (!s) ESP_LOGE("dgx-ge", "kinds: the kind of blob %d has no scripts to run it (dgx_ge_kinds_t.scripts)", id);
+    else if (!good) ESP_LOGE("dgx-ge", "kinds: the kind of blob %d is refused, as said above, and not tried again", id);
+    place->id = (uint16_t)id;
+    return good ? place : NULL;
 }
 
 dgx_ge_pockets_t *dgx_ge_pockets_create(dgx_ge_kinds_t *kinds, int capacity, int hands)

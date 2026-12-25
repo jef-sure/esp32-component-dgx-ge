@@ -1,6 +1,7 @@
-"""The packer reads the sprite editor: pictures by <SET>_<FILE>, origins, drawn masks, default masks, mask names, an animation next to it."""
+"""The packer reads the sprite editor: pictures by <SET>_<FILE>, origins, drawn masks, default masks, mask names, a kind next to it."""
 import json
 import os
+import shutil
 import struct
 import sys
 
@@ -10,7 +11,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "tools"))
 from dgx_ge_pack import Pack  # noqa: E402
 
 out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "build", "sprites")
-os.makedirs(os.path.join(out, "hero"), exist_ok=True)
+shutil.rmtree(out, ignore_errors=True)
+os.makedirs(os.path.join(out, "hero"))
 
 
 def png(name, rows):
@@ -43,7 +45,7 @@ doc = {
          "pieces": [{"set": "hero", "image": "hit-1.png", "dx": 2, "dy": -3, "layer": "front", "key": 1},
                     {"set": "hero", "image": "stand-1.png", "dx": 0, "dy": 0, "layer": "back", "key": 0}]},
         {"name": "gate", "kind": 5, "pieces": [
-            {"by_mod": [{"set": "hero", "image": "stand-1.png"}, {"set": "hero", "image": "hit-1.png"}], "dy": "-mod / 4",
+            {"by_mod": [{"set": "hero", "image": "stand-1.png"}, {"set": "hero", "image": "hit-1.png"}], "dy": "-$mod / 4.0",
              "layer": "back", "around": {"up": "not wall", "down": ["wall", "ledge"]}, "variant": 2},
             {"cycle": [{"set": "hero", "image": "stand-1.png", "ms": 100}, {"set": "hero", "image": "hit-1.png", "ms": 50}], "layer": "front"}]}]}],
     "styles": [{"name": "talk", "frame": "picture", "picture": {"set": "hero", "image": "stand-1.png"}, "insets": [1, 1, 1, 1],
@@ -51,13 +53,13 @@ doc = {
 }
 with open(os.path.join(out, "t.json"), "w") as f:
     json.dump(doc, f)
-with open(os.path.join(out, "hero.anim"), "w") as f:
-    f.write("event go\nscript stand\n    masks BODY THE_BLADE\n    frame HERO_STAND_1 STEP ms\n    hold\n")
+with open(os.path.join(out, "hero.tcl"), "w") as f:
+    f.write("enum event go\noo::class create HERO {\n    method stand {} {masks BODY THE_BLADE; frame HERO_STAND_1 $STEP; hold}\n}\n")
 
 os.makedirs(os.path.join(out, "dialogs"), exist_ok=True)
 os.makedirs(os.path.join(out, "po"), exist_ok=True)
-with open(os.path.join(out, "dialogs", "hi.dlg"), "w") as f:
-    f.write('dialog hi\nroles hero HERO\nstyle talk\n    say hero "Hello."\n    end\n')
+with open(os.path.join(out, "dialogs", "hi.tcl"), "w") as f:
+    f.write('enum role game hero\noo::class create hi {\n    method start {} {style talk; say hero "Hello."}\n}\ncast hero HERO\n')
 with open(os.path.join(out, "po", "ru.po"), "w") as f:
     f.write('msgctxt "hi"\nmsgid "Hello."\nmsgstr "Привет."\n')
 pack = Pack("T")
@@ -75,7 +77,6 @@ def check(ok, what):
 check(sets == {"hero": 0} and pack.sets[0][1] == [(255, 0, 0), (0, 255, 0)], "the set and its colors")
 check(names == ["HERO_HIT_1", "HERO_STAND_1"] + [f"TALK_FRAME_{i}" for i in range(9)], f"picture names {names}")
 # the frame of the style talk: stand-1 cut by its insets (1 each) into nine pictures that make it again, row after row
-from dgx_ge_anim import assemble  # noqa: E402
 from dgx_ge_pack import unpack_pixels  # noqa: E402
 _, _, fw, fh, _, _, fbits, fdata = pack.images[1]
 whole = unpack_pixels(fdata, fw, fh, fbits)
@@ -100,10 +101,8 @@ check([(m[0], m[1], m[2], m[3], m[4], m[5]) for m in masks] == [(0, 1, -1, -2, 3
       f"masks {[m[:6] for m in masks]}")
 check(sum(bin(b).count("1") for b in masks[2][6]) == 8, "the default mask of stand-1: its 8 points")
 check(pack.mask_names == {1: "BODY", 2: "THE_BLADE"}, f"mask names {pack.mask_names}")
-check([a[0] for a in pack.anims] == ["HERO"], "the animation next to the JSON")
-# its masks by their names, the file's constants: the bytes of the numbers
-plain = assemble("event go\nscript stand\n    masks 1 2\n    frame HERO_STAND_1 100ms\n    hold\n", {im[0]: i for i, im in enumerate(pack.images)})
-check(pack.constants == {"STEP": 100} and dict(pack.blobs)["HERO"] == plain.blob, "the masks by name and the constants of the file")
+check([a[0] for a in pack.anims] == ["HERO"], "the kind next to the JSON")
+check(pack.constants == {"STEP": 100}, f"the constants of the file {pack.constants}")
 check([t[0] for t in pack.tilesets] == ["STONE"] and pack.tilesets[0][1] == ["wall", "ledge", "gate"] and pack.tilesets[0][2] == ["back", "front"],
       f"tilesets {pack.tilesets}")
 tiles = dict(pack.blobs)["STONE"]
@@ -135,8 +134,8 @@ named_dir = os.path.join(out, "named")
 os.makedirs(named_dir, exist_ok=True)
 with open(os.path.join(named_dir, "named.json"), "w") as f:
     json.dump(named, f)
-with open(os.path.join(named_dir, "hero.anim"), "w") as f:
-    f.write("script stand\n    frame DAGGER 100ms\n    hold\n")  # the editor writes the name of the pack
+with open(os.path.join(named_dir, "hero.tcl"), "w") as f:
+    f.write("oo::class create HERO {method stand {} {frame DAGGER 100; hold}}\n")  # the editor writes the name of the pack
 np_ = Pack("N")
 np_.add_sprites(os.path.join(named_dir, "named.json"), images=out)
 names = [im[0] for im in np_.images]
@@ -170,16 +169,18 @@ try:
     check(False, "two sets of one name in the header were taken")
 except ValueError:
     pass
-# a life: an animation added before the tiles, by name; none such: refused
+# a life: a kind added before the tiles, by name; none such: refused
 lp = Pack("L")
 lp.add_set("A", [(1, 2, 3)])
 lp.add_image("P", 0, 1, 1, [1], 1, (0, 0))
-lp.add_anim("DOOR", "param mod 0\nscript rest\n    hold\n")
+with open(os.path.join(out, "DOOR.tcl"), "w") as f:
+    f.write("oo::class create DOOR {variable mod; constructor {} {set mod 0}; method rest {} {hold}}\n")
+lp.add_kinds([("DOOR", os.path.join(out, "DOOR.tcl"))])
 lp.add_tileset("T", 8, 8, [{"name": "door", "life": "DOOR", "pieces": [{"image": 0}]}], ["back"])
-check(struct.unpack_from("<H", dict(lp.blobs)["T"], 28 + 10)[0] == [n for n, _ in lp.blobs].index("DOOR"), "the door's life: the blob of its animation")
+check(struct.unpack_from("<H", dict(lp.blobs)["T"], 28 + 10)[0] == [n for n, _ in lp.blobs].index("DOOR"), "the door's life: the blob of its kind")
 try:
     lp.add_tileset("U", 8, 8, [{"name": "door", "life": "NOPE", "pieces": [{"image": 0}]}], ["back"])
-    check(False, "a life of no animation was taken")
+    check(False, "a life of no kind was taken")
 except ValueError:
     pass
 laid = struct.unpack_from("<9I", tiles, 28 + 3 * 12 + 2 * 36)
@@ -197,13 +198,13 @@ short.add_set("A", [(1, 2, 3)])
 short.add_image("P", 0, 1, 1, [1], 1, (0, 0))
 short.add_tileset("T", 8, 8, [{"name": "t", "pieces": [{"by_mod": [None, 0, 0, 0, None, None, None]}]}], ["back"])
 t = dict(short.blobs)["T"]
-for bad in ("or", "mod", "min", "t", "2x"):
+for bad in ("mod", "variant", "2x", "a b"):
     try:
-        short.add_tileset("B", 8, 8, [{"name": "t", "pieces": [{"image": 0, "dx": bad if bad != "2x" else 0}]}], ["back"], {bad: ("variant", 0, 1)})
+        short.add_tileset("B", 8, 8, [{"name": "t", "pieces": [{"image": 0}]}], ["back"], {bad: ("variant", 0, 1)})
         check(False, f"a field named {bad} was taken")
     except ValueError:
         pass
-# a blob name once: a dialog named as an animation is refused, not a second number of the same name
+# a blob name once: a second one is refused, not a second number of the same name
 try:
     short.add_blob("T", b"again")
     check(False, "a blob named twice was taken")
@@ -215,8 +216,8 @@ check(struct.unpack_from("<IHHHHHHHHHHH", t, 0)[8] == 5 and struct.unpack_from("
 edge = dict(doc, tilesets=[{"name": "edge", "cellWidth": 16, "cellHeight": 16, "tiles": [{"name": "edge", "pieces": [
     {"set": "hero", "image": "stand-1.png", "layer": "back", "with": "right", "step": 2, "draw": "silhouette", "color": ["hero", 2]},
     {"by_mod": [{"set": "hero", "image": "hit-1.png"}, None], "layer": "back", "draw": "card"},
-    {"pick": "mark", "pictures": [None, {"set": "hero", "image": "hit-1.png"}], "dx": "mark * 2", "layer": "back"},
-    {"draw": "fill", "size": [4, 2], "layer": "back", "color": ["hero", "mark + 1"]}]}],
+    {"pick": "$mark", "pictures": [None, {"set": "hero", "image": "hit-1.png"}], "dx": "$mark * 2", "layer": "back"},
+    {"draw": "fill", "size": [4, 2], "layer": "back", "color": ["hero", "$mark + 1"]}]}],
     "fields": {"mark": ["variant", 3, 2]}}])
 with open(os.path.join(out, "u.json"), "w") as f:
     json.dump(edge, f)
@@ -256,8 +257,7 @@ check(pack.styles == ["talk"] and st.get("place") == [4, -4, -8, 30] and st.get(
       and st.get("text") == (1, 2, 3) and st.get("picture") == "HERO_STAND_1" and st.get("frame") == "picture" and pack.fonts == ["Mono12"],
       f"the style talk as the editor gives it: {st}")
 check(any(n == "HI" for n, _ in pack.blobs) and pack.strings.texts == ["Привет."], f"the dialog hi in Russian: {pack.strings.texts}")
-# the animations of the sets made together: the first senses the second and the second the first, whatever their order
-import shutil
+# the kinds of the sets made together: the first senses the second and the second the first, whatever their order
 herd_dir = os.path.join(out, "herd")
 herd = {"format": "dgx-ge-sprites", "formatVersion": 1, "name": "herd", "masks": doc["masks"], "sets": []}
 for kind in ("wolf", "sheep"):
@@ -266,14 +266,14 @@ for kind in ("wolf", "sheep"):
     herd["sets"].append({"name": kind, "defaultMask": 1, "frames": [{"image": "stand-1.png", "width": 4, "height": 3, "origin": {"x": 1, "y": 2}}]})
 with open(os.path.join(herd_dir, "herd.json"), "w") as f:
     json.dump(herd, f)
-with open(os.path.join(herd_dir, "wolf.anim"), "w") as f:
-    f.write("param d -1\nparam food 0\nscript hunt\n    sense SHEEP within 99 into d\n    frame WOLF_STAND_1 100ms\n    goto hunt\n")
-with open(os.path.join(herd_dir, "sheep.anim"), "w") as f:
-    f.write("param fear 0\nparam dx 0\nscript graze\n    sense WOLF within 50 into fear, dx\n    frame SHEEP_STAND_1 100ms\n    goto graze\n")
+for kind, other, own in (("WOLF", "SHEEP", "hunts"), ("SHEEP", "WOLF", "grazes")):
+    with open(os.path.join(herd_dir, f"{kind.lower()}.tcl"), "w") as f:
+        f.write(f"oo::class create {kind} {{\n    variable d\n    constructor {{}} {{set d -1}}\n"
+                f"    method {own} {{}} {{sense find {other} 99 seen; frame {kind}_STAND_1 100}}\n    method seen {{far dx dy}} {{set d $far}}\n}}\n")
 hp = Pack("H")
 try:
     hp.add_sprites(os.path.join(herd_dir, "herd.json"))
-    check([a[0] for a in hp.anims] == ["WOLF", "SHEEP"] and [n for n, _ in hp.blobs][:2] == ["WOLF", "SHEEP"], f"the herd's animations {hp.anims}")
+    check([a[0] for a in hp.anims] == ["WOLF", "SHEEP"] and [n for n, _ in hp.blobs][:2] == ["WOLF", "SHEEP"], f"the herd's kinds {hp.anims}")
 except Exception as e:
     check(False, f"the wolf and the sheep sense each other: {e}")
 print("test_sprites.py: ok" if not failed else "test_sprites.py: " + "; ".join(failed))

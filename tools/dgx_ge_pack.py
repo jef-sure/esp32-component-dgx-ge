@@ -29,7 +29,6 @@ import re
 import struct
 import sys
 import zlib
-from contextlib import contextmanager
 from functools import lru_cache
 
 from dgx_ge_synth import synth_module
@@ -156,7 +155,7 @@ def write_files(files):
 
 # the blobs the packer adds itself as it writes the pack (write): no other may take their names
 OWN_BLOBS = ("STRINGS", "GAME", "CHASE", "TIMERS", "STYLES", "SOUNDS", "VARIABLES")
-TCL_BLOBS = ("PARAM_NAMES", "SCRIPTS")  # more such blobs, only of a pack with scripts of Tcl: any other may have blobs of these names
+TCL_BLOBS = ("SCRIPTS",)  # more such blobs, only of a pack with scripts: any other may have a blob of this name
 VARS_MAGIC = 0x52564744  # "DGVR": the game's variables (dgx_ge_game.h)
 VARS_MAX = 256  # a variable's number is a byte in the steps of scripts and dialogs
 
@@ -173,23 +172,19 @@ SOUND_CODECS = {"pcm8": 1, "adpcm": 2}
 MUSIC_SYNTHS = {"chip": 0, "nes": 1, "fm": 2}
 
 
-def __getattr__(name):
-    """What the packer had of the coding of samples up to 0.7, by its names here for all of 0.8.x: fm_synth_sounds.py's."""
-    if name in ("IMA_STEPS", "IMA_INDEX", "ima_adpcm_stream", "ima_code", "read_wav"):
-        value = globals()[name] = getattr(synth_module("fm_synth_sounds"), name)  # kept: Python asks here no more
-        return value
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+def _to_tcl(source, how):
+    """What to do with a text in a language the engine had before 0.9 (.anim, .dlg), in the file source: how to add what comes of it."""
+    translator = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dgx_ge_anim_tcl.py")
+    return f"scripts and dialogs are in Tcl from 0.9 on: python3 {translator} {source} -o {os.path.splitext(source)[0]}.tcl translates it{how}"
 
 
-@contextmanager
-def _errors_of(path, what):
-    """An error of a text (line 3: ...) told with the text named: the file it is of, else what it is."""
-    from dgx_ge_anim import AnimError
-    from dgx_ge_dialog import DialogError
-    try:
-        yield
-    except (AnimError, DialogError) as e:
-        raise type(e)(f"{path or what}: {e}") from None
+def _no_older(source, now=None):
+    """
+    The file of a text in a language the engine had before 0.9, beside a document, is an error if it is there: it is not
+    read. now: its translation, which is read, when that is there as well.
+    """
+    if os.path.exists(source):
+        raise ValueError(f"{source}: " + (f"{now} is read in its place: remove it" if now and os.path.exists(now) else _to_tcl(source, "")))
 
 
 class Pack:
@@ -207,8 +202,7 @@ class Pack:
         self.points = {}  # (image, name number) -> (x, y, z): points of pictures, from their origin
         self.point_names = {}  # name -> number, as they come, for the header
         self.anims = []   # (name, scripts, events, params) of blobs of animation
-        self.late_talks = []  # talks of take named by a dialog not added yet: (the blob's number, where its u16 lies, the name)
-        self.tcl = None  # the kinds whose scripts are Tcl (add_kinds, dgx_ge_tcl.py: Scripts); they are among the anims too
+        self.tcl = None  # the scripts of the kinds and the dialogs (add_kinds, add_dialogs, dgx_ge_tcl.py: Scripts)
         self.games = {}   # name of an animation -> the questions to the game it declares (game.<name>), in order
         self.events = []  # the events of the pack, by name: one number for every kind
         self.tilesets = []  # (name, tiles, slots) of blobs of tilesets, for the header
@@ -452,9 +446,9 @@ class Pack:
         which of them meet (add_meets); "constants", the game's names of numbers its scripts write
         (add_constants); "variables", the game's variables, [{"name", "value"}] by their numbers (add_variable). A set
         with a file
-        <set>.anim next to the JSON gets its animation too, one with <set>.tcl its scripts in Tcl, with what is in
-        scripts/*.tcl for their bases and commands, .tcmd files of the game's own commands in C (all of them made
-        together, add_both: they sense and bear one another whatever the order of the sets); its sets of tiles
+        <set>.tcl next to the JSON is a kind, with the scripts of that file, what is in scripts/*.tcl for their bases
+        and commands, .tcmd files of the game's own commands in C (all of them made together, add_kinds: they sense
+        and bear one another whatever the order of the sets), and so are the rules of its maps; its sets of tiles
         become blobs of tiles (add_tileset); the sounds it names take their samples from sounds/<name>.wav next to
         it, where there is one (_add_game_of). images: where the
         PNGs are, by default next to the JSON (in <set>/ or right there).
@@ -490,7 +484,7 @@ class Pack:
         for st in doc.get("sets", []):
             for fr in st.get("frames", []):
                 pack_names[(st["name"], fr["image"])] = pack_name(st["name"], fr)
-        anims, kinds = [], []
+        kinds = []
         rules = [n for n in dict.fromkeys(m.get("rules") for m in doc.get("maps", [])) if n]
         # the palettes of the document are the project's: a set's "palette" may name one, before the engine's
         for pal in doc.get("palettes", []):
@@ -562,28 +556,22 @@ class Pack:
                 if not masks and st.get("defaultMask") is not None:
                     w, h = im.size
                     self.add_mask(image, st["defaultMask"], -ox, -oy, w, h, [1 if v else 0 for v in values_of(im)])
-            anim, tcl = os.path.join(here, f"{st['name']}.anim"), os.path.join(here, f"{st['name']}.tcl")
-            if os.path.exists(tcl):
-                if os.path.exists(anim):
-                    raise ValueError(f"{path}: set {st['name']}: its scripts are in {st['name']}.anim and in {st['name']}.tcl: keep one of them")
-                kinds.append((name_of(st["name"]), tcl))
-            if os.path.exists(anim) and st["name"] not in rules:  # the rules of a map are the graph's (add_graph), not a kind
-                with open(anim, encoding="utf-8") as f:
-                    anims.append((name_of(st["name"]), f.read(), anim))
-        # the rules of the maps in Tcl are kinds as well; those in .anim are the graph's (add_graph)
-        for name in rules:
-            anim, tcl = os.path.join(here, f"{name}.anim"), os.path.join(here, f"{name}.tcl")
-            if os.path.exists(tcl) and name_of(name) not in [n for n, _ in kinds]:
-                if os.path.exists(anim):
-                    raise ValueError(f"{path}: the rules {name}: they are in {name}.anim and in {name}.tcl: keep one of them")
-                kinds.append((name_of(name), tcl))
-        # the animations of the sets together, in their order: each knows the others (sense, appear) and every picture
+            scripts = os.path.join(here, f"{st['name']}.tcl")
+            _no_older(os.path.join(here, f"{st['name']}.anim"), scripts)
+            if os.path.exists(scripts):
+                kinds.append((name_of(st["name"]), scripts))
+        for name in rules:  # the rules of the maps are kinds as well
+            scripts = os.path.join(here, f"{name}.tcl")
+            _no_older(os.path.join(here, f"{name}.anim"), scripts)
+            if os.path.exists(scripts) and name_of(name) not in [n for n, _ in kinds]:
+                kinds.append((name_of(name), scripts))
+        # the kinds of the sets together, in their order: each knows the others (sense, appear) and every picture
         from dgx_ge_tcl import later_of
         shared = os.path.join(here, "scripts")
         bases = [os.path.join(shared, f) for f in sorted(os.listdir(shared)) if f.endswith(".tcl")] if os.path.isdir(shared) else []
         later = later_of(doc, here)
-        if anims or kinds:
-            self.add_both(anims, kinds, bases, commands, later)
+        if kinds:
+            self.add_kinds(kinds, bases, commands, later)
         # palettes: sets of colors of no pictures (the 16 of the EGA, the colors of guards), named as sets: a piece's color
         # [name, n] may be of one, and the header names it (<PREFIX>_SET_<NAME>)
         for pal in doc.get("palettes", []):
@@ -664,19 +652,15 @@ class Pack:
                 if colors.get(c) is not None:
                     f["name_color" if c == "name" else c] = tuple(colors[c])
             self.add_style(st["name"], **f)
-        # dialogs: dialogs/*.tcl and *.dlg next to the file, in the language given (po/<language>.po), if any
+        # dialogs: dialogs/*.tcl next to the file, in the language given (po/<language>.po), if any
         if self.language and os.path.exists(os.path.join(here, "po", f"{self.language}.po")):
             self.translate(os.path.join(here, "po", f"{self.language}.po"))
         folder = os.path.join(here, "dialogs")
         named = sorted(os.listdir(folder)) if os.path.isdir(folder) else []
         for name in named:
-            if name.endswith(".dlg") and name[:-4] + ".tcl" in named:
-                raise ValueError(f"{folder}: a dialog in {name} and in {name[:-4]}.tcl: keep one of them")
-        self.add_dialogs([os.path.join(folder, name) for name in named if name.endswith(".tcl")], bases, commands, later)
-        for name in named:
             if name.endswith(".dlg"):
-                with open(os.path.join(folder, name), encoding="utf-8") as f:
-                    self.add_dialog(f.read(), os.path.join(folder, name))
+                _no_older(os.path.join(folder, name), os.path.join(folder, name[:-4] + ".tcl"))
+        self.add_dialogs([os.path.join(folder, name) for name in named if name.endswith(".tcl")], bases, commands, later)
         # the game as a whole (its constants, timers, sounds, crops, shows, chases), its scenes, its graph of scenes
         self._add_game_of(doc, path, pack_names)
         if doc.get("screen"):
@@ -896,7 +880,7 @@ class Pack:
                 elif kind == "actor":
                     anim = name_of(ob["set"])
                     if anim not in anims or anim not in blobs:
-                        raise ValueError(f"{where}: actor {ob.get('name')}: the set {ob['set']} has no animation")
+                        raise ValueError(f"{where}: actor {ob.get('name')}: the set {ob['set']} has no scripts")
                     _, scripts, _, params = anims[anim]
                     script = ob.get("script") or (scripts[0] if scripts else "")
                     if script not in scripts:
@@ -1000,17 +984,12 @@ class Pack:
         def rules_of(name):
             if not name:
                 return None
-            anim = os.path.join(here, f"{name}.anim")
-            if os.path.exists(os.path.join(here, f"{name}.tcl")):
-                return name_of(name)  # a kind, added with those of the sets
-            if not os.path.exists(anim):
+            if not os.path.exists(os.path.join(here, f"{name}.tcl")):
                 raise ValueError(f"{where}: the rules {name}: no {name}.tcl next to the file")
-            with open(anim, encoding="utf-8") as f:
-                return f.read()
+            return name_of(name)  # a kind, added with those of the sets
 
         for m in doc.get("maps", []):
-            g.map(m["name"], data=m.get("data") or None, rules=rules_of(m.get("rules")), number=m.get("number", 0),
-                  path=os.path.join(here, f"{m['rules']}.anim") if m.get("rules") else None)
+            g.map(m["name"], data=m.get("data") or None, rules=rules_of(m.get("rules")), number=m.get("number", 0))
         scenes = [sc for sc in doc.get("scenes", []) if sc.get("map")]
         index = {}
         for m in doc.get("maps", []):
@@ -1116,7 +1095,6 @@ class Pack:
         tiles[n - 1]; 0 is empty. The header gets <PREFIX>_<NAME>_TILE_<tile>
         (numbers from 1) and <PREFIX>_<NAME>_SLOT_<slot>.
         """
-        from dgx_ge_anim import Expr
         from dgx_ge_tcl import cell_tables
 
         tile_number = {t["name"]: i + 1 for i, t in enumerate(tiles)}
@@ -1130,16 +1108,15 @@ class Pack:
 
         words = {"mod": 0, "variant": 1}
         names = {"mod": (0, 0, 8), "variant": (1, 0, 32)}
-        from dgx_ge_anim import FUNCS, VELOCITY_NAMES, WORDS
 
         for n, (word, first, bits) in (fields or {}).items():
-            if n in names or n in FUNCS or n in WORDS or n in VELOCITY_NAMES or n in ("t", "now") or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", n):
+            if n in names or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", n):
                 raise ValueError(f"tileset {name}: {n} cannot name a field")
             if word not in words or not 0 <= first < 32 or not 1 <= bits <= 32 - first:
                 raise ValueError(f"tileset {name}: field {n}: bits {first}..{first + bits - 1} of {word}?")
             names[n] = (words[word], first, bits)
 
-        # the expressions in Tcl, each once, worked out in one go
+        # the expressions, each once, worked out in one go
         asked = {}
         for t in tiles:
             for what, those in (("a body", t.get("bodies", [])), ("its opening", [t["opening"]] if t.get("opening") else []),
@@ -1147,7 +1124,7 @@ class Pack:
                 for one in those:
                     color = one.get("color")
                     for value in [one.get(k) for k in ("dx", "dy", "w", "h", "when", "pick")] + [color[1] if isinstance(color, (tuple, list)) else color]:
-                        if isinstance(value, str) and "$" in value:
+                        if isinstance(value, str):
                             asked.setdefault(value, f"tileset {name}: tile {t['name']}" + (f": {what}" if what else ""))
         answers, placed = cell_tables(asked, names), {}
 
@@ -1155,21 +1132,13 @@ class Pack:
             """A number of a piece, or an expression of mod, variant and fields: (number, the place of its table or 0xFFFF)."""
             if isinstance(value, (int, float)):
                 return int(value), 0xFFFF
-            if "$" in str(value):
-                worked = answers[str(value)]
-                if isinstance(worked, int):
-                    return worked, 0xFFFF
-                if worked not in placed:
-                    placed[worked] = len(exprs)
-                    exprs.extend(worked)
-                return 0, placed[worked]
-            e = Expr(str(value), {}, {}, False, where, names, actor=False)
-            if e.constant() is not None:
-                from dgx_ge_anim import half_away
-                return half_away(e.constant()), 0xFFFF
-            at = len(exprs)
-            exprs.extend(e.code())
-            return 0, 0x8000 | at
+            worked = answers[value]
+            if isinstance(worked, int):
+                return worked, 0xFFFF
+            if worked not in placed:
+                placed[worked] = len(exprs)
+                exprs.extend(worked)
+            return 0, placed[worked]
 
         def condition(side, what, where):
             nonlocal tile_list
@@ -1208,7 +1177,7 @@ class Pack:
             if t.get("life"):
                 found = [i for i, (n, _) in enumerate(self.blobs) if n == name_of(t["life"])]
                 if not found:
-                    raise ValueError(f"tile {t['name']}: no animation {t['life']} for its life (add it before the tiles)")
+                    raise ValueError(f"tile {t['name']}: no kind {t['life']} for its life (add it before the tiles)")
                 life = found[0]
             table += struct.pack("<HBBHBBHH", t.get("kind", 0), bits, len(t["pieces"]), count, seen, len(t.get("bodies", [])), len(bodies) // 20,
                                  life)
@@ -1219,7 +1188,7 @@ class Pack:
                 values = [offset_of(b.get(k, 0), where) for k in ("dx", "dy", "w", "h")]
                 when_e = 0xFFFF
                 if b.get("when") is not None:
-                    always, when_e = offset_of(str(b["when"]), where)
+                    always, when_e = offset_of(b["when"], where)
                     if when_e == 0xFFFF and not always:
                         raise ValueError(f"{where}: when {b['when']} is never")
                 held = 0
@@ -1247,7 +1216,7 @@ class Pack:
                     mode, items = 1, [(p, 0) for p in pc["by_mod"]]
                 elif "pick" in pc:
                     mode, items = 1, [(p, 0) for p in pc["pictures"]]
-                    _, pick_e = offset_of(pc["pick"] if isinstance(pc["pick"], str) else str(pc["pick"]), where)
+                    _, pick_e = offset_of(pc["pick"], where)
                     if pick_e == 0xFFFF:
                         raise ValueError(f"{where}: pick {pc['pick']} is a constant: give the image")
                 elif pc.get("draw") == "fill":
@@ -1283,7 +1252,7 @@ class Pack:
                     color, color_e = offset_of(color, where)
                 when_e = 0xFFFF
                 if pc.get("when") is not None:
-                    always, when_e = offset_of(str(pc["when"]), where)
+                    always, when_e = offset_of(pc["when"], where)
                     if when_e == 0xFFFF and always:
                         pass  # always drawn: no test
                     elif when_e == 0xFFFF:
@@ -1324,15 +1293,11 @@ class Pack:
     def add_graph(self, graph):
         """
         A graph of scenes (dgx_ge_graph.py: Graph) as a blob named as the graph; the kinds that are the rules of its maps
-        and the blobs of their data added before (rules given as text become a kind here, <GRAPH>_<MAP>_RULES). The header gets <PREFIX>_<GRAPH>_EXIT_<name>,
-        _ENTRY_<name>, _MAP_<name>.
+        and the blobs of their data added before. The header gets <PREFIX>_<GRAPH>_EXIT_<name>, _ENTRY_<name>, _MAP_<name>.
         """
         for name, data, rules, _ in graph.maps:
-            if graph.is_kind(rules):
-                if rules not in [n for n, *_ in self.anims]:
-                    raise ValueError(f"graph {graph.name}: map {name}: no kind {rules}: its rules are a kind added before the graph")
-            elif rules:
-                self.add_anim(name_of(f"{graph.name}_{name}_RULES"), graph.rules_text(rules), graph.paths.get(name))
+            if rules and rules not in [n for n, *_ in self.anims]:
+                raise ValueError(f"graph {graph.name}: map {name}: no kind {rules}: its rules are a kind added before the graph")
         names = {n: i for i, (n, _) in enumerate(self.blobs)}
 
         def blob_of(name):
@@ -1447,7 +1412,7 @@ class Pack:
         roles = []
         for a in actors:
             if a["kind"] not in anims:
-                raise ValueError(f"show {name}: no animation {a['kind']} (add it before the show)")
+                raise ValueError(f"show {name}: no kind {a['kind']} (add it before the show)")
             scripts = anims[a["kind"]][1]
             script = a.get("script", scripts[0])
             if script not in scripts:
@@ -1493,7 +1458,7 @@ class Pack:
         out, entries = bytearray(), []
         for k in kinds:
             if k["kind"] not in anims:
-                raise ValueError(f"crowd {name}: no animation {k['kind']} (add it before the crowd)")
+                raise ValueError(f"crowd {name}: no kind {k['kind']} (add it before the crowd)")
             if k["kind"] in entries:
                 raise ValueError(f"crowd {name}: the kind {k['kind']} twice")
             params = anims[k["kind"]][3]
@@ -1529,7 +1494,7 @@ class Pack:
         senses = ("none", "sight", "hearing", "always")
         bit = {"left": 1, "right": 2, "up": 4, "down": 8, "doors": 16}
         if kind not in {n for n, _ in self.blobs}:
-            raise ValueError(f"chase {kind}: no animation {kind} (add it before)")
+            raise ValueError(f"chase {kind}: no kind {kind} (add it before)")
         if sense not in senses or any(s not in bit for s in sides) or any(s not in bit or s == "doors" for s in (near or {})):
             raise ValueError(f"chase {kind}: sense {senses}, sides {tuple(bit)}")
         if isinstance(calm, str):
@@ -1807,109 +1772,45 @@ class Pack:
         """The masks an animation's text may name where a mask goes: by their names, as in meets."""
         return {n: i for i, n in self.mask_names.items()}
 
-    def add_anim(self, name, text, path=None):
-        """
-        Scripts of animation (see dgx_ge_anim.py) as a blob; the pictures they
-        name are those added before. Events are the pack's: one name, one
-        number for every kind, so a hit of one kind means the same to another.
-        The header gets the numbers of the scripts, events and params:
-        <PREFIX>_<NAME>_SCRIPT_<script>, <PREFIX>_<NAME>_EVENT_<event> (and
-        <PREFIX>_EVENT_<event>), <PREFIX>_<NAME>_PARAM_<param>, and the
-        questions to the game it declares: <PREFIX>_<NAME>_GAME_<name>.
-        path: the file the text is of, for its errors (none: they name the animation).
-        """
-        from dgx_ge_anim import assemble
+    def add_anim(self, name, text=None, path=None, *_, **__):
+        """A kind in the language the engine had before 0.9: refused, with the command that translates it into Tcl."""
+        raise ValueError(f"animation {name}: " + _to_tcl(path or f"{name}.anim", ", Pack.add_kinds adds it"))
 
-        images = {im[0]: i for i, im in enumerate(self.images)}
-        points = self.script_points()
-        # kinds (shots, draw, count) by the names of the blobs added before
-        kinds = {n: i for i, (n, _) in enumerate(self.blobs)}
-        # the params of the kinds added before (its. of a sense of them), and this one as a kind of its own
-        kind_params = {n: list(ps) for n, _, _, ps in self.anims}
-        with _errors_of(path, f"animation {name}"):
-            done = assemble(text, images, points, self.events, kinds, self.timers, kind_params, (name, len(self.blobs)), self.constants,
-                            self.script_masks(), musics=self.musics, game_vars=self._variable_names(), late_talks=True)
-            self._questions_not_variables(done.games)
-        self.anims.append((name, done.scripts, done.events, done.params))
-        self.games[name] = done.games
-        number = self.add_blob(name, done.blob)
-        self.late_talks += [(number, at, talk) for at, talk in done.talks]
-        self._number_known_talks()
-        return number
-
-    def add_anims(self, anims):
-        """
-        Animations that sense one another (a wolf and the sheep it hunts): [(name, text)] or [(name, text, path)], as
-        add_anim each, but every one knows the others as kinds (sense, shoot, appear, count) and their params (its.),
-        whatever their order: their blobs are numbered first, in this order, then each is made. Returns their numbers.
-        """
-        return self.add_both(anims)
-
-    def add_both(self, anims, kinds=(), bases=(), commands=(), later=None):
-        """
-        Kinds of both languages that name one another, whatever their order: anims as add_anims takes them, the rest as
-        add_kinds does. Each knows the others and their params, and a timer or a music that one names the others may name
-        too. The blobs of anims are numbered first, then those of kinds. Returns their numbers.
-        """
-        from dgx_ge_anim import assemble
-
-        anims = [(a[0], a[1], a[2] if len(a) > 2 else None) for a in anims]
-        names = [n for n, _, _ in anims]
-        if len(set(names)) != len(names) or any(n == b for n in names for b, _ in self.blobs):
-            raise ValueError(f"animations {names}: a name twice")
-        if kinds:
-            self._scripts_of_tcl()
-        for name in names:
-            self._new_blob_name(name)
-        first = len(self.blobs)
-        for name in names:
-            self.blobs.append((name, None))  # a number now, the blob below
-        for name, _ in kinds:
-            self._new_blob_name(name)
-            self.blobs.append((name, None))
-        images = {im[0]: i for i, im in enumerate(self.images)}
-        points = self.script_points()
-        known = {n: i for i, (n, _) in enumerate(self.blobs)}
-        kind_params = {n: list(ps) for n, _, _, ps in self.anims}
-        for name, text, _ in anims:  # the params each declares, in order: param <name> <value>
-            kind_params[name] = [m.group(1) for m in (re.match(r"\s*param\s+(\w+)\b", line.split("#")[0]) for line in text.splitlines()) if m]
-        if kinds:
-            self.tcl.add(kinds, (), bases, commands, later, len(self.images))
-            if anims:
-                kind_params.update(self.tcl.params(self, [text for _, text, _ in anims]))
-        for i, (name, text, path) in enumerate(anims):
-            with _errors_of(path, f"animation {name}"):
-                done = assemble(text, images, points, self.events, known, self.timers, kind_params, (name, first + i), self.constants,
-                                self.script_masks(), musics=self.musics, game_vars=self._variable_names(), late_talks=True)
-                self._questions_not_variables(done.games)
-            self.anims.append((name, done.scripts, done.events, done.params))
-            self.games[name] = done.games
-            self.blobs[first + i] = (name, done.blob)
-            self.late_talks += [(first + i, at, talk) for at, talk in done.talks]
-        self._number_known_talks()
-        if kinds:
-            self.tcl.compile(self)
-        for name, _ in kinds:
-            scripts, params, games = self.tcl.anim(name)
-            self._questions_not_variables(games, f"{self.tcl.module.homes[name]}: ")
-            self.anims.append((name, scripts, list(self.events), params))
-            self.games[name] = games
-        return list(range(first, first + len(anims) + len(kinds)))
+    def add_anims(self, anims, *_, **__):
+        """Kinds in the language the engine had before 0.9: refused as by add_anim."""
+        for name, *more in anims:
+            self.add_anim(name, *more)
 
     def add_kinds(self, kinds, bases=(), commands=(), later=None):
         """
-        Kinds whose scripts are Tcl: [(name, path)], the class <name> in each file; bases: files of classes and procedures
-        they share, compiled before them; commands: .tcmd files of the game's own commands in C; later: names the scripts
-        use of what is added after them, {"talk": [...], "exit": [...], "timer": [...], "music": [...]}. The variables of the
-        game they name, ::game(<name>), are declared before them (add_variable). Returns their numbers.
+        Kinds: [(name, path)], the class <name> of Tcl in each file; bases: files of classes and procedures they share,
+        compiled before them; commands: .tcmd files of the game's own commands in C; later: names the scripts use of what
+        is added after them, {"talk": [...], "exit": [...], "timer": [...], "music": [...]}. The variables of the game they
+        name, ::game(<name>), are declared before them (add_variable). Kinds that name one another are added together.
+        Returns their numbers.
 
-        They are kinds as those of add_anims are, for all that names one, and the header gets the same names of them; kinds
-        of the two languages that name one another are added together (add_both). The pictures they name are those added
-        before, a series of them (WALK_1, WALK_2, ... one after another) as WALK. All the scripts of a pack are one module,
-        the blob SCRIPTS, made as the pack is written, when all has its number. The blob PARAM_NAMES beside it has the
-        names of the params of the kinds of .anim, which the scripts read by their names (its) and give (appear -with).
+        The pictures they name are those added before, a series of them (WALK_1, WALK_2, ... one after another) as WALK.
+        Events are the pack's: one name, one number for every kind, so a hit of one kind means the same to another. All the
+        scripts of a pack are one module, the blob SCRIPTS, made as the pack is written, when all has its number. The header
+        gets the numbers of the scripts, events and params, <PREFIX>_<NAME>_SCRIPT_<script>, <PREFIX>_<NAME>_EVENT_<event>
+        (and <PREFIX>_EVENT_<event>), <PREFIX>_<NAME>_PARAM_<param>, and the questions to the game a kind declares:
+        <PREFIX>_<NAME>_GAME_<name>.
         """
-        return self.add_both((), kinds, bases, commands, later)
+        kinds = list(kinds)
+        if not kinds:
+            return []
+        scripts, first = self._scripts_of_tcl(), len(self.blobs)
+        for name, _ in kinds:
+            self._new_blob_name(name)
+            self.blobs.append((name, None))  # a number now, the blob below
+        scripts.add(kinds, (), bases, commands, later, len(self.images))
+        scripts.compile(self)
+        for name, _ in kinds:
+            of_kind, params, games = scripts.anim(name)
+            self._questions_not_variables(games, f"{scripts.module.homes[name]}: ")
+            self.anims.append((name, of_kind, list(self.events), params))
+            self.games[name] = games
+        return list(range(first, first + len(kinds)))
 
     def _scripts_of_tcl(self):
         """The scripts of the pack in Tcl, there from the first kind or dialog in it on."""
@@ -1933,24 +1834,10 @@ class Pack:
         self.strings.translations.update(read_po(po_path))
 
     def add_dialog(self, text, path=None):
-        """
-        A dialog (see dgx_ge_dialog.py) as a blob named as the dialog; the kinds
-        its roles name are animations added before. Its strings go into the
-        strings of the pack (one blob, STRINGS, added when the pack is written).
-        The header gets <PREFIX>_<DIALOG>_ROLE_<role> and <PREFIX>_STYLE_<style>.
-        path: the file the text is of, for its errors (none: they name the dialog).
-        """
-        from dgx_ge_dialog import assemble_dialog
-        kinds = {n: i for i, (n, _) in enumerate(self.blobs)}
-        params = {name: {p: (i, 0) for i, p in enumerate(ps)} for name, _, _, ps in self.anims}
+        """A dialog in the language the engine had before 0.9: refused, with the command that translates it into Tcl."""
         named = re.search(r"^\s*dialog\s+(\w+)", text, re.M)
-        with _errors_of(path, f"dialog {named.group(1)}" if named else "a dialog"):
-            done = assemble_dialog(text, self.strings, kinds, params, self.events, self.styles, {im[0]: i for i, im in enumerate(self.images)},
-                                   self.timers, self.constants, {n: i for i, (n, _) in enumerate(self.fields)}, self._variable_names())
-        self.dialogs.append((done.name, done.roles))
-        number = self.add_blob(name_of(done.name), done.blob)
-        self._number_talks(name_of(done.name), number)
-        return number
+        name = named.group(1) if named else "DIALOG"
+        raise ValueError(f"dialog {name}: " + _to_tcl(path or f"{name}.dlg", ", Pack.add_dialogs adds it"))
 
     def add_dialogs(self, paths, bases=(), commands=(), later=None):
         """
@@ -1972,24 +1859,9 @@ class Pack:
             self.blobs.append((name_of(name), None))  # a number now, the blob below
         scripts.add((), dialogs, bases, commands, later, len(self.images))
         scripts.compile(self)
-        for i, (name, _) in enumerate(dialogs):
+        for name, _ in dialogs:
             self.dialogs.append((name, scripts.roles[name]))
-            self._number_talks(name_of(name), first + i)
         return list(range(first, first + len(dialogs)))
-
-    def _number_known_talks(self):
-        """The talks waiting that name a blob there is already (named otherwise than as the header names it: found)."""
-        for _, _, talk in list(self.late_talks):
-            known = [i for i, (n, _) in enumerate(self.blobs) if n is not None and name_of(n) == name_of(talk)]
-            if known:
-                self._number_talks(talk, known[0])
-
-    def _number_talks(self, name, number):
-        """The talks of take that named this blob before it was added (as the header names it: found, FOUND): its number written in."""
-        for blob, at, talk in [t for t in self.late_talks if name_of(t[2]) == name_of(name)]:
-            n, data = self.blobs[blob]
-            self.blobs[blob] = (n, data[:at] + struct.pack("<H", number) + data[at + 2:])
-        self.late_talks = [t for t in self.late_talks if name_of(t[2]) != name_of(name)]
 
     def add_font(self, name, points=None, mono=False, family=None, postscript=None, source=None, dgx=None, file=None, letters=None,
                  texts=True, typed=False):
@@ -2307,17 +2179,13 @@ class Pack:
         kept = [len(p) for *_, p in self.anims] + (self.tcl.dialog_params() if self.tcl else [])
         if kept:
             # the params an actor of the pack keeps at most: the engine is built with DGX_GE_ANIM_PARAMS no fewer
-            # (dgx_ge_params_of_pack, project_include.cmake); an animation with more than it keeps does not open, so a
+            # (dgx_ge_params_of_pack, project_include.cmake); a kind with more than it keeps does not open, so a
             # build that keeps fewer stops here (the engine's default from its header). Two at least: the lives of cells
             # keep a cell's modifier and tile in the first two (dgx_ge_cells.c)
             params = max(*kept, 2)
             lines += [f"#define {self.prefix}_ANIM_PARAMS {params}", '#include "dgx_ge_anim.h"', f"#if DGX_GE_ANIM_PARAMS < {self.prefix}_ANIM_PARAMS",
                       f'#error "the actors of this pack keep {params} params, the build fewer (DGX_GE_ANIM_PARAMS): '
                       'dgx_ge_params_of_pack(<this header>) in the game\'s main/CMakeLists.txt"', "#endif", ""]
-            in_tcl = {name for name, _ in self.tcl.kinds} if self.tcl else ()
-            if any(name not in in_tcl for name, *_ in self.anims):  # not defined: a build that knows nothing of it has the machine
-                lines += ["#if defined(DGX_GE_ANIM) && !DGX_GE_ANIM",
-                          '#error "this pack has kinds, or rules of a map, in .anim, the build has no machine for them: CONFIG_DGX_GE_ANIM=y"', "#endif", ""]
         if self.tcl:
             lines += self.tcl.header(self.prefix)
         for name, scripts, events, params in self.anims:
@@ -2378,12 +2246,6 @@ class Pack:
         error on the board then gives places dgx_tclc -w turns into lines by them.
         """
         files = []  # all made first, then written together (write_files): a refusal or a file that cannot be written changes none
-        for blob, _, talk in self.late_talks:
-            # a blob of that name added in another way than as a dialog (add_blob): numbered so too; none: refused
-            known = [i for i, (n, _) in enumerate(self.blobs) if name_of(n) == name_of(talk)]
-            if not known:
-                raise ValueError(f"animation {self.blobs[blob][0]}: take ... talk {talk}: no dialog or blob of that name in the pack")
-            self._number_talks(talk, known[0])
         if self.strings.texts:
             self._own_blob("STRINGS", self.strings.blob())  # the strings of the dialogs, once, last
             self.warnings += self.strings.warnings()
@@ -2410,11 +2272,8 @@ class Pack:
             self._own_blob("VARIABLES", struct.pack("<IHH", VARS_MAGIC, 2 if self.tcl else 1, len(self.variables))
                            + b"".join(struct.pack("<i", v) for _, v in self.variables) + names)
         if self.tcl:
-            # the scripts of all the kinds of Tcl, one module, compiled now that every name has its number
+            # the scripts of all the kinds and dialogs, one module, compiled now that every name has its number
             self.tcl.compile(self, final=True, lines=lines_path)
-            names = self.tcl.param_names(self)
-            if names:
-                self._own_blob("PARAM_NAMES", names)
             self._own_blob("SCRIPTS", self.tcl.module.bytes)
             self.warnings += self.tcl.module.warnings
             if lines_path:

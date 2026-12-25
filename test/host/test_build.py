@@ -1,9 +1,8 @@
 """
-What the engine's project_include.cmake does for a game whose pack has scripts in Tcl, by a configuration of a small
-project over it (stand-ins of what ESP-IDF and DGX give there): dgx_ge_params_of_pack says to the whole build what the
-header of the pack asks for, gives DGX the commands to keep, and writes the description of the actor's commands with as
-many params as an actor of the build has; a pack of .anim alone asks for no more than it did. dgx_ge_embed_pack: the
-pack at an address divisible by 16, by the names EMBED_FILES gives it.
+What the engine's project_include.cmake does for a game, by a configuration of a small project over it (stand-ins of what
+ESP-IDF and DGX give there): dgx_ge_params_of_pack says to the whole build what the header of the pack asks for, gives DGX
+the commands to keep, and writes the description of the actor's commands with as many params as an actor of the build has.
+dgx_ge_embed_pack: the pack at an address divisible by 16, by the names EMBED_FILES gives it.
 """
 import os
 import re
@@ -42,8 +41,8 @@ function(told)
     message(STATUS "DGX_DIR $ENV{DGX_DIR}")
 endfunction()
 """
-OLD = "#define T_ANIM_PARAMS 6\n"
-TCL = OLD + '#define T_ACTOR_CELLS 7\n#define T_TCL_COMMANDS "frame,key held,lsort"\n'
+OLD = "#define T_ANIM_PARAMS 6\n"  # as an engine older than 0.9 wrote the header of a pack with no scripts in Tcl
+PACK = OLD + '#define T_ACTOR_CELLS 7\n#define T_TCL_COMMANDS "frame,key held,lsort"\n'
 
 failed = []
 
@@ -55,16 +54,16 @@ def check(ok, what):
 
 class Project:
     """
-    A project of the calls given, in a directory of its own, configured as often as asked. tcl, anim: the settings of the
-    build, as ESP-IDF gives them, "y" or empty; None: they are not known yet, as before project().
+    A project of the calls given, in a directory of its own, configured as often as asked. read: the configuration of the
+    build is read, as in a component; else it is not yet, as before project().
     """
 
-    def __init__(self, folder, calls, tcl=True, header=TCL, anim=True):
+    def __init__(self, folder, calls, read=True, header=PACK):
         self.folder, self.build = folder, os.path.join(folder, "build")
         os.makedirs(folder)
         self.write("t_pack.h", header)
         self.write("CMakeLists.txt", STAND_INS
-                   + "".join(f"set(CONFIG_DGX_GE_{name} \"{'y' if on else ''}\")\n" for name, on in (("TCL", tcl), ("ANIM", anim)) if on is not None)
+                   + ("set(CONFIG_DGX_GE_TCL \"y\")\n" if read else "")
                    + f'set(COMPONENT_DIR "{ROOT}")\ninclude("{ROOT}/project_include.cmake")\nunset(COMPONENT_DIR)\n' + calls)
 
     def write(self, name, text):
@@ -94,9 +93,9 @@ with tempfile.TemporaryDirectory() as tmp:
     def project(name, *args, **kw):
         return Project(os.path.join(tmp, name), *args, **kw)
 
-    p = project("tcl", REGISTERED + "dgx_ge_params_of_pack(t_pack.h)\n")
-    check(p.configure() == 0, f"a pack of Tcl: {p.said[-600:]}")
-    check(sorted(p.defs) == ["DGX_GE_ACTOR_CELLS=7", "DGX_GE_ANIM=1", "DGX_GE_ANIM_PARAMS=6", "DGX_GE_TCL=1", "DGX_GE_TCL_OWNER_PARAMS=6"], f"its definitions: {p.defs}")
+    p = project("pack", REGISTERED + "dgx_ge_params_of_pack(t_pack.h)\n")
+    check(p.configure() == 0, f"a pack: {p.said[-600:]}")
+    check(sorted(p.defs) == ["DGX_GE_ACTOR_CELLS=7", "DGX_GE_ANIM_PARAMS=6", "DGX_GE_TCL_OWNER_PARAMS=6"], f"its definitions: {p.defs}")
     check(p.need == f"{ROOT}/src/tcl/dgx_ge_scripts.tcl|KEEP|frame|key held|lsort", f"the commands kept: {p.need}")
     check(p.dgx == "/of/jef-sure__dgx/COMPONENT_DIR", f"the DGX of the build, for the packer: {p.dgx}")
     lines, made = p.owner()
@@ -105,47 +104,34 @@ with tempfile.TemporaryDirectory() as tmp:
             open(os.path.join(p.build, "dgx_ge", "dgx_ge_actor.tcmd"), encoding="utf-8") as g:
         check(f.read().replace("params 4 set", "params 6 set") == g.read(), "the rest of the description as it is")
     check(p.configure() == 0 and p.owner() == (lines, made), "configured again: the description is not written anew")
-    p.write("t_pack.h", TCL.replace("PARAMS 6", "PARAMS 9"))
+    p.write("t_pack.h", PACK.replace("PARAMS 6", "PARAMS 9"))
     check(p.configure() == 0 and p.owner()[0] == ["owner dgx_ge_actor_t params 9 set"], "another pack: the description follows")
 
     p = project("early", "dgx_ge_params_of_pack(t_pack.h)\n")
     check(p.configure() != 0 and "after idf_component_register" in p.said, f"called too early: {p.said[-300:]}")
 
     p = project("none", "")
-    check(p.configure() == 0 and sorted(p.defs) == ["DGX_GE_ANIM=1", "DGX_GE_TCL=1"] and p.owner()[0] == ["owner dgx_ge_actor_t params 4 set"],
+    check(p.configure() == 0 and p.defs == [""] and p.owner()[0] == ["owner dgx_ge_actor_t params 4 set"],
           f"no pack named: the engine's defaults: {p.defs}")
 
-    # a pack of .anim alone: with Tcl in the build (scripts of another kind), and in a game that knows nothing of it, called
-    # where such a game may have called it; a name of the game that only looks like one of the packer's
-    p = project("anim", REGISTERED + "dgx_ge_params_of_pack(t_pack.h)\n", header=OLD)
-    check(p.configure() == 0 and p.need is None and sorted(p.defs) == ["DGX_GE_ANIM=1", "DGX_GE_ANIM_PARAMS=6", "DGX_GE_TCL=1", "DGX_GE_TCL_OWNER_PARAMS=6"],
-          f".anim with Tcl on: {p.need} {p.defs}")
-    p = project("old", "dgx_ge_params_of_pack(t_pack.h)\n", tcl=False, header=OLD + "#define T_BOSS_ACTOR_CELLS 5\n")
-    check(p.configure() == 0 and p.need is None and sorted(p.defs) == ["DGX_GE_ANIM=1", "DGX_GE_ANIM_PARAMS=6"] and not p.dgx, f"an old game: {p.need} {p.defs} {p.dgx}")
-    check(not os.path.exists(os.path.join(p.build, "dgx_ge")), "an old game: nothing made for Tcl")
+    # a pack made by an engine older than 0.9, whose header tells no commands; a name of the game that only looks like one
+    # of the packer's
+    p = project("old", REGISTERED + "dgx_ge_params_of_pack(t_pack.h)\n", header=OLD + "#define T_BOSS_ACTOR_CELLS 5\n")
+    check(p.configure() != 0 and "made by an engine older than 0.9: pack it again" in p.said, f"an old pack: {p.said[-400:]}")
 
-    # the machine of .anim turned off: the whole build is told
-    p = project("tcl_alone", REGISTERED + "dgx_ge_params_of_pack(t_pack.h)\n", anim=False)
-    check(p.configure() == 0 and "DGX_GE_ANIM=0" in p.defs and "DGX_GE_ANIM=1" not in p.defs and "DGX_GE_TCL=1" in p.defs, f"no .anim: {p.defs}")
-    # included by the project itself (dgx_ge.cmake) before the configuration is there: nothing told of it
-    p = project("before", "dgx_ge_params_of_pack(t_pack.h)\n", tcl=None, header=OLD, anim=None)
-    check(p.configure() == 0 and p.defs == ["DGX_GE_ANIM_PARAMS=6"], f"no configuration yet: {p.defs}")
-    # and a pack with scripts in Tcl there: whether the build runs them is not known, so nothing of it could be told
-    p = project("before_tcl", "dgx_ge_params_of_pack(t_pack.h)\n", tcl=None, anim=None)
+    # included by the project itself (dgx_ge.cmake) before the configuration is there: what a pack asks is told later, and
+    # the call says where from; the events at once may be told
+    p = project("before", "dgx_ge_params_of_pack(t_pack.h)\n", read=False)
     check(p.configure() != 0 and "main/CMakeLists.txt" in p.said and "after idf_component_register()" in p.said and "t_pack.h" in p.said,
-          f"a pack of Tcl, no configuration yet: {p.said[-400:]}")
+          f"a pack, no configuration yet: {p.said[-400:]}")
+    p = project("before_events", "dgx_ge_now_events(8)\n", read=False)
+    check(p.configure() == 0 and p.defs == ["DGX_GE_ANIM_NOW_EVENTS=8"] and not p.dgx, f"no configuration yet: {p.defs}")
+    check(not os.path.exists(os.path.join(p.build, "dgx_ge")), "no configuration yet: nothing made")
 
-    # one pack with scripts in Tcl in a build; one of .anim beside it is as it was
+    # one pack with scripts in a build
     p = project("two_packs", REGISTERED + "dgx_ge_params_of_pack(t_pack.h)\ndgx_ge_params_of_pack(u_pack.h)\n")
-    p.write("u_pack.h", TCL.replace("T_", "U_", 1).replace(" T_", " U_"))
-    check(p.configure() != 0 and "t_pack.h" in p.said and "u_pack.h" in p.said and "one pack with scripts in Tcl" in p.said, f"two packs of Tcl: {p.said[-500:]}")
-    p = project("two_packs_anim", REGISTERED + "dgx_ge_params_of_pack(t_pack.h)\ndgx_ge_params_of_pack(u_pack.h)\n")
-    p.write("u_pack.h", OLD)
-    check(p.configure() == 0, f"a pack of .anim beside one of Tcl: {p.said[-400:]}")
-
-    # Tcl off and a pack that needs it: the header of the pack says what to turn on, as it is compiled
-    p = project("off", REGISTERED + "dgx_ge_params_of_pack(t_pack.h)\n", tcl=False)
-    check(p.configure() == 0 and p.need is None and sorted(p.defs) == ["DGX_GE_ANIM=1", "DGX_GE_ANIM_PARAMS=6"], f"Tcl off: {p.need} {p.defs}")
+    p.write("u_pack.h", PACK.replace("T_", "U_", 1).replace(" T_", " U_"))
+    check(p.configure() != 0 and "t_pack.h" in p.said and "u_pack.h" in p.said and "one pack with scripts" in p.said, f"two packs: {p.said[-500:]}")
 
     # a checkout of the engine linked into a project is there twice, as the link and as its own folder: the commands are
     # described to DGX by the link, once; the folder alone describes them itself. Another engine beside it is refused

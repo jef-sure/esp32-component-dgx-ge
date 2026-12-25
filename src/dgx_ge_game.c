@@ -33,9 +33,7 @@ int32_t dgx_ge_game_value(const dgx_ge_game_t *g, int index, int32_t otherwise)
 
 static bool version_read(unsigned version)
 {
-#if DGX_GE_TCL
     if (version == DGX_GE_VARS_NAMED_VERSION) return true;
-#endif
     return version == DGX_GE_VARS_VERSION;
 }
 
@@ -49,7 +47,6 @@ bool dgx_ge_vars_open(dgx_ge_vars_t *v, const void *data, size_t size)
         return false;
     const unsigned count = (unsigned)(p[6] | p[7] << 8);
     if (HEADER_BYTES + 4u * count > size) return false;
-#if DGX_GE_TCL
     const char *const names = (const char *)p + HEADER_BYTES + 4u * count, *name = names;
     const bool        named = (p[4] | p[5] << 8) == DGX_GE_VARS_NAMED_VERSION;
     for (unsigned i = 0; named && i < count; ++i) {
@@ -57,13 +54,10 @@ bool dgx_ge_vars_open(dgx_ge_vars_t *v, const void *data, size_t size)
         if (!end) return false;
         name = end + 1;
     }
-#endif
     if (count && !(v->values = malloc(4u * count))) return false;
     v->count   = (uint16_t)count;
     v->initial = p + HEADER_BYTES;
-#if DGX_GE_TCL
     v->names = named ? names : NULL;
-#endif
     dgx_ge_vars_reset(v);
     return true;
 }
@@ -72,9 +66,7 @@ void dgx_ge_vars_free(dgx_ge_vars_t *v)
 {
     if (dgx_ge_game_vars == v) dgx_ge_game_vars = NULL;
     free(v->values);
-#if DGX_GE_TCL
     free((void *)v->described);
-#endif
     memset(v, 0, sizeof(*v));
 }
 
