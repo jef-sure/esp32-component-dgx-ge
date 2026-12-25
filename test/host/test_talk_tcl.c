@@ -289,6 +289,8 @@ static void refused(void)
         {TALKS_BLOB_PAGE_TELLS, "choose: tell role before it"},
         {TALKS_BLOB_PAGE_WRITES, "choose: a variable of the game before it"},
         {TALKS_BLOB_PAGE_COUNTS, "choose: a param before it"},
+        {TALKS_BLOB_PAGE_BEFORE, "choose: an answer or a silence before the goto"},
+        {TALKS_BLOB_PAGE_HUSHED, "choose: an answer or a silence before the goto"},
     };
     for (size_t i = 0; i < sizeof wrong / sizeof wrong[0]; i++) {
         errors = 0;
@@ -369,6 +371,10 @@ static void pages(void)
     press((void *)DGX_GE_UI_ACTIVATE);
     CHECK(says("First.") && errors == 0);
     end_world(&one);
+    /* answers of two methods, no setting among them */
+    begin_one(TALKS_BLOB_GATHERED);
+    CHECK(one.talk.state == DGX_GE_TALK_CHOOSING && one.talk.shown == 2 && errors == 0);
+    end_world(&one);
     /* no answer left: the method goes on past its choice, and may say what it likes */
     begin_one(TALKS_BLOB_PAGE_ENDS);
     CHECK(one.talk.state == DGX_GE_TALK_CHOOSING && one.talk.shown == 1);
@@ -424,6 +430,29 @@ static void inside_a_step(void)
     end_world(&one);
 }
 
+/* a game that begins a talk from the say of that very talk: refused, the log told, the talk goes on as it was */
+static void again_from_say(dgx_ge_actor_t *a, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
+{
+    (void)a, (void)value, (void)ctx;
+    if (what == DGX_GE_ANIM_SIGNAL) dgx_ge_talk_start(&one.talk, &one.dialog, NULL, 7, at_ms, at_ms, NULL, NULL);
+}
+
+static void anew(void)
+{
+    errors = 0;
+    begin_world(&one, TALKS_BLOB_ANEW, 0);
+    dgx_ge_talk_start(&one.talk, &one.dialog, NULL, 3, 1000, 500, again_from_say, NULL);
+    CHECK(says("One."));
+    CHECK(log_lines_with(press, (void *)DGX_GE_UI_ACTIVATE, "from inside its own say") == 1);
+    CHECK(says("Two.") && one.talk.style == 3 && one.talk.at == 2 && errors == 0);
+    press((void *)DGX_GE_UI_ACTIVATE);
+    CHECK(one.talk.state == DGX_GE_TALK_OVER && errors == 0);
+    /* from outside it begins as ever */
+    dgx_ge_talk_start(&one.talk, &one.dialog, NULL, 0, 2000, 900, NULL, NULL);
+    CHECK(says("One.") && errors == 0);
+    end_world(&one);
+}
+
 int main(int argc, char **argv)
 {
     size_t size;
@@ -462,6 +491,7 @@ int main(int argc, char **argv)
     pages();
     does();
     inside_a_step();
+    anew();
 
     printf("a talk: %u bytes, a dialog: %u\n", (unsigned)sizeof(dgx_ge_talk_t), (unsigned)sizeof(dgx_ge_dialog_t));
     dgx_ge_kinds_free(&kinds);

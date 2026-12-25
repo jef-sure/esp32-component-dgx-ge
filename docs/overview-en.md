@@ -1380,7 +1380,11 @@ static bool meets(dgx_ge_actor_t *knight, dgx_ge_actor_t *hero, uint32_t now)
   From there the talk view leads it (below). `.roles` are the actors of the roles
   after `game`, in the order of the dialog's `enum role`; NULL is nobody. `.kinds` is
   there for the kinds that show settings, and a dialog that edits a text wants
-  `.fields` as well. A dialog can **pause the
+  `.fields` as well. What the script of a dialog tells the game (`signal`, `sound`, a
+  variable of the game written) comes to the same `say` as from any actor, with
+  `&talk.self` as the one who tells it. The talk is in the middle of its script
+  then, so `say` does not begin it anew: it remembers which dialog is next, and the
+  game begins that one once the call that moved the talk on is back. A dialog can **pause the
   game** while it is open (a line `pause`; a page of settings): the game asks
   `dgx_ge_talk_pauses` and does not advance the world. So a talk has two
   clocks, and every call that moves it on (`dgx_ge_talk_start`,

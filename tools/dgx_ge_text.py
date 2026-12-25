@@ -13,7 +13,7 @@ ELLIPSIS = b"..."
 
 
 def width_of(data, font, scale):
-    """How wide bytes of UTF-8 are in a font at a scale (as dgx_font_string_bounds: a missing glyph as wide as the first one)."""
+    """How wide bytes of UTF-8 are in a font at a scale (as dgx_font_bounds: a missing glyph as wide as the first one)."""
     data = data[:LINE_BYTES]
     width = 0
     for ch in data.decode("utf-8", errors="ignore"):

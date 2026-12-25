@@ -290,6 +290,13 @@ ALONE = {
     # a page reached by a line and a goto, one that has no answers once its setting has changed
     "page_after": one("method start {} {say game \"First.\"; goto page}\nmethod page {} {setting \"Sound\" SWITCH sound; answer \"Back\" start; choose game}"),
     "page_ends": one("method start {} {if {!$::game(sound)} {setting \"Sound\" SWITCH sound}; choose game; say game \"Loud.\"}"),
+    # answers, or a silence, given before the goto to the page: the page run again would lose them
+    "page_before": one("method start {} {answer \"Back\" start; goto page}\nmethod page {} {setting \"Sound\" SWITCH sound; choose game}"),
+    "page_hushed": one("method start {} {silence 900 start; goto page}\nmethod page {} {setting \"Sound\" SWITCH sound; choose game}"),
+    # the same with no setting among them is a choice as any other
+    "gathered": one("method start {} {answer \"Back\" start; goto more}\nmethod more {} {answer \"On\" more; choose game}"),
+    # tells the game, and goes on
+    "anew": one("method start {} {say game \"One.\"; signal 9; say game \"Two.\"}"),
     # what a dialog does besides lines
     "does": one("variable tries\nconstructor {} {set tries 3}\nmethod start {} {\n    incr tries; incr ::game(clear); signal 3; sound 2\n"
                 "    say game \"{tries} tries\"\n    set ::game(clear) [role param kid gold]\n    say game \"{game_var.clear} gold\"\n}", CAST, "game guard kid"),

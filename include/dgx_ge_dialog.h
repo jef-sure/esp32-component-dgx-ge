@@ -25,8 +25,9 @@ struct dgx_ge_scripts;
  * before a talk begins, and which stay open while one goes on. Without them, or once an error of Tcl or 4096 steps with
  * no line and no choice (DGX_GE_TCL_STEPS) end its script, the talk is over, and the log tells why. What its script tells
  * the game (signal, sound, music, timer, a variable of the game written) the say of the talk hears, from an actor that is
- * the talk's own, &talk->self, at no place of the world. The say does not start this talk anew, nor move it on: an event or
- * a time given to it from there is passed by.
+ * the talk's own, &talk->self, at no place of the world. The say does not start this talk anew, nor move it on: a start
+ * from there is refused, which the log tells, an event or a time is passed by. A game that answers a signal with the next
+ * dialog remembers it, and begins it once the call that moved the talk on is back.
  *
  * Roles: a dialog is written about roles; the game says, when a talk begins, which actors play them. The role game is the
  * game itself (it says that something happened): the numbers its lines show are the variables of the dialog, or, when the
@@ -77,7 +78,11 @@ struct dgx_ge_scripts;
 #define DGX_GE_DIALOG_GAME_KIND 2u /* flags: what the game says shows params of its actor (cast game), not variables of the dialog */
 #define DGX_GE_DIALOG_FIELD   0xFFFEu /* the kind of a control that is a field of the game (its param: the field's number) */
 
-/* the most answers a choice has; a build may say another number, 1..255 */
+/*
+ * The most answers a choice has. A build may say another number, 1..255, and says it to the engine and the game alike, as
+ * dgx_ge_talk_t is as long as that: in ESP-IDF, idf_build_set_property(COMPILE_DEFINITIONS "DGX_GE_TALK_ANSWERS=24" APPEND)
+ * in the project's CMakeLists.txt, between the include of project.cmake and project().
+ */
 #ifndef DGX_GE_TALK_ANSWERS
 #define DGX_GE_TALK_ANSWERS 16
 #endif
@@ -207,7 +212,7 @@ typedef struct {
     uint32_t               now_ms;   /* the talk's own time at the last call */
     uint32_t               world_ms; /* the world's at the last call: tell and give land at it */
     uint8_t                changes; /* counted up whenever a control or a field changed a value: for the one showing it, the game */
-    uint8_t                choices; /* counted up whenever a choice is shown, again too: for the one showing it */
+    uint8_t                choices; /* counted up whenever a choice is shown; a page shown again after a change is the same one */
     dgx_ge_anim_say_fn     say;    /* what the actors told say, as the game hears them; NULL nothing */
     void                  *ctx;
     dgx_ge_anim_t          kind; /* its class: what variables and methods it has */
@@ -224,7 +229,6 @@ typedef struct {
     dgx_tcl_proc_t         page;       /* the method of the choice shown, run again when a setting has changed */
     const char            *acted;      /* what the method that runs has done besides asking, which the method of a page may not; NULL nothing */
     bool                   again;      /* the method of a page is run again */
-    bool                   running;    /* its script runs now: events and time are passed by */
 } dgx_ge_talk_t;
 
 /*

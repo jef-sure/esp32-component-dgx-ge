@@ -55,9 +55,11 @@ bool dgx_ge_talk_tcl_writes(void *owner, const char *what)
     return !t->again;
 }
 
+/* on in another method: what this one did is behind it, but a page of settings run again would not have its answers */
 void dgx_ge_talk_tcl_left(void *owner)
 {
-    of_owner(owner)->acted = NULL;
+    dgx_ge_talk_t *t = of_owner(owner);
+    t->acted         = t->gathered || t->silence_ms ? "an answer or a silence before the goto" : NULL;
 }
 
 /* the same as talk_of for a command that does something, what was written before it told first */
@@ -203,7 +205,7 @@ dgx_tcl_status_t dgx_ge_tcl_choose(dgx_tcl_call_t *call, int32_t r)
     }
     for (int i = 0; t->acted && i < t->gathered; ++i)
         if (!t->answers[i].to.id)
-            return dgx_tcl_errorf(call, "choose: %s before it: the method of a choice with settings is run again as one changes, so only questions and answers may stand before it", t->acted);
+            return dgx_tcl_errorf(call, "choose: %s before it: the method of a choice with settings is run again as one changes, so before it there are only questions and answers, all in that method", t->acted);
     t->role = r ? (uint8_t)(r - 1) : DGX_GE_ROLE_GAME;
     return dgx_tcl_light_pause(call, TCL_PAUSE_CHOOSE);
 }

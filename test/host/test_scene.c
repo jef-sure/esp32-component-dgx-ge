@@ -807,7 +807,7 @@ int main(void)
         const uint32_t white = f->lut[0];
         CHECK(dgx_get_pixel(shown, 9, 9) == white && !f->dirty_count);
         dgx_fill_rectangle(layer, 0, 0, 6, 6, 1);
-        CHECK(dgx_overlay_set(shown, layer, 9, 9, black, 128));
+        CHECK(dgx_overlay_set(shown, layer, 9, 9, black, 128) == ESP_OK);
         dgx_ge_frame_present(f);
         const uint32_t mixed = dgx_get_pixel(shown, 9, 9);
         CHECK(mixed != white && mixed != 0 && dgx_get_pixel(shown, 14, 14) == mixed);

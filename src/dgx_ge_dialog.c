@@ -14,6 +14,8 @@
 #define HEADER_BYTES 24u
 #define NO_KIND      0xFFFFu
 
+_Static_assert(DGX_GE_TALK_ANSWERS >= 1 && DGX_GE_TALK_ANSWERS <= 255, "DGX_GE_TALK_ANSWERS: 1..255");
+
 static inline uint16_t u16_at(const uint8_t *p)
 {
     return (uint16_t)(p[0] | p[1] << 8);
@@ -161,15 +163,32 @@ static bool answer_shown(const dgx_ge_talk_t *t, int shown, answer_t *a)
     return true;
 }
 
+/* The talks whose scripts run now, the innermost first: one may begin, or tell on, another from its say. */
+typedef struct running {
+    const dgx_ge_talk_t  *talk;
+    const struct running *outer;
+} running_t;
+
+static const running_t *running;
+
+/* Is its script running, further down the calls that led here (from the say of the talk)? Then it is not to be moved on. */
+static bool busy(const dgx_ge_talk_t *t)
+{
+    const running_t *r = running;
+    while (r && r->talk != t) r = r->outer;
+    return r != NULL;
+}
+
 /* The script of a dialog on, to its next line or choice, or its end: over too after an error, which the interpreter has told. */
 static void run(dgx_ge_talk_t *t)
 {
     int32_t paused = 0;
     t->self.anim   = &t->kind; /* the talk may lie elsewhere than it did */
     t->self.due_ms = t->world_ms;
-    t->running     = true;
+    const running_t me = {.talk = t, .outer = running};
+    running            = &me;
     const dgx_tcl_light_status_t done = dgx_ge_actor_tcl_talk(&t->self, t->say, t->ctx, &paused);
-    t->running                        = false;
+    running                           = me.outer;
     if (done != DGX_TCL_LIGHT_PAUSED) {
         t->state = DGX_GE_TALK_OVER;
         return;
@@ -232,6 +251,10 @@ static void start(dgx_ge_talk_t *t)
 void dgx_ge_talk_start(dgx_ge_talk_t *t, const dgx_ge_dialog_t *dialog, const dgx_ge_cast_t *cast, uint16_t style, uint32_t now_ms,
                        uint32_t world_ms, dgx_ge_anim_say_fn say, void *ctx)
 {
+    if (busy(t)) {
+        ESP_LOGE("dgx-ge", "a talk begun anew from inside its own say: it goes on as it was; begin it once the call that moved it on is back, or take another dgx_ge_talk_t");
+        return;
+    }
     memset(t, 0, sizeof(*t));
     t->dialog = dialog;
     for (int i = 0; i < dialog->roles && i < DGX_GE_DIALOG_ROLES; ++i) t->actors[i] = cast && cast->roles ? cast->roles[i] : NULL;
@@ -280,12 +303,6 @@ static void tell_control(dgx_ge_talk_t *t, const answer_t *a, int which)
     if (*value == c.params[0]) return;
     *value = c.params[0], ++t->changes;
     again(t);
-}
-
-/* Is its script running, further down the calls that led here (from the say of the talk)? Then it is not to be moved on. */
-static bool busy(const dgx_ge_talk_t *t)
-{
-    return t->running;
 }
 
 void dgx_ge_talk_event(dgx_ge_talk_t *t, dgx_ge_ui_t event, uint32_t now_ms, uint32_t world_ms)

@@ -21,7 +21,9 @@ What to do, step by step, with a table of what was and what is, is in
 1. `main/idf_component.yml`: `jef-sure/dgx-ge: "^0.9.0"`, `jef-sure/dgx: "^0.13.0"`.
 2. Every file of the older languages through `tools/dgx_ge_anim_tcl.py`: `<KIND>.anim`,
    `<dialog>.dlg`, the document of the editor for its tiles. Read what it marks
-   `# TODO:`. The packer names the command at the first file it does not read.
+   `# TODO:`, and remove the `.anim` and `.dlg` once their `.tcl` is there: the packer
+   stops at one left beside a document. It names the command at the first file it does
+   not read.
 3. The rules of a map given to `Graph.map()` as a text: into the file of a kind,
    `add_kinds`, and the name of the kind in `rules=`.
 4. In the script of the pack `add_anim`, `add_anims`, `add_both` become `add_kinds`,
@@ -72,7 +74,9 @@ change of a pack.
 - On a page of settings a setting or a field leads nowhere: the page stays, and an
   answer closes it. A setting changes a variable of the game, not a param of an actor.
   A line, `tell role`, `role give` or a write before the `choose` of such a page is an
-  error.
+  error, and so is an answer given before the `goto` to it.
+- `dgx_ge_talk_start()` for a talk whose own `say` makes the call is refused, and the
+  log tells it: the script of that talk still runs.
 - `{name}` in an answer, a setting or a field is refused by the packer; it was shown as
   it stood.
 - `dgx_ge_params_of_pack()` is called from `main/CMakeLists.txt`, after
@@ -82,7 +86,8 @@ change of a pack.
 - The commands `say`, `answer`, `choose`, `silence`, `setting`, `field`, `style` and
   `role` are new. A procedure of a game with such a name has to be renamed.
 - A build of one's own over the engine's sources compiles `src/dgx_ge_ask.c` in place of
-  `src/dgx_ge_expr.c`, and `src/dgx_ge_talk_tcl.c` with a game that has dialogs.
+  `src/dgx_ge_expr.c`, and `src/dgx_ge_talk_tcl.c` besides, whether the game has dialogs
+  or not.
 
 ### Gone
 
@@ -110,7 +115,9 @@ change of a pack.
 | of the firmware, the engine | 99 848 | 94 684 |
 | static memory | 27 868 | 28 708 |
 
-In bytes. The pack of that game grew by the code of the rules of its 16 levels, 16
+In bytes, 0.8.1 on DGX 0.12.25, 0.9.0 on DGX 0.13 as it was before its release. A
+firmware is rounded up as its parts are laid out in flash, hence the two equal ones. The
+pack of that game grew by the code of the rules of its 16 levels, 16
 kinds with the same methods; written once as a base class, they would take less.
 
 ## 0.8.1 - 2026-12-24

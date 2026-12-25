@@ -1543,7 +1543,9 @@ on less shown down now
 When a value changes, the method is run again from its start up to `choose`, so an
 answer or a setting that depends on another appears at once. That is why nothing
 that leaves a trace may stand before the `choose` of such a page: no line, no
-`tell role`, no `incr`. Questions, answers and `style` may.
+`tell role`, no `incr`. Questions, answers and `style` may. The answers of the page
+are all given in its own method: one given before a `goto` to it would be gone after
+the first change, and `choose` stops with an error instead.
 
 **Into the pack.** The dialogs are added after the kinds they name:
 `pack.add_dialogs(["dialogs/bridge.tcl", "dialogs/options.tcl"])`. With a document
