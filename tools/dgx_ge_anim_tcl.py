@@ -5,6 +5,8 @@ commands the methods call are described in src/tcl/dgx_ge_actor.tcmd (and dgx_ge
 
     python3 tools/dgx_ge_anim_tcl.py KID.anim -o KID.tcl [--class KID]
 
+It takes a dialog (.dlg) and a document (.json, the expressions of its tiles) as well: dgx_ge_dialog_tcl.py.
+
 The packer builds the translation (Pack.add_kinds, or a <KIND>.tcl beside the pictures of a document), and gives it the
 numbers of all it names: pictures, masks, points, kinds, talks, timers, tunes, constants and variables of the game. A text
 is taken as the assembler takes it: what the assembler refuses is not looked for here, so translate one that assembles.
@@ -67,6 +69,7 @@ a loop with no frame in it, which .anim cuts short in the middle, goes on in Tcl
 """
 
 import argparse
+import json
 import math
 import os
 import re
@@ -1208,17 +1211,28 @@ def translate(text, cls, source):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="An animation of DGX-GE (.anim) translated into scripts in Tcl")
-    ap.add_argument("anim")
+    from dgx_ge_dialog_tcl import translate_dialog, translate_tiles
+
+    ap = argparse.ArgumentParser(description="An animation of DGX-GE (.anim), a dialog (.dlg) or the expressions of the tiles of a document (.json) "
+                                 "translated into Tcl")
+    ap.add_argument("anim", metavar="file", help="an animation, or <name>.dlg, or <document>.json")
     ap.add_argument("-o", "--output", help="the file to write (none: to the standard output)")
-    ap.add_argument("--class", dest="cls", help="the name of the class, which is the kind's in the pack (none: the file's, in capitals)")
+    ap.add_argument("--class", dest="cls", help="the name of the class of an animation, which is the kind's in the pack (none: the file's, in capitals)")
     a = ap.parse_args()
     source = os.path.basename(a.anim)
     with open(a.anim, encoding="utf-8") as f:
         text = f.read()
     try:
-        made, notes = translate(text, a.cls or re.sub(r"\W", "_", source.rsplit(".", 1)[0]).upper(), source)
-    except (AnimError, RuntimeError) as e:
+        if source.endswith(".dlg"):
+            made, notes = translate_dialog(text, source)
+        elif source.endswith(".json"):
+            doc = json.loads(text)
+            notes = translate_tiles(doc, source)
+            spaces = re.search(r"\n( +)", text)
+            made = json.dumps(doc, ensure_ascii=False, indent=len(spaces[1]) if spaces else None) + "\n" * text.endswith("\n")
+        else:
+            made, notes = translate(text, a.cls or re.sub(r"\W", "_", source.rsplit(".", 1)[0]).upper(), source)
+    except (AnimError, RuntimeError, json.JSONDecodeError) as e:
         sys.exit(str(e))
     for note in notes:
         print(note, file=sys.stderr)

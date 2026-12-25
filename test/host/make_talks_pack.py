@@ -6,6 +6,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "tools"))
+from dgx_ge_dialog_tcl import translate_dialog  # noqa: E402
 from dgx_ge_pack import Pack  # noqa: E402
 
 out = os.path.abspath(sys.argv[1])
@@ -180,6 +181,83 @@ label enough
 }
 
 
+# dialogs of .dlg, each beside its translation (dgx_ge_dialog_tcl.py), as are those of TWINS
+TRANSLATED = {
+    "swap": """dialog swap_old
+roles guard GUARD "Guard", kid KID "Prince"
+style talk
+label ask
+    choose kid
+        "Leave." -> out
+        "Take the wine." if count(WINE) == 0 -> take
+        "Give back the wine." if count(WINE) > 0 -> back
+        "Wait." -> ask
+label take
+    give guard WINE 1 to kid
+    say guard "Take it."
+    goto ask
+label back
+    give kid WINE 1 to guard
+    goto ask
+label out
+    end
+""",
+    "rest": """dialog rest_old
+roles guard GUARD, kid KID
+pause
+    tell guard hit             # before the first line: as the talk begins
+    say game "Resting." 1s
+    tell kid hit               # after the line's time
+    say kid "{hp}, {gold}"
+    choose kid
+        "Again." if hp < 9 -> more
+        "So many." if hp % 2 and gold == 21 -> even
+    say guard "Nothing to say. {anger}"
+    end
+label more
+    tell kid hit
+    say! kid "it costs $5 [cash] \\"now\\" \\\\ {open"
+label even
+    say game "Clear {game_var.clear}" "Clears {game_var.clear}" 700ms
+""",
+    "loud": """dialog loud_old
+say game "Now." 300ms
+choose game 9s -> late
+    "Volume" control SLIDER game_var.clear
+    "Too loud." if game_var.clear > 6 -> out
+    "Fine." if game_var.clear <= 6 and not game_var.sound -> out
+    "Sound" control SWITCH game_var.sound
+    "Motto" if game_var.sound field name
+    "Leave it." -> late
+label late
+    say game "Too late. {game_var.clear}, {game_var.sound}" 1s
+    goto last
+label out
+    choose game 2s -> late
+        "Again." if game_var.pad == 0 -> out
+        "Pad" if game_var.sound control SWITCH game_var.pad
+    say game "Never."
+label last
+    end
+""",
+    "own": """dialog own_old
+roles guard GUARD
+game KID
+label only
+    say game "{hp} of {gold}" 2s
+    say! game "Long news." 1s
+    tell guard calm
+    choose game 3s -> late
+        "Again." if gold > 20 or count(WINE) -> only
+        "Drink." if count(WINE) > 1 and hp & 1 -> late
+    end
+label late
+    say game "Too late."
+    end
+""",
+}
+
+
 def one(body, more="", roles="game", first=""):
     return f"enum role {roles}\n{first}oo::class create %s {{\n{body}\n}}\n{more}"
 
@@ -242,6 +320,15 @@ pack.add_kinds([(name, written(name + ".tcl", text)) for name, text in
                 (("GUARD", GUARD), ("KID", KID), ("WINE", WINE), ("SWITCH", SWITCH), ("SLIDER", SLIDER))])
 pack.add_dialogs([written(f"dialogs/{name}.tcl", text) for name, (text, _) in TWINS.items()]
                  + [written(f"dialogs/{name}.tcl", text.replace("%s", name)) for name, text in ALONE.items()])
-for _, text in TWINS.values():
+old = {name: text for name, (_, text) in TWINS.items()} | TRANSLATED
+made = {}
+for name, text in old.items():
+    named = text.split(None, 2)[1]
     pack.add_dialog(text)
+    made[name], told = translate_dialog(text.replace(named, name + "_made", 1), named + ".dlg")
+    assert told == [], told
+pack.add_dialogs([written(f"dialogs/{name}_made.tcl", text) for name, text in made.items()])
+with open(os.path.join(out, "talks_made.h"), "w", encoding="utf-8") as f:
+    f.write("/* made by make_talks_pack.py: the dialogs translated, each beside that it is of */\n#define TALKS_MADE(X)"
+            + "".join(f' \\\n    X("{name}", TALKS_BLOB_{name.upper()}_MADE, TALKS_BLOB_{old[name].split(None, 2)[1].upper()})' for name in made) + "\n")
 pack.write(os.path.join(out, "talks.pack"), os.path.join(out, "talks_pack.h"))

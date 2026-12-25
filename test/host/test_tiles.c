@@ -165,16 +165,14 @@ static void touches_by_hand(const dgx_ge_grid_t *g, const dgx_ge_body_t *body, i
 }
 
 /* A tile set of pairs of pieces, the same expression in both languages: the pieces of a pair stand in one place whatever the cell is. */
-static void pairs_agree(const dgx_ge_pack_t *pack, dgx_ge_frame_t *frame)
+/* the tiles of a set whose two pieces are one expression in both languages: how many of them have one that is not the same in every cell */
+static int pairs_of(const dgx_ge_tileset_t *set, dgx_ge_frame_t *frame)
 {
-    size_t           n;
-    const uint8_t   *blob = dgx_ge_pack_blob(pack, TEST_BLOB_PAIRS, &n);
-    dgx_ge_tileset_t set;
-    CHECK(blob && dgx_ge_tileset_open(&set, pack, blob, n) && set.tiles == 30);
-    dgx_ge_grid_t   grid  = {.tileset = &set};
+    int             vary  = 0;
+    dgx_ge_grid_t   grid  = {.tileset = set};
     dgx_ge_scene_t *scene = dgx_ge_scene_create(frame, 3, 4, 8);
     CHECK(scene != NULL);
-    for (int tile = 1; tile <= set.tiles; ++tile) {
+    for (int tile = 1; tile <= set->tiles; ++tile) {
         int differ = 0, least = INT16_MAX, most = INT16_MIN;
         for (unsigned mod = 0; mod < 256; ++mod)
             for (unsigned low = 0; low < 64; ++low) {
@@ -186,9 +184,24 @@ static void pairs_agree(const dgx_ge_pack_t *pack, dgx_ge_frame_t *frame)
                 if (x < least) least = x;
                 if (x > most) most = x;
             }
-        CHECK(!differ && least < most);
+        CHECK(!differ);
+        vary += least < most;
     }
     dgx_ge_scene_destroy(&scene);
+    return vary;
+}
+
+static void pairs_agree(const dgx_ge_pack_t *pack, dgx_ge_frame_t *frame)
+{
+    size_t           n;
+    const uint8_t   *blob = dgx_ge_pack_blob(pack, TEST_BLOB_PAIRS, &n);
+    dgx_ge_tileset_t set;
+    dgx_ge_tileset_t made;
+    CHECK(blob && dgx_ge_tileset_open(&set, pack, blob, n) && set.tiles == 30 && pairs_of(&set, frame) == 30);
+    size_t         m;
+    const uint8_t *translated = dgx_ge_pack_blob(pack, TEST_BLOB_PAIRS_MADE, &m);
+    CHECK(translated && dgx_ge_tileset_open(&made, pack, translated, m) && made.tiles == 120 && pairs_of(&made, frame) > 60);
+    dgx_ge_tileset_close(&made);
 
     /* a table that says what cannot be is no set of tiles: the first pair's, by the parts of it, and the last one's, which ends the part of tables */
     uint8_t     *copy  = malloc(n);

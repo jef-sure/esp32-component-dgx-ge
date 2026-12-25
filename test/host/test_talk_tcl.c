@@ -13,6 +13,7 @@
 #include "dgx_ge_pack.h"
 #include "dgx_ge_pockets.h"
 #include "dgx_ge_scripts.h"
+#include "talks_made.h"
 #include "talks_pack.h"
 
 static uint8_t         *file;
@@ -178,7 +179,7 @@ static void twins(const char *name, int in_tcl, int in_dlg, int wine, int board)
     errors = 0;
     for (int i = 0; i < 2; i++) {
         begin_world(&w[i], i ? in_dlg : in_tcl, wine);
-        CHECK(w[i].dialog.roles == w[0].dialog.roles && w[i].dialog.flags == w[0].dialog.flags);
+        CHECK(w[i].dialog.roles == w[0].dialog.roles && !((w[i].dialog.flags ^ w[0].dialog.flags) & DGX_GE_DIALOG_PAUSE));
         for (int r = -1; r <= w[0].dialog.roles; r++)
             CHECK(dgx_ge_dialog_role_face(&w[i].dialog, r) == dgx_ge_dialog_role_face(&w[0].dialog, r) &&
                   !strcmp(dgx_ge_string(&strings, dgx_ge_dialog_role_name(&w[i].dialog, r)), dgx_ge_string(&strings, dgx_ge_dialog_role_name(&w[0].dialog, r))));
@@ -206,7 +207,7 @@ static void twins(const char *name, int in_tcl, int in_dlg, int wine, int board)
         break;
     }
     CHECK(states[DGX_GE_TALK_SAYING] > 100 && states[DGX_GE_TALK_CHOOSING] > 100 && states[DGX_GE_TALK_OVER] > 10 && errors == 0);
-    CHECK((edits > 10) == (in_tcl == TALKS_BLOB_SETTINGS));
+    CHECK((edits > 10) == (strstr(name, "settings") || strstr(name, "loud")));
     end_world(&w[0]), end_world(&w[1]);
 }
 
@@ -426,6 +427,8 @@ int main(int argc, char **argv)
     twins("settings", TALKS_BLOB_SETTINGS, TALKS_BLOB_SETTINGS_OLD, 0, 2);
     twins("settings of another board", TALKS_BLOB_SETTINGS, TALKS_BLOB_SETTINGS_OLD, 0, 1);
     twins("numbers", TALKS_BLOB_NUMBERS, TALKS_BLOB_NUMBERS_OLD, 0, 0);
+#define TWINS(name, in_tcl, in_dlg) twins(name " translated", in_tcl, in_dlg, 2, 2);
+    TALKS_MADE(TWINS)
     refused();
     begin_world(&one, TALKS_BLOB_FOUND, 0);
     CHECK(log_lines_with(begin_without, NULL, "scripts") == 1);

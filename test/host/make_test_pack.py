@@ -1,10 +1,12 @@
 """A small pack for test_pack.c: three sets, pictures of every depth, a blob."""
 import os
+import random
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "tools"))
 from dgx_ge_pack import Pack  # noqa: E402
 from dgx_ge_graph import Graph  # noqa: E402
+from dgx_ge_dialog_tcl import translate_tile_expr  # noqa: E402
 
 pack = Pack("TEST")
 hero = pack.add_set("HERO", [(255, 0, 0), (0, 255, 0), (0, 0, 255)])
@@ -350,6 +352,27 @@ pack.add_tileset("PAIRS", 8, 8, [
         ("0.5 - mark", "0.5 - $mark"),
         ("shift > 7 ? 0.4 : 0.6", "$shift > 7 ? 0.4 : 0.6")))
 ], ["back"], fields={"shift": ("variant", 0, 4), "mark": ("variant", 4, 2), "top": ("variant", 28, 4), "nibble": ("mod", 4, 4)})
+# the same with the translation of dgx_ge_dialog_tcl.py, of expressions made by dice, always the same
+dice, CELL = random.Random(20261225), {"shift": ("variant", 0, 4), "mark": ("variant", 4, 2)}
+
+
+def some(depth):
+    if depth == 0:
+        return dice.choice(("shift", "mark", "shift", "mark", "0", "1", "2", "3", "7", "0.5", "12"))
+    a, b = some(dice.randrange(depth)), some(depth - 1)
+    return dice.choice((f"({a}) + ({b})", f"({a}) - ({b})", f"({a}) * {dice.choice('123')}", f"({a}) / ({b})", f"({a}) % ({b})", f"({a}) & ({b})",
+                        f"({a}) | ({b})", f"(({a}) == ({b}))", f"(({a}) < ({b}))", f"({a}) and ({b})", f"({a}) or ({b})", f"(not ({a}))", f"-({a})",
+                        f"(({a}) ? {b} : {a})", f"min({a}, {b})", f"max({a}, {b})", f"abs({a})", f"bits({a})", f"xor({a}, {b})", f"field({a}, 1, 2)"))
+
+
+made_by_dice = {}
+while len(made_by_dice) < 120:
+    was = some(dice.randrange(1, 4))
+    if "shift" in was and "mark" in was:
+        made_by_dice[was] = translate_tile_expr(was, CELL, was)
+pack.add_tileset("PAIRS_MADE", 8, 8, [
+    {"name": f"made{i}", "pieces": [{"image": eight, "slot": 0, "dx": was}, {"image": eight, "slot": 0, "dx": now}]}
+    for i, (was, now) in enumerate(made_by_dice.items())], ["back"], fields=CELL)
 # a thing of pockets: five go into one place; dropped, it lies, kept by the world
 pack.add_anim("KNIFE", """
 stack 5

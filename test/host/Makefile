@@ -62,7 +62,7 @@ HEADERS := $(wildcard $(ROOT)/include/*.h) $(wildcard $(ROOT)/src/*.h) $(wildcar
 # the tools that make or run scripts in Tcl: with the compiler of this DGX, built once here
 TCL_PYTHON = CC=$(CC) DGX_DIR=$(abspath $(DGX)) XDG_CACHE_HOME=$(abspath $(BUILD))/cache $(PYTHON)
 
-all: $(addprefix run-, $(TESTS)) run-rules run-sprites run-scenes run-explain run-dialog-rules run-talk-rules run-text-layout run-pack-rules run-palettes run-music-rules run-now-rules run-game-vars run-orient-rules run-keys-rules run-going-rules run-take-rules run-kinds run-translate run-new run-build-of-game run-old-names run-new-names run-log-statement
+all: $(addprefix run-, $(TESTS)) run-rules run-sprites run-scenes run-explain run-dialog-rules run-talk-rules run-text-layout run-pack-rules run-palettes run-music-rules run-now-rules run-game-vars run-orient-rules run-keys-rules run-going-rules run-take-rules run-kinds run-translate run-translate-talks run-new run-build-of-game run-old-names run-new-names run-log-statement
 
 $(BUILD)/dgx_ui/%.o: $(DGX_UI_ROOT)/src/%.c | $(BUILD)
 	@mkdir -p $(dir $@)
@@ -185,7 +185,7 @@ run-test_freertos: $(BUILD)/test_freertos $(BUILD)/test.pack
 run-%: $(BUILD)/%
 	./$<
 
-$(BUILD)/test.pack $(BUILD)/test_pack.h $(BUILD)/test_sounds.h &: make_test_pack.py test.po $(SYNTH_TOOLS) $(ROOT)/tools/dgx_ge_pack.py $(ROOT)/tools/dgx_ge_anim.py $(ROOT)/tools/dgx_ge_dialog.py | $(BUILD)
+$(BUILD)/test.pack $(BUILD)/test_pack.h $(BUILD)/test_sounds.h &: make_test_pack.py test.po $(ROOT)/tools/dgx_ge_dialog_tcl.py $(ROOT)/tools/dgx_ge_anim_tcl.py $(SYNTH_TOOLS) $(ROOT)/tools/dgx_ge_pack.py $(ROOT)/tools/dgx_ge_anim.py $(ROOT)/tools/dgx_ge_dialog.py | $(BUILD)
 	$(TCL_PYTHON) -I make_test_pack.py $(BUILD)/test.pack $(BUILD)/test_pack.h
 
 $(BUILD)/test_pack: test_pack.c $(ROOT)/src/dgx_ge_pack.c $(BUILD)/test_pack.h $(HEADERS) | $(BUILD)
@@ -591,7 +591,7 @@ $(BUILD)/test_scripts: test_scripts.c test_tcl.h $(SCRIPTS_SRCS) $(TCL_GEN) $(BU
 	$(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) -DDGX_GE_ACTOR_CELLS=5 -I$(BUILD)/scripts $(CFLAGS) test_scripts.c $(BUILD)/lamp_tcl.c $(SCRIPTS_SRCS) -lm -o $@
 
 # dialogs in Tcl beside the same of .dlg, and what ends one; the actors keep as many local variables as the pack needs
-$(BUILD)/talk_tcl/talks.pack $(BUILD)/talk_tcl/talks_pack.h &: make_talks_pack.py $(PACK_TOOLS) $(wildcard $(ROOT)/src/tcl/*.tcmd) | $(BUILD)
+$(BUILD)/talk_tcl/talks.pack $(BUILD)/talk_tcl/talks_pack.h &: make_talks_pack.py $(ROOT)/tools/dgx_ge_dialog_tcl.py $(ROOT)/tools/dgx_ge_anim_tcl.py $(PACK_TOOLS) $(wildcard $(ROOT)/src/tcl/*.tcmd) | $(BUILD)
 	$(TCL_PYTHON) -I make_talks_pack.py $(BUILD)/talk_tcl
 
 $(BUILD)/test_talk_tcl: test_talk_tcl.c test_tcl.h $(SCRIPTS_SRCS) $(TCL_GEN) $(BUILD)/talk_tcl/talks_pack.h $(HEADERS) | $(BUILD)
@@ -602,6 +602,10 @@ run-test_talk_tcl: $(BUILD)/test_talk_tcl $(BUILD)/talk_tcl/talks.pack
 
 run-test_scripts: $(BUILD)/test_scripts $(BUILD)/scripts/scripts.pack
 	./$(BUILD)/test_scripts $(BUILD)/scripts
+
+# dialogs and expressions of tiles translated: what the translator writes
+run-translate-talks: | $(BUILD)
+	$(TCL_PYTHON) -I test_translate_talks.py $(BUILD)/translate_talks
 
 # scripts of .anim translated into Tcl (tools/dgx_ge_anim_tcl.py): what the translator writes; the kinds in .anim beside
 # the same translated, played by both machines; and the tapes of test_tcl_parity.c on its scripts translated
