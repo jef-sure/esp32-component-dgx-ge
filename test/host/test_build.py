@@ -95,7 +95,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
     p = project("pack", REGISTERED + "dgx_ge_params_of_pack(t_pack.h)\n")
     check(p.configure() == 0, f"a pack: {p.said[-600:]}")
-    check(sorted(p.defs) == ["DGX_GE_ACTOR_CELLS=7", "DGX_GE_ANIM_PARAMS=6", "DGX_GE_TCL_OWNER_PARAMS=6"], f"its definitions: {p.defs}")
+    check(sorted(p.defs) == ["DGX_GE_ACTOR_CELLS=7", "DGX_GE_ANIM_PARAMS=6", "DGX_GE_TCL=1", "DGX_GE_TCL_OWNER_PARAMS=6"], f"its definitions: {p.defs}")
     check(p.need == f"{ROOT}/src/tcl/dgx_ge_scripts.tcl|KEEP|frame|key held|lsort", f"the commands kept: {p.need}")
     check(p.dgx == "/of/jef-sure__dgx/COMPONENT_DIR", f"the DGX of the build, for the packer: {p.dgx}")
     lines, made = p.owner()
@@ -111,7 +111,7 @@ with tempfile.TemporaryDirectory() as tmp:
     check(p.configure() != 0 and "after idf_component_register" in p.said, f"called too early: {p.said[-300:]}")
 
     p = project("none", "")
-    check(p.configure() == 0 and p.defs == [""] and p.owner()[0] == ["owner dgx_ge_actor_t params 4 set"],
+    check(p.configure() == 0 and p.defs == ["DGX_GE_TCL=1"] and p.owner()[0] == ["owner dgx_ge_actor_t params 4 set"],
           f"no pack named: the engine's defaults: {p.defs}")
 
     # a pack made by an engine older than 0.9, whose header tells no commands; a name of the game that only looks like one

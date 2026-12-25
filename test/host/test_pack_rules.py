@@ -219,6 +219,8 @@ OLD, TALK = "script stand\n    hold\n", 'dialog hi\n    say game "Hi."\n    end\
 refused("a text of .anim", lambda: Pack("T").add_anim("HERO", OLD), (TRANSLATOR + " HERO.anim -o HERO.tcl", "add_kinds"))
 refused("a text of .anim from a file", lambda: Pack("T").add_anim("HERO", OLD, path="art/hero.anim"), (TRANSLATOR + " art/hero.anim -o art/hero.tcl",))
 refused("texts of .anim", lambda: Pack("T").add_anims([("WOLF", OLD), ("SHEEP", OLD, "sheep.anim")]), ("WOLF", TRANSLATOR + " WOLF.anim -o WOLF.tcl", "add_kinds"))
+refused("kinds of both languages", lambda: Pack("T").add_both([("WOLF", OLD, "art/wolf.anim")], [("SHEEP", "sheep.tcl")]), (TRANSLATOR + " art/wolf.anim -o art/wolf.tcl", "add_kinds"))
+refused("kinds of both languages, all in Tcl", lambda: Pack("T").add_both([], kinds=[("SHEEP", "sheep.tcl")]), ("add_both", "add_kinds"))
 refused("a text of .dlg", lambda: Pack("T").add_dialog(TALK), (TRANSLATOR + " hi.dlg -o hi.tcl", "add_dialogs"))
 refused("a text of .dlg from a file", lambda: Pack("T").add_dialog(TALK, path="talks/hi.dlg"), (TRANSLATOR + " talks/hi.dlg -o talks/hi.tcl",))
 refused("the rules of a map as text", lambda: Graph("W").map("m", rules="event died\n" + OLD), ("map m", TRANSLATOR, "add_kinds"))

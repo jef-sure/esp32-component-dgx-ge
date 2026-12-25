@@ -31,6 +31,8 @@ endfunction()
 
 # Always on, once the configuration is read. A project that includes dgx_ge.cmake is here before that too.
 if(CONFIG_DGX_GE_TCL)
+    # the engine does not look at it: for games that do, and for headers of packs made by 0.8, which check it
+    idf_build_set_property(COMPILE_DEFINITIONS "DGX_GE_TCL=1" APPEND)
     # the packer, which a game runs as the build is configured, compiles the scripts for the interpreter of this build
     idf_component_get_property(_dgx_ge_dgx jef-sure__dgx COMPONENT_DIR)
     set(ENV{DGX_DIR} "${_dgx_ge_dgx}")

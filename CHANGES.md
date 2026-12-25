@@ -94,9 +94,9 @@ change of a pack.
 - The languages `.anim` and `.dlg`, the expressions of tiles with `and`, `or`, `not` and
   names without `$`; `docs/anim-en.md` and `docs/anim-ru.md`, which stay at
   [0.8.1](https://github.com/jef-sure/esp32-component-dgx-ge/blob/0.8.1/docs/anim-en.md);
-  `CONFIG_DGX_GE_ANIM` and the macros `DGX_GE_ANIM`, `DGX_GE_TCL`.
+  `CONFIG_DGX_GE_ANIM` and the macro `DGX_GE_ANIM`. `DGX_GE_TCL` stays, and is always 1.
 - `tools/dgx_ge_explain.py`, which retold `.anim` in words, and `tools/dgx_ge_music.py`.
-- Of the packer: `add_both`; `add_anim`, `add_anims` and `add_dialog` stop with the
+- Of the packer: `add_anim`, `add_anims`, `add_both` and `add_dialog` stop with the
   command that translates.
 - Of the C: `dgx_ge_anim_open()`, `dgx_ge_actor_eval()`, `DGX_GE_ANIM_TCL_VERSION`,
   `DGX_GE_DIALOG_TCL_VERSION`, the fields of actors and kinds that only `.anim` had.

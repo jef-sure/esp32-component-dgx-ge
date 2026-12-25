@@ -1781,6 +1781,11 @@ class Pack:
         for name, *more in anims:
             self.add_anim(name, *more)
 
+    def add_both(self, anims, *_, **__):
+        """Kinds of .anim and of Tcl together, before 0.9: refused as by add_anim, or, with none of .anim, sent to add_kinds."""
+        self.add_anims(anims)
+        raise ValueError("add_both: kinds are all in Tcl from 0.9 on, Pack.add_kinds takes them")
+
     def add_kinds(self, kinds, bases=(), commands=(), later=None):
         """
         Kinds: [(name, path)], the class <name> of Tcl in each file; bases: files of classes and procedures they share,
