@@ -309,6 +309,7 @@ static bool lay_answers(dgx_ge_talk_view_t *v, const dgx_ge_talk_t *t, const dgx
         struct dgx_ge_talk_answer *r = &v->rows[a];
         r->w_row = r->w_text = r->w_control = -1, r->image_id = -1;
         dgx_ge_talk_answer(t, a, &id);
+        r->string = id;
         const char           *text = dgx_ge_string(strings, id);
         const dgx_ge_field_t *f    = dgx_ge_talk_field(t, a);
         int                   cw = 0, ch = 0;
@@ -565,9 +566,9 @@ bool dgx_ge_talk_view_play(dgx_ge_talk_view_t *v, dgx_ge_talk_t *t, const dgx_ge
         /* a control (a field) changed a value: the conditions may show other answers, laid anew; else the pictures as the values are */
         if (t->changes != v->changes) {
             uint16_t id;
-            int      n = 0;
-            while (dgx_ge_talk_answer(t, n, &id)) ++n;
-            if (n != v->row_count) {
+            int      n = 0; /* the rows whose answers are there still, in their order */
+            while (dgx_ge_talk_answer(t, n, &id) && n < v->row_count && v->rows[n].string == id) ++n;
+            if (n != v->row_count || dgx_ge_talk_answer(t, n, &id)) {
                 const int32_t scroll = v->scroll;
                 if (!lay_answers(v, t, strings)) return false;
                 v->scroll = scroll;

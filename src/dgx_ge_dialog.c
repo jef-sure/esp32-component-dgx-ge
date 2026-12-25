@@ -342,15 +342,14 @@ static void tcl_run(dgx_ge_talk_t *t)
         t->state = DGX_GE_TALK_OVER;
         return;
     }
-    ++t->at;
     if (paused == TCL_PAUSE_SAY) {
-        t->state = DGX_GE_TALK_SAYING, t->seen = false, t->since_ms = t->now_ms;
+        ++t->at, t->state = DGX_GE_TALK_SAYING, t->seen = false, t->since_ms = t->now_ms;
         return;
     }
     t->state = DGX_GE_TALK_CHOOSING, t->shown = t->gathered, t->gathered = 0;
     t->wait_ms = t->silence_ms, t->silence_ms = 0;
     t->page    = dgx_tcl_light_proc(&t->self.steps.light);
-    if (!t->again) t->pick = 0, ++t->choices, t->since_ms = t->now_ms;
+    if (!t->again) ++t->at, t->pick = 0, ++t->choices, t->since_ms = t->now_ms; /* asked again, it is the step it was */
 }
 
 /* On in a method of the dialog, from its start. */

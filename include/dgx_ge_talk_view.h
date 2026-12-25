@@ -117,6 +117,7 @@ struct dgx_ge_talk_answer {
     int              image_id;                      /* the picture of the pack shown, -1 none */
     int32_t          value;                         /* a control's value as the talk has it */
     int16_t          w_row, w_text, w_control;      /* the widgets' numbers, -1 none */
+    uint16_t         string;                        /* its text among the strings of the pack */
     bool             is_field;
 };
 
