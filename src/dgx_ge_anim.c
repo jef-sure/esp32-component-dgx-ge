@@ -1233,7 +1233,7 @@ DGX_GE_STEP static bool seen_again(const seen_t *s, const dgx_ge_actor_t *a)
  * event for a contact, it is sent at the moment of the contact, the actor put
  * there: true, time has gone back to it.
  */
-static bool send_event(dgx_ge_actor_t *actor, int event, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx, bool rehearsal);
+static bool send_event(dgx_ge_actor_t *actor, int event, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx, bool rehearsal, bool own_look);
 
 DGX_GE_STEP static bool look_point(dgx_ge_actor_t *a, seen_t *last, dgx_ge_anim_say_fn say, void *ctx, bool rehearsal)
 {
@@ -1279,7 +1279,7 @@ DGX_GE_STEP static bool look_point(dgx_ge_actor_t *a, seen_t *last, dgx_ge_anim_
             dgx_ge_actor_state_at(a, c.to_ms, &x, &y, &vx, &vy);
             dgx_ge_actor_restart(a, c.to_ms, x, y, vx, vy);
             a->looked_ms = c.to_ms;
-            send_event(a, a->contact_event, c.to_ms, say, ctx, rehearsal);
+            send_event(a, a->contact_event, c.to_ms, say, ctx, rehearsal, true);
             return true;
         }
         if (a->moved_ms == now) {
@@ -1309,7 +1309,7 @@ DGX_GE_STEP static bool look_masks(dgx_ge_actor_t *a, dgx_ge_anim_say_fn say, vo
         a->contacts[i].was = now;
         if (was == 0xFF && !now && a->contacts[i].first && a->contacts[i].off != 0xFF && nothing_near(a, i)) {
             /* begun before the terrain was given, over nothing: lost now, at its first look with one */
-            send_event(a, a->contacts[i].off, a->moved_ms, say, ctx, rehearsal);
+            send_event(a, a->contacts[i].off, a->moved_ms, say, ctx, rehearsal, true);
             return true;
         }
         if (was == 0xFF || !now == !was) continue;
@@ -1329,7 +1329,7 @@ DGX_GE_STEP static bool look_masks(dgx_ge_actor_t *a, dgx_ge_anim_say_fn say, vo
             dgx_ge_actor_restart(a, hi, x, y, vx, vy);
             a->looked_ms = hi;
         }
-        send_event(a, sent, hi, say, ctx, rehearsal);
+        send_event(a, sent, hi, say, ctx, rehearsal, true);
         return true;
     }
     return false;
@@ -1432,33 +1432,34 @@ void dgx_ge_actor_restart(dgx_ge_actor_t *a, uint32_t at_ms, int32_t x, int32_t 
     a->moved_ms = at_ms;
 }
 
-DGX_GE_STEP static void advance(dgx_ge_actor_t *actor, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx, bool rehearsal)
+/* Moved on to now, the steps due by then made; looks: contacts looked for on the way. */
+DGX_GE_STEP static void advance(dgx_ge_actor_t *actor, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx, bool rehearsal, bool looks)
 {
     seen_t last = {0};
     /* a contact that sends an event goes back to its moment: from there on again */
     do {
         while (!actor->holding && (int32_t)(now_ms - actor->due_ms) >= 0) {
             move_to(actor, actor->due_ms);
-            if (look(actor, &last, say, ctx, rehearsal)) continue;
+            if (looks && look(actor, &last, say, ctx, rehearsal)) continue;
             if (!step(actor, say, ctx, rehearsal)) break;
         }
         move_to(actor, now_ms);
-    } while (look(actor, &last, say, ctx, rehearsal));
+    } while (looks && look(actor, &last, say, ctx, rehearsal));
 }
 
 DGX_GE_STEP void dgx_ge_actor_advance(dgx_ge_actor_t *actor, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx)
 {
-    advance(actor, now_ms, say, ctx, false);
+    advance(actor, now_ms, say, ctx, false, true);
 }
 
 void dgx_ge_actor_rehearse(dgx_ge_actor_t *actor, uint32_t now_ms)
 {
-    advance(actor, now_ms, NULL, NULL, true);
+    advance(actor, now_ms, NULL, NULL, true, true);
 }
 
 DGX_GE_STEP bool dgx_ge_actor_event(dgx_ge_actor_t *actor, int event, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx)
 {
-    return send_event(actor, event, now_ms, say, ctx, false);
+    return send_event(actor, event, now_ms, say, ctx, false, false);
 }
 
 bool dgx_ge_take_rule(const dgx_ge_anim_t *kind, int event, dgx_ge_take_t *take)
@@ -1549,10 +1550,11 @@ DGX_GE_STEP bool dgx_ge_actor_control(dgx_ge_actor_t *actor, dgx_ge_input_t *inp
 
 bool dgx_ge_actor_rehearse_event(dgx_ge_actor_t *actor, int event, uint32_t now_ms)
 {
-    return send_event(actor, event, now_ms, NULL, NULL, true);
+    return send_event(actor, event, now_ms, NULL, NULL, true, false);
 }
 
-DGX_GE_STEP static bool send_event(dgx_ge_actor_t *actor, int event, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx, bool rehearsal)
+/* own_look: the actor's own, of a contact a look has found; false, one the game or the rules of keys send */
+DGX_GE_STEP static bool send_event(dgx_ge_actor_t *actor, int event, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx, bool rehearsal, bool own_look)
 {
     const dgx_ge_anim_t *anim = actor->anim;
     if (!anim || event < 0 || event >= anim->events) return false;
@@ -1575,12 +1577,19 @@ DGX_GE_STEP static bool send_event(dgx_ge_actor_t *actor, int event, uint32_t no
         }
         /*
          * the steps that were due before now are made first, then the actor goes on in the new script from now: a
-         * step due at this very moment comes after the event (as a game's tick looks at its buttons, then steps)
+         * step due at this very moment comes after the event (as a game's tick looks at its buttons, then steps).
+         * Moved to this very moment already, by a game that puts it somewhere and sends the event of it: where it is now
+         * is not where it was before now, so a contact there is not told before the event, but after it, in the script
+         * the event leads to, if that still looks for one
          */
-        advance(actor, now_ms - 1, say, ctx, rehearsal);
+        const bool looks = own_look || actor->moved_ms != now_ms;
+        advance(actor, now_ms - 1, say, ctx, rehearsal, looks);
+        if (!looks) actor->looked_ms = now_ms;
         actor->due_ms = now_ms;
         enter(actor, cell.to - 1);
-        advance(actor, now_ms, say, ctx, rehearsal);
+        /* its first step before any look: it may look for contacts no more, and the look is of its picture */
+        if (!looks) step(actor, say, ctx, rehearsal);
+        advance(actor, now_ms, say, ctx, rehearsal, true);
         return true;
     }
     actor->pending      = cell.to;

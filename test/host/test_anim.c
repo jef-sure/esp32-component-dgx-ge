@@ -65,6 +65,15 @@ static bool floor_touches(const dgx_ge_actor_t *a, int32_t x, int32_t y, dgx_ge_
     return true;
 }
 
+/* the landings told, and in which script the last one; what follows is left to the script */
+static int landings, landed_in;
+
+static void floor_told(dgx_ge_actor_t *a, const dgx_ge_contact_t *found, void *ctx)
+{
+    (void)found, (void)ctx;
+    ++landings, landed_in = a->script;
+}
+
 /* bounce at the moment it touched, half as fast up */
 static void floor_bounce(dgx_ge_actor_t *a, const dgx_ge_contact_t *found, void *ctx)
 {
@@ -102,6 +111,15 @@ static uint8_t ledge_sides(const dgx_ge_actor_t *a, int32_t x, int32_t y, int ma
     return mask == 1 && x >= 100 * 256 ? DGX_GE_TOUCH_BELOW : 0;
 }
 
+/* the same floor from x 100 on, and how often one asks for it who stands: his script watches for nothing */
+static int asked_standing;
+
+static uint8_t asked_sides(const dgx_ge_actor_t *a, int32_t x, int32_t y, int mask, int reach, void *ctx)
+{
+    if (a->script == TEST_HERO_SCRIPT_EDGE_STAND) ++asked_standing;
+    return ledge_sides(a, x, y, mask, reach, ctx);
+}
+
 /* a wall from x 150 on: the body mask (1) has it on its right once there */
 static uint8_t wall_sides(const dgx_ge_actor_t *a, int32_t x, int32_t y, int mask, int reach, void *ctx)
 {
@@ -120,11 +138,13 @@ static uint8_t slab_sides(const dgx_ge_actor_t *a, int32_t x, int32_t y, int mas
 
 static const dgx_ge_terrain_t edge_terrain  = {.sides = edge_sides};
 static const dgx_ge_terrain_t slab_terrain  = {.sides = slab_sides};
+static const dgx_ge_terrain_t asked_terrain = {.sides = asked_sides};
 static const dgx_ge_terrain_t wall_terrain  = {.sides = wall_sides};
 static const dgx_ge_terrain_t ledge_terrain = {.sides = ledge_sides};
 
 static const dgx_ge_terrain_t floor_terrain = {.touches = floor_touches, .contact = floor_bounce};
 static const dgx_ge_terrain_t same_terrain  = {.touches = floor_touches, .contact = floor_same};
+static const dgx_ge_terrain_t told_floor    = {.touches = floor_touches, .contact = floor_told};
 static const dgx_ge_terrain_t bare_floor    = {.touches = floor_touches}; /* what follows a contact is the script's */
 
 /* The registry a sense of the heroes looks at; the looker is body 0, of owner 1. */
@@ -543,6 +563,25 @@ int main(int argc, char **argv)
     dgx_ge_actor_advance(&glass, 2000, say, NULL);
     CHECK(glass.script == TEST_HERO_SCRIPT_BROKEN && dgx_ge_actor_y(&glass) == 200 && glass.vy == 0 && glass.image == TEST_IMG_FOUR);
     CHECK(glass.entered_ms >= 960 && glass.entered_ms <= 964 && glass.entered_y >= 200 * 256 && glass.entered_y < 201 * 256);
+    /*
+     * put on the line of a floor by the game: sent an event at that very moment (1), it takes the event first, and the
+     * landing is told in the script the event has led to; with no event (2), or fallen there by itself before the event
+     * (0), it is told in the script that fell
+     */
+    for (int put = 0; put < 3; ++put) {
+        dgx_ge_actor_t placed;
+        dgx_ge_actor_start(&placed, &anim, TEST_HERO_SCRIPT_GLASS, 0, 0, 0);
+        placed.terrain = &told_floor;
+        dgx_ge_actor_advance(&placed, 500, say, NULL);
+        CHECK(placed.script == TEST_HERO_SCRIPT_GLASS);
+        if (put) dgx_ge_actor_restart(&placed, 500, 0, 200 * 256, 0, 0);
+        landings = 0;
+        if (put == 2) dgx_ge_actor_advance(&placed, 500, say, NULL);
+        else CHECK(dgx_ge_actor_event(&placed, TEST_EVENT_LANDED, put ? 500 : 1500, say, NULL));
+        CHECK(placed.script == TEST_HERO_SCRIPT_BROKEN && landings == 1);
+        CHECK(landed_in == (put == 1 ? TEST_HERO_SCRIPT_BROKEN : TEST_HERO_SCRIPT_GLASS));
+        CHECK(put == 0 || (placed.entered_ms == 500 && placed.y == 200 * 256));
+    }
     dgx_ge_actor_t glass3;
     dgx_ge_actor_start(&glass3, &anim, TEST_HERO_SCRIPT_GLASS, 0, 0, 0);
     glass3.terrain = &bare_floor;
@@ -623,6 +662,19 @@ int main(int argc, char **argv)
     dgx_ge_actor_advance(&lander, 4000, say, NULL);
     CHECK(lander.script == TEST_HERO_SCRIPT_EDGE_STAND && lander.entered_ms == 2500 && dgx_ge_actor_x(&lander) == 100 && lander.vx == 0);
     CHECK(lander.contacts[0].mask == 0xFF); /* contact 1 off */
+
+    /*
+     * put over that floor by the game with an event: the script it leads to makes its first step before anybody looks,
+     * so what the script before watched, and this one does not, is not looked for in it
+     */
+    dgx_ge_actor_t moved;
+    dgx_ge_actor_start(&moved, &anim, TEST_HERO_SCRIPT_WALKER, 0, 0, 0);
+    moved.terrain = &asked_terrain;
+    dgx_ge_actor_advance(&moved, 500, say, NULL);
+    dgx_ge_actor_restart(&moved, 500, 150 * 256, 0, 0, 0);
+    CHECK(dgx_ge_actor_event(&moved, TEST_EVENT_LANDED, 500, say, NULL));
+    dgx_ge_actor_advance(&moved, 600, say, NULL);
+    CHECK(moved.script == TEST_HERO_SCRIPT_EDGE_STAND && moved.entered_ms == 500 && moved.contacts[0].mask == 0xFF && asked_standing == 0);
 
     /*
      * A plunge at 3 points a ms into a slab whose top is at y 200: the ms grain skips the one point over it (below),

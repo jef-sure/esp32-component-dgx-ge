@@ -570,7 +570,10 @@ void dgx_ge_actor_start(dgx_ge_actor_t *actor, const dgx_ge_anim_t *anim, int sc
  * such). The queue holds DGX_GE_ANIM_NOW_EVENTS; one more is refused (false),
  * the log says so once, those queued are still taken. One from before the
  * moment the actor has been moved to takes its motion back to it (the steps
- * made since stay made).
+ * made since stay made). One sent at the very moment the actor has been moved
+ * to, as by a game that puts it on a floor (dgx_ge_actor_restart) and tells it
+ * what has come of it, comes before any contact there: the script it leads to
+ * makes its first step, and then a contact is told, if that script looks for one.
  */
 bool dgx_ge_actor_event(dgx_ge_actor_t *actor, int event, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx);
 

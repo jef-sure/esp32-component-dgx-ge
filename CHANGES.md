@@ -26,6 +26,13 @@ as `^0.13.1` need not change it: the registry gives the newer one.
   script nor the game says anything for it: so do the bars of a gate.
 - `dgx_ge_item_draw_cut()` draws an item with such cuts left out.
 
+### Fixed
+
+- An actor the game puts on a floor and sends an event at the same moment takes the event
+  first. It landed first before, though the event was to lead it elsewhere: one who
+  catches a ledge above a floor met that floor. A game that took the terrain away for the
+  time of the event (`actor.terrain = NULL`) need not do it any more.
+
 A tileset that hides nothing is packed byte for byte as before. One that does has a new
 version of its format, which 0.9.0 does not read. On an ESP32 a scene takes 36 bytes of
 RAM more and a tileset 8; the first `dgx_ge_scene_hides()` of a scene takes 544 bytes and
