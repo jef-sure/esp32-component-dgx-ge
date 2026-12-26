@@ -845,6 +845,13 @@ Numbers may stand in place of `"here"` or beside it: `"hides": [1]` hides an
 actor behind bit 1, and `"hides": True` one behind anything at all. The `for`
 of a box takes the same.
 
+A box also serves under the edge of a slab. The sides that close cut an actor
+only when the ceiling is over the whole width of it. One who reaches up at the
+very edge of a slab is under it in part, and the engine cannot know whether
+they jumped under the slab or hang from it. Give the tile a box over its
+underside, with a number of its own in `for`, and name that number in the
+script, in the frames of the jump.
+
 Nothing of the tile is drawn again for this: the hidden points of the actor
 are simply left out, its children's too. A game with a rule of its own gives
 `dgx_ge_scene_hides` its own function, which may call `dgx_ge_space_hides`
