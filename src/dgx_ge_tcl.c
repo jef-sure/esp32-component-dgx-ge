@@ -430,7 +430,7 @@ DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_signal(dgx_tcl_call_t *call, int32_t n)
 {
     if (!in_keys(call)) return say(call, "signal", DGX_GE_ANIM_SIGNAL, n);
     if (!within(call, "signal", n, 0, 255)) return DGX_TCL_ERROR;
-    dgx_ge_actor_tcl_signal(call->owner, (uint8_t)n);
+    dgx_ge_actor_tcl_keys_say(call->owner, DGX_GE_ANIM_SIGNAL, (uint8_t)n, 0);
     return DGX_TCL_OK;
 }
 
@@ -818,13 +818,37 @@ DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_key_use(dgx_tcl_call_t *call, dgx_tcl_in
     return DGX_TCL_OK;
 }
 
-/* the steps of the script the event leads to are made here, inside the method, which goes on after them */
-DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_send(dgx_tcl_call_t *call, int32_t e)
+/* something told to the game with one number beside it, by a step or by the rules of keys, which `begins` has let be */
+DGX_GE_STEP static dgx_tcl_status_t tell_from(dgx_tcl_call_t *call, dgx_ge_anim_say_t what, uint8_t value, int32_t said)
 {
-    int32_t event;
-    if (!of_keys(call, "send") || !told_event(call, "send", e, &event)) return DGX_TCL_ERROR;
-    dgx_ge_actor_tcl_send(call->owner, event);
+    if (!in_keys(call)) return told(call, dgx_ge_actor_tcl_say_with(call->owner, what, value, (int32_t[4]){said}));
+    dgx_ge_actor_tcl_keys_say(call->owner, what, value, said);
     return DGX_TCL_OK;
+}
+
+#define WHO_ITSELF (-2) /* send with no -to */
+
+/* to itself, the steps of the script the event leads to are made here, inside the method, which goes on after them */
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_send(dgx_tcl_call_t *call, int32_t e, int32_t to)
+{
+    int32_t          event;
+    dgx_tcl_status_t end;
+    if (to == WHO_ITSELF) {
+        if (!of_keys(call, "send") || !told_event(call, "send", e, &event)) return DGX_TCL_ERROR;
+        dgx_ge_actor_tcl_send(call->owner, event);
+        return DGX_TCL_OK;
+    }
+    if (!in_keys(call) && !begins(call, "send", &end)) return end;
+    if (!told_event(call, "send", e, &event) || !within(call, "send: -to", to, DGX_GE_TCL_WHO_HOLDER, 254)) return DGX_TCL_ERROR;
+    return to == DGX_GE_TCL_WHO_HOLDER ? tell_from(call, DGX_GE_ANIM_TELL, (uint8_t)event, 0) : tell_from(call, DGX_GE_ANIM_SEND, (uint8_t)event, to);
+}
+
+dgx_tcl_status_t dgx_ge_tcl_talk(dgx_tcl_call_t *call, int32_t t)
+{
+    dgx_tcl_status_t end;
+    if (!in_keys(call) && !begins(call, "talk", &end)) return end;
+    if (!within(call, "talk", t, 0, UINT16_MAX - 1)) return DGX_TCL_ERROR; /* 65535 is none, as for a thing taken */
+    return tell_from(call, DGX_GE_ANIM_TALK, 0, t);
 }
 
 #define NO_MUSIC 255 /* the number that stops the music */

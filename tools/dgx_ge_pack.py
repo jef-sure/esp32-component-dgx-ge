@@ -233,6 +233,7 @@ class Pack:
         self.zone_kinds = []  # the words of zones' kinds (exit, trap), by first use: their numbers
         self.screen = None  # (width, height) of the device's screen, as the editor's file says
         self.constants = {}  # the game's names of numbers its scripts write (add_constants), by their values
+        self.who = []  # the names events are sent to (add_who), by their numbers
         self.variables = []  # the game's variables (add_variable): (name, the value it begins with), by their numbers
         self.fields = []  # (name, size) of the game's text fields dialogs edit (add_field): their numbers
         self.field_letters = set()  # what can be typed into them: what a font typed must have
@@ -445,8 +446,8 @@ class Pack:
         drawn, or else the default mask of the set made of the points of the
         picture. The names of the masks go into the header; "meets", text, is
         which of them meet (add_meets); "constants", the game's names of numbers its scripts write
-        (add_constants); "variables", the game's variables, [{"name", "value"}] by their numbers (add_variable). A set
-        with a file
+        (add_constants); "variables", the game's variables, [{"name", "value"}] by their numbers (add_variable); "who", the names
+        its scripts send events to (add_who). A set with a file
         <set>.tcl next to the JSON is a kind, with the scripts of that file, what is in scripts/*.tcl for their bases
         and commands, .tcmd files of the game's own commands in C (all of them made together, add_kinds: they sense
         and bear one another whatever the order of the sets), and so are the rules of its maps; its sets of tiles
@@ -474,6 +475,7 @@ class Pack:
         self.add_constants(**doc.get("constants", {}))
         for v in doc.get("variables", []):
             self.add_variable(v["name"], v.get("value", 0))
+        self.add_who(*doc.get("who", []))
         made = {}
         pack_names = {}  # (set, file) -> the name of the picture in the pack: <SET>_<FILE>, or the frame's packName
 
@@ -1795,6 +1797,25 @@ class Pack:
             raise ValueError(f"variable {name}: {VARS_MAX} variables at most")
         self.variables.append((name, int(value)))
 
+    def add_who(self, *names):
+        """
+        Names of those the scripts send events to: send crushed -to kid. A name is of an actor the game keeps, the hero, his
+        guard, the rules of the level; who has it now the game says in its table, by the numbers of the header,
+        <PREFIX>_WHO_<NAME>, <PREFIX>_WHO_COUNT of them (dgx_ge_anim_said_send, include/dgx_ge_anim.h). Given before the
+        kinds that write them. The name holder is the engine's: the one who holds the actor that sends.
+        """
+        for name in names:
+            if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
+                raise ValueError(f"who {name!r}: a name, letters, digits and _")
+            if name_of(name) in ("HOLDER", "COUNT"):
+                raise ValueError(f"who {name}: " + ("the engine's own name, the one who holds the actor" if name_of(name) == "HOLDER" else
+                                                    f"{self.prefix}_WHO_COUNT of the header is how many names there are"))
+            if any(name_of(n) == name_of(name) for n in self.who):
+                raise ValueError(f"who {name}: given already (names alike in upper case are one name of the header)")
+            if len(self.who) == 255:
+                raise ValueError(f"who {name}: 255 names at most")
+            self.who.append(name)
+
     def _not_a_variable(self, name, what):
         """A name of another thing that is not to be a variable's too."""
         for n, _ in self.variables:
@@ -2206,6 +2227,10 @@ class Pack:
         if self.variables:
             variable_lines.add(f"#define {self.prefix}_GAME_VAR_COUNT {len(self.variables)}")
             lines += [f"#define {self.prefix}_GAME_VAR_COUNT {len(self.variables)}", ""]
+        for i, n in enumerate(self.who):
+            lines.append(f"#define {self.prefix}_WHO_{name_of(n)} {i}")
+        if self.who:
+            lines += [f"#define {self.prefix}_WHO_COUNT {len(self.who)}", ""]
         variable_macros = {line.split()[1] for line in variable_lines}
         # the game's constants (add_constants) for its C, as its scripts name them: the number itself (a negative one in
         # parentheses, the least as C can write it)

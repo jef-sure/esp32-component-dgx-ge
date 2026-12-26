@@ -242,6 +242,71 @@ static void one_another(void)
     game_ends(&g);
 }
 
+/* what the mouse says, in order, and the names the game keeps for send */
+typedef struct {
+    struct {
+        dgx_ge_anim_say_t what;
+        int32_t           value, said;
+        uint32_t          at_ms;
+    } said[8];
+    int          count;
+    dgx_ge_who_t who[SCRIPTS_WHO_COUNT];
+} sent_t;
+
+static void pass_on(dgx_ge_actor_t *a, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
+{
+    sent_t *s = ctx;
+    (void)a;
+    if (s->count < 8) s->said[s->count].what = what, s->said[s->count].value = value, s->said[s->count].said = dgx_ge_anim_said(0), s->said[s->count].at_ms = at_ms;
+    s->count++;
+    CHECK(dgx_ge_anim_said_send(s->who, SCRIPTS_WHO_COUNT, what, value, at_ms) == (what == DGX_GE_ANIM_SEND));
+}
+
+static bool was_said(const sent_t *s, int i, dgx_ge_anim_say_t what, int32_t value, int32_t said, uint32_t at_ms)
+{
+    return i < s->count && s->said[i].what == what && s->said[i].value == value && s->said[i].said == said && s->said[i].at_ms == at_ms;
+}
+
+/* an event sent to another by the name the game gives it, from a step and from the rules of keys; a dialog asked for */
+static void to_others(void)
+{
+    static sent_t  s;
+    game_t         g;
+    dgx_ge_actor_t cat, mouse;
+    dgx_ge_input_t in = {0};
+
+    game_begins(&g);
+    const dgx_ge_anim_t *cats = dgx_ge_kind(&g.kinds, SCRIPTS_BLOB_CAT), *mice = dgx_ge_kind(&g.kinds, SCRIPTS_BLOB_MOUSE);
+    CHECK(cats && mice);
+    dgx_ge_actor_start(&cat, cats, SCRIPTS_CAT_SCRIPT_SIT, 0, 0, 0);
+    dgx_ge_actor_start(&mouse, mice, SCRIPTS_MOUSE_SCRIPT_WAITS, 0, 40, 0);
+    s.who[SCRIPTS_WHO_CAT] = (dgx_ge_who_t){&cat, hear, &g.heard};
+    dgx_ge_actor_advance(&cat, 10, hear, &g.heard);
+    dgx_ge_actor_advance(&mouse, 10, pass_on, &s);
+    CHECK(s.count == 0 && cat.script == SCRIPTS_CAT_SCRIPT_SIT);
+
+    /* from a step, at its moment: the cat takes it, nobody is the level now, the holder is the game's to tell */
+    CHECK(dgx_ge_actor_event(&mouse, SCRIPTS_EVENT_PUSH, 50, pass_on, &s));
+    CHECK(s.count == 4 && was_said(&s, 0, DGX_GE_ANIM_SEND, SCRIPTS_EVENT_PURR, SCRIPTS_WHO_CAT, 50));
+    CHECK(was_said(&s, 1, DGX_GE_ANIM_SEND, SCRIPTS_EVENT_PUSH, SCRIPTS_WHO_LEVEL, 50));
+    CHECK(was_said(&s, 2, DGX_GE_ANIM_TELL, SCRIPTS_EVENT_PUSH, 0, 50) && was_said(&s, 3, DGX_GE_ANIM_TALK, 0, SCRIPTS_BLOB_PAGE, 50));
+    CHECK(cat.script != SCRIPTS_CAT_SCRIPT_SIT && cat.entered_ms == 50 && mouse.script == SCRIPTS_MOUSE_SCRIPT_WARNS && mouse.due_ms == 57);
+
+    /* from the rules of keys, at the moment of the tick; without -to, to itself */
+    s.count = 0;
+    dgx_ge_actor_start(&cat, cats, SCRIPTS_CAT_SCRIPT_SIT, 0, 0, 100);
+    dgx_ge_actor_start(&mouse, mice, SCRIPTS_MOUSE_SCRIPT_WAITS, 0, 40, 100);
+    dgx_ge_input_update(&in, DGX_GE_KEY_A);
+    CHECK(dgx_ge_actor_control(&mouse, &in, 130, pass_on, &s) && mouse.script == SCRIPTS_MOUSE_SCRIPT_WARNS);
+    CHECK(s.count == 7 && was_said(&s, 0, DGX_GE_ANIM_SEND, SCRIPTS_EVENT_PURR, SCRIPTS_WHO_CAT, 130) && cat.entered_ms == 130);
+    CHECK(was_said(&s, 1, DGX_GE_ANIM_TELL, SCRIPTS_EVENT_PUSH, 0, 130) && was_said(&s, 2, DGX_GE_ANIM_TALK, 0, SCRIPTS_BLOB_PAGE, 130));
+    CHECK(dgx_ge_anim_said(0) == 0);
+
+    /* a table shorter than the names of the pack, none at all */
+    CHECK(dgx_ge_anim_said_send(NULL, 0, DGX_GE_ANIM_SEND, SCRIPTS_EVENT_PURR, 0));
+    game_ends(&g);
+}
+
 /* a page of settings whose control is a kind of actors: its range is that of the values its params begin with, all 32 bits of them */
 static void control(void)
 {
@@ -624,6 +689,7 @@ int main(int argc, char **argv)
     variables();
     again();
     one_another();
+    to_others();
     control();
     two_ways();
     rules_of_maps();

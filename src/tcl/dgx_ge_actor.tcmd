@@ -122,6 +122,10 @@ enum game file
 # what of the tiles an actor may be behind, for behind, by the numbers their hides have in for: enum hider edge floor
 enum hider file
 
+# Those an event is sent to by a name, for send -to: the holder of this actor, and the names the pack gives
+# (Pack.add_who), numbered from 0. They are words of -to alone: a variable of a script may have such a name.
+enum who {holder -1}
+
 # The buttons of a pad, by the numbers of their bits (DGX_GE_KEY_* of dgx_ge_input.h). Those after r3 are no buttons
 # of it: tap is the pointer, a finger on the display; fwd and back are the arrow the actor faces and the one behind it
 # (the button BACK is select); arrows is all four, for key use only.
@@ -261,8 +265,11 @@ command go {e exit}
 # While the actor is in this script the world keeps it where it lies, and gives its place to no newer thing.
 command world keep
 
-# an event for the actor that holds this one, which the game passes on
+# an event for the actor that holds this one, which the game passes on; send <event> -to holder says the same
 command tell holder {e event}
+# A dialog of the pack asked for: the game opens it, with those who take part in it. A line said in passing is a dialog
+# of one line. In the rules of keys too.
+command talk {t talk}
 
 # Cells of the map, by their numbers of the game, which does it: the life of the cell sent an event, and value given
 # to it as its own param; a button in the cell pressed as if trodden on; what lies in it taken away.
@@ -321,7 +328,7 @@ command key axis {a enum lx ly rx ry lt rt}
 # --- the rules of keys --------------------------------------------------------------------------------------------
 # What the buttons make of a script is told by a method that the line keys names, called once a tick, before the actor
 # is moved on. It takes no words, and return ends it. It asks, and reads the params and the fields, and it may do
-# three things more: send, key use and signal. An error in it ends the rules of that tick alone: the script goes on,
+# four things more: send, key use, signal and talk. An error in it ends the rules of that tick alone: the script goes on,
 # and what they have sent stays sent.
 
 # these buttons, of those held, are used up: not fresh until they are let go. One at least, and not tap; fwd and back
@@ -331,7 +338,11 @@ command key use {keys args button}
 # An event to this actor, now. When it leads to another script at once, the first step of that one is made before send
 # ends. The rules then go on, and read the actor as it has become. The same holds for an event the game answers a
 # signal with here.
-command send {e event}
+#
+# With -to, an event to another, by the name the pack gives it, at the moment of the step or of the tick: in the steps of
+# a script as well. Who has the name now is the game's to say, and with nobody under it nothing happens. Not in a dialog,
+# which has role tell.
+command send {e event} {-to who -2}
 
 # --- declarations -----------------------------------------------------------------------------------------------
 # Lines of a file after the class they are about. They do not run: dgx_tclc checks them and writes them out (-p), for

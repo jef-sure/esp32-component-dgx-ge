@@ -36,6 +36,9 @@ static int number(const char *name)
 /* the places of an array: constants, and those of the header (talking, below) */
 #define MYGAME_BRIDGE_ROLE_KNIGHT 0
 #define MYGAME_BRIDGE_ROLE_HERO   1
+#define MYGAME_WHO_KNIGHT         0
+#define MYGAME_WHO_LEVEL          1
+#define MYGAME_WHO_COUNT          2
 
 #include "doc_c.h"
 
@@ -152,6 +155,25 @@ static void led(void)
     CHECK(rules.anim && rules.params[number("LEVEL_PARAM_DEATHS")] == 0);
 }
 
+/* a trap that snaps rouses the knight, and the rules of the map lead away; with nobody under the names, nothing */
+static void by_name(void)
+{
+    const int touched = number("EVENT_TOUCHED");
+    CHECK(MYGAME_WHO_KNIGHT == number("WHO_KNIGHT") && MYGAME_WHO_LEVEL == number("WHO_LEVEL") && MYGAME_WHO_COUNT == number("WHO_COUNT"));
+    comes_to_map(number("WORLD_MAP_CAVE"), 0);
+    dgx_ge_graph_rule(&rules, -1, 0, say, NULL);
+    for (int there = 0; there <= 1; there++) {
+        dgx_ge_actor_t *trap = put(0, "TRAP", "LIES", 50, 20), *knight = put(1, "KNIGHT", "STAND", 60, 20);
+        named(there ? knight : NULL, there ? &rules : NULL);
+        play(10);
+        CHECK(dgx_ge_actor_event(trap, touched, 50, say, NULL) && trap->script == number("TRAP_SCRIPT_SNAPS"));
+        CHECK(knight->script == number(there ? "KNIGHT_SCRIPT_STRIKE" : "KNIGHT_SCRIPT_STAND"));
+        CHECK(led_out == (there ? number("WORLD_EXIT_CHECKPOINT") : -1) && rules.params[number("LEVEL_PARAM_DEATHS")] == there);
+        clear();
+    }
+    named(NULL, NULL);
+}
+
 /* the knight asked too often draws; the hero with a flask is let through, and has none after */
 static void talking(void)
 {
@@ -224,6 +246,7 @@ int main(int argc, char **argv)
     touching();
     sensing();
     led();
+    by_name();
     talking();
     CHECK(errors == 0);
 

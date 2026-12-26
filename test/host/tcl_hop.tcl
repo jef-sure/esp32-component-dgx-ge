@@ -343,6 +343,8 @@ oo::class create PATHS {
     method nothing {t} {}
     method endless {t} {expr {1 / 0.0}}
     method sends {t} {send hit}
+    method sends_far {t} {send hit -to holder}
+    method talks {t} {talk 1}
     method uses {t} {key use a}
     method converses {t} {say kid "Hello."}
     method offers {t} {answer "Yes." far; return 1}
@@ -502,6 +504,8 @@ oo::class create KEYS {
     method keys_scores {} {set ::game(score) 5}
     method keys_no_event {} {send 3}
     method keys_none {} {send -1}
+    method keys_nobody {} {send hit -to 255}
+    method keys_no_talk {} {talk 65535}
     method keys_taps {} {key use a tap}
     method keys_past {} {key use a 33}
     method keys_between {} {key use a 17}

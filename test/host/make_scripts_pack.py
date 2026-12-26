@@ -1,6 +1,6 @@
 """
 The packs of test_scripts.c (dgx_ge_scripts.h). scripts.pack is the document of kinds/ with two more: a mouse that reads
-and gives the params of the cat by their names, and a slider, the control of a page of settings. changed.pack is the same
+and gives the params of the cat by their names and sends events to others by theirs, and a slider, the control of a page of settings. changed.pack is the same
 with another constant in a script. own.pack has a command of the game's own (lamp.tcmd). ruled.pack is a graph of scenes
 whose maps have rules. The rest are packs a game cannot run: the top of their scripts ends with an error, waits, or never
 ends.
@@ -18,7 +18,7 @@ from dgx_ge_pack import Pack  # noqa: E402
 here = os.path.dirname(os.path.abspath(__file__))
 out = os.path.abspath(sys.argv[1])
 
-MOUSE = """enum event push
+MOUSE = """enum event push purr
 
 oo::class create MOUSE {
     variable naps far
@@ -26,8 +26,13 @@ oo::class create MOUSE {
     method looks {} {sense find CAT 100 sees; frame CAT_SIT 100; hold}
     method sees {found dx dy} {set far $found; if {$found >= 0} {set naps [its naps]}}
     method calls {} {appear CAT push 1 2 -with {naps 3}; frame CAT_SIT 100; hold}
+    method waits {} {frame CAT_SIT 100; hold}
+    method warns {} {set cat 7; send purr -to cat; send push -to level; send push -to holder; talk page; frame CAT_SIT $cat; hold}
+    method buttons {} {if {[key held a]} {send purr -to cat; send push -to holder; talk page; send push}}
 }
 on push looks calls now
+on push waits warns now
+keys buttons waits
 """
 
 SLIDER = """
@@ -113,7 +118,9 @@ def whole(name, changes=()):
     pack = Pack("SCRIPTS")
     folder = document(name, changes)
     pack.add_sprites(os.path.join(folder, "kinds.json"))
-    pack.add_kinds([("MOUSE", written(f"{name}/MOUSE.tcl", MOUSE)), ("SLIDER", written(f"{name}/SLIDER.tcl", SLIDER))])
+    pack.add_who("cat", "level")
+    pack.add_kinds([("MOUSE", written(f"{name}/MOUSE.tcl", MOUSE)), ("SLIDER", written(f"{name}/SLIDER.tcl", SLIDER))],
+                   later={"talk": ["page"]})
     pack.add_dialogs([written(f"{name}/dialogs/page.tcl", PAGE)])
     pack.write(os.path.join(out, name + ".pack"), os.path.join(out, name + "_pack.h"))
 

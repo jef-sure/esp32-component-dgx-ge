@@ -3,6 +3,7 @@ Kinds whose scripts are Tcl in the packer (tools/dgx_ge_tcl.py, Pack.add_kinds):
 numbers of the pack in their scripts, those of what is added after them too, series of pictures, the header, what is
 refused and where it says the mistake is. It writes build/kinds/kinds.pack, a pack of a document, of kinds/, and build/kinds/examples/, the packs of the examples of the documents, which test_examples.c plays.
 """
+import json
 import os
 import re
 import shutil
@@ -704,6 +705,7 @@ def example_pack(files_of, name, more=()):
     p.add_variable("volume", 2)
     p.add_field("name", 16)
     p.add_timer("fuse", once="3s", event="burst")
+    p.add_who("knight", "level")
     p.add_music("theme", TUNE)
     # a floor, and the feet it is felt with: for the C of the overview (test_doc_c.c)
     p.add_tileset("GROUND", 8, 8, [{"name": "floor", "bodies": [{"dx": 0, "dy": 0, "w": 8, "h": 8}], "pieces": []}], ["back"])
@@ -905,6 +907,37 @@ def commands():
     check("falls" in anim_of(p, "DOOR")[1] and "quake" in p.header("KINDS"), "a command of the game in a document")
 
 
+def who():
+    """The names an event is sent to, send <event> -to <name>: words of -to alone, and numbers of the header."""
+    sends = "enum event hit\noo::class create DOOR {\n    variable level\n    method stand {} {%s}\n}\n"
+    p = new_pack()
+    p.add_who("kid", "guard")
+    p.add_who("level")
+    p.add_kinds(files("who", DOOR=sends % "set kid 1; set level $kid; send hit -to kid; send hit -to level; send hit -to holder; frame A 1"))
+    lines = p.header("K").splitlines()
+    for line in ("#define K_WHO_KID 0", "#define K_WHO_GUARD 1", "#define K_WHO_LEVEL 2", "#define K_WHO_COUNT 3"):
+        check(line in lines, f"{line}: {[n for n in lines if '_WHO_' in n]}")
+    refused("a name nobody has", lambda: p.add_kinds(files("who_no", GATE=(sends % "send hit -to kit").replace("DOOR", "GATE"))), ("GATE.tcl:4:", 'who "kit"', "kid"))
+    q = new_pack()
+    q.add_kinds(files("who_none", DOOR=sends % "send hit -to holder; frame A 1"))
+    check("_WHO_" not in q.header("K"), "a pack of no names")
+    refused("a name in a pack of none", lambda: new_pack().add_kinds(files("who_none_2", DOOR=sends % "send hit -to kid")), ("DOOR.tcl:4:", 'who "kid"', "add_who"))
+    for bad, words in ((("holder",), ("holder",)), (("Kid", "kid"), ("kid", "already")), (("a b",), ("a b",)), ((3,), ("3",)), (("",), ("name",))):
+        refused(f"names {bad}", lambda: new_pack().add_who(*bad), words)
+    refused("too many names", lambda: new_pack().add_who(*[f"n{i}" for i in range(256)]), ("255",))
+    # those of a document
+    folder = doc_in("who_doc")
+    path = os.path.join(folder, "kinds.json")
+    with open(path, encoding="utf-8") as f:
+        doc = json.load(f)
+    doc["who"] = ["cat", "door"]
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(doc, f)
+    with open(os.path.join(folder, "DOOR.tcl"), "a", encoding="utf-8") as f:
+        f.write("oo::define DOOR method falls {} {send hit -to cat; hold}\n")
+    check("#define KINDS_WHO_DOOR 1" in packed(folder, "who_doc").header("KINDS").splitlines(), "the names of a document")
+
+
 def names():
     """The fingerprint of the names of a pack (<PREFIX>_PACK_NAMES): of the header, not of the scripts."""
     def built(folder, script):
@@ -1057,7 +1090,7 @@ def places():
         equal(found(linked), of_build, "an engine by links")
 
 
-for test in (run_of_build, procs, methods, events, declared, later, rules, order, series, refusals, together, own_name, names_many, documents, examples, same_examples, same_bytes, header, names, lines, commands, compiler, places):
+for test in (run_of_build, procs, methods, events, declared, later, rules, order, series, refusals, together, own_name, names_many, documents, examples, same_examples, same_bytes, header, names, lines, commands, who, compiler, places):
     test()
 
 print("test_kinds.py: ok" if not failed else "test_kinds.py:\n  " + "\n  ".join(failed))

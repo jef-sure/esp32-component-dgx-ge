@@ -25,6 +25,13 @@ as `^0.13.1` need not change it: the registry gives the newer one.
 - With `"here"` in its `hides` a tile hides whoever stands in its cell, and neither the
   script nor the game says anything for it: so do the bars of a gate.
 - `dgx_ge_item_draw_cut()` draws an item with such cuts left out.
+- A script sends an event to another actor or to the rules of the map, by a name:
+  `send strike -to knight`. The pack gives the names (`Pack.add_who`, `"who"` in a
+  document), a misspelt one stops the build, and the game keeps a table of who has them
+  now: `dgx_ge_anim_said_send()` passes the event on. `send … -to holder` is the same as
+  `tell holder`, which stays. Chapter 13 of `docs/animation-en.md` has an example.
+- `talk <dialog>` asks the game for a dialog from any script, a line said in passing too.
+  The game hears `DGX_GE_ANIM_TALK` and opens it.
 
 ### Fixed
 

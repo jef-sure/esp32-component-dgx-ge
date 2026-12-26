@@ -94,6 +94,14 @@ bool dgx_ge_anim_said_sound(const fm_synth_output_t *out, dgx_ge_anim_say_t what
     return true;
 }
 
+bool dgx_ge_anim_said_send(const dgx_ge_who_t *who, int count, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms)
+{
+    if (what != DGX_GE_ANIM_SEND) return false;
+    const int32_t name = said_args[0];
+    if (name >= 0 && name < count && who[name].actor) dgx_ge_actor_event(who[name].actor, value, at_ms, who[name].say, who[name].ctx);
+    return true;
+}
+
 #define HEADER_BYTES 28u
 /* so many times one after another a script may end, or lead into another, at one moment before the actor holds */
 #define MAX_ENTRIES 256
@@ -1516,10 +1524,15 @@ DGX_GE_STEP void dgx_ge_actor_tcl_use(dgx_ge_actor_t *a, uint32_t keys)
     use_keys(a, controlling->input, keys);
 }
 
-DGX_GE_STEP void dgx_ge_actor_tcl_signal(dgx_ge_actor_t *a, uint8_t number)
+DGX_GE_STEP void dgx_ge_actor_tcl_keys_say(dgx_ge_actor_t *a, dgx_ge_anim_say_t what, uint8_t value, int32_t said)
 {
     const control_t *c = controlling;
-    if (c->say) c->say(a, DGX_GE_ANIM_SIGNAL, number, c->now_ms, c->ctx);
+    int32_t          was[4];
+    if (!c->say) return;
+    memcpy(was, said_args, sizeof was);
+    memcpy(said_args, (int32_t[4]){said}, sizeof said_args);
+    c->say(a, what, value, c->now_ms, c->ctx);
+    memcpy(said_args, was, sizeof said_args);
 }
 
 /* The method of the rules of the script it is in, run to its end; an error in it (told by the interpreter) ends them, what they have done stays. */

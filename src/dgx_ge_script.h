@@ -103,11 +103,12 @@ uint32_t dgx_ge_actor_tcl_moment(const dgx_ge_actor_t *a);
 /*
  * What the rules of keys do, and nobody else (of an owner that is asked for ASK_KEYS), at the moment of the tick: an event of
  * the pack sent to the actor, whose steps are made at once, before the rules go on; buttons used (DGX_GE_KEY_* bits, bit 30
- * the arrow forward, 31 back, as it faces now), of those held; a signal, which the game may answer with events of its own.
+ * the arrow forward, 31 back, as it faces now), of those held; something told to the game (a signal, an event for another, a
+ * dialog asked for), said its number for dgx_ge_anim_said(0), which the game may answer with events of its own.
  */
 void dgx_ge_actor_tcl_send(dgx_ge_actor_t *a, int event);
 void dgx_ge_actor_tcl_use(dgx_ge_actor_t *a, uint32_t keys);
-void dgx_ge_actor_tcl_signal(dgx_ge_actor_t *a, uint8_t number);
+void dgx_ge_actor_tcl_keys_say(dgx_ge_actor_t *a, dgx_ge_anim_say_t what, uint8_t value, int32_t said);
 
 /* A formula of a path has read this field of its actor: whatever it answers, it has no number. */
 void dgx_ge_actor_tcl_field_read(const char *name);

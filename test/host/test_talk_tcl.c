@@ -280,6 +280,8 @@ static void refused(void)
         {TALKS_BLOB_DEEP, "cannot pause"},
         {TALKS_BLOB_EMPTY, "say: no text"},
         {TALKS_BLOB_MOVES, "frame: not in a dialog"},
+        {TALKS_BLOB_SENDS, "send: not in a dialog"},
+        {TALKS_BLOB_ASKS_TALK, "talk: not in a dialog"},
         {TALKS_BLOB_COUNTS, "pocket count: not in a dialog"},
         {TALKS_BLOB_TELLS_GAME, "role tell: the game"},
         {TALKS_BLOB_GIVES_NONE, "role give: 0"},

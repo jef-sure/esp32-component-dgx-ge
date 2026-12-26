@@ -274,6 +274,8 @@ ALONE = {
                   "method asks {} {answer \"Yes.\" start; choose game}"),
     "empty": one("method start {} {say game [expr {1}]}").replace("[expr {1}]", '""'),
     "moves": one("method start {} {frame A 100}"),
+    "sends": one("method start {} {send calm -to holder}", first="enum event calm\n"),
+    "asks_talk": one("method start {} {talk 0}"),
     "counts": one("method start {} {pocket count WINE; say game \"x\"}"),
     "tells_game": one("method start {} {role tell game calm}", first="enum event calm\n"),
     "gives_none": one("method start {} {role give guard WINE 0 kid}", CAST, "game guard kid"),

@@ -666,6 +666,8 @@ events, and the lines `on` say what follows, as if the game had sent them.
 | `[key fresh a]` | 1 while it is down and has not been used up |
 | `key use a` | the button is used up until it is let go: a jump is not repeated while A stays down |
 | `send jump` | an event to this actor, now |
+| `send strike -to knight` | an event to another, by its name (section 13) |
+| `talk bridge` | a dialog asked for (section 13) |
 | `[key axis lx]` | a stick, from -1 to 1: `lx`, `ly`, `rx`, `ry`; the triggers `lt`, `rt` from 0 to 1 |
 
 The buttons are `left right up down a b x y start select home lb rb lt rt l3 r3`.
@@ -673,7 +675,7 @@ The buttons are `left right up down a b x y start select home lb rb lt rt l3 r3`
 above needs no second set of lines for the left. `tap` is a finger on the
 display. `key use arrows` uses up all four arrows.
 
-What the method may do besides asking: `send`, `key use`, `signal`. It reads
+What the method may do besides asking: `send`, `key use`, `signal`, `talk`. It reads
 params and fields but may not write them, and it may not move the actor or show a
 picture; do that in the script the event leads to. After `send` the rules go on
 and see the actor as it has become; `return` ends them.
@@ -1200,14 +1202,16 @@ A script does not call the game's C. It says something, and the game's function
 | `appear SPARK flies $x $y` | `DGX_GE_ANIM_APPEAR` | a new actor of a kind, at a point of the scene, sent an event. `-left` makes it face left, `-with {hp 5}` gives it params |
 | `vanish` | `DGX_GE_ANIM_VANISH` | take this actor away |
 | `release`, `shoot` | `DGX_GE_ANIM_RELEASE`, `DGX_GE_ANIM_SHOOT` | section 10 |
-| `tell holder drink` | `DGX_GE_ANIM_TELL` | an event for the one who holds this actor |
+| `send strike -to knight` | `DGX_GE_ANIM_SEND` | an event for another, by a name the pack gives |
+| `send drink -to holder`, or `tell holder drink` | `DGX_GE_ANIM_TELL` | an event for the one who holds this actor |
+| `talk bridge` | `DGX_GE_ANIM_TALK` | open this dialog of the pack |
 | `cell tell $c open`, `cell press $c`, `cell clear $c` | `DGX_GE_ANIM_CELL`, `_PRESS`, `_CLEAR` | a cell of the map, by its number (section 15) |
 | a param changed | `DGX_GE_ANIM_PARAM`, its number | the hero got drunk, the world changes color |
 | a variable of the game changed | `DGX_GE_ANIM_VAR`, its number | section 14 |
 
 Much of it the engine does itself when the game passes it on:
-`dgx_ge_anim_said_sound`, `dgx_ge_frame_said`, `dgx_ge_timers_said`. What the
-game writes for `appear` and `vanish` is in
+`dgx_ge_anim_said_sound`, `dgx_ge_anim_said_send`, `dgx_ge_frame_said`,
+`dgx_ge_timers_said`. What the game writes for `appear`, `vanish` and `send … -to` is in
 [overview-en.md, 2.7](overview-en.md#what-the-game-does-for-its-scripts).
 
 **An actor that appears** begins in the first script of its class (of a class with
@@ -1222,6 +1226,47 @@ so it is for numbers that do not change.
 
 `vanish` asks the game to take the actor away, and the script goes on until it
 does. So write `hold` after it.
+
+**An event for another** goes by a name. A trap snaps: a knight nearby attacks, and
+the rules of the level (section 17) count a death:
+
+<!-- file TRAP.tcl -->
+```tcl
+enum event touched strike death
+
+oo::class create TRAP {
+    method lies {} {frame none 1000; hold}
+
+    method snaps {} {
+        send strike -to knight
+        send death -to level
+        frame SPIKES_OUT 400
+        hold
+    }
+}
+
+on touched lies snaps now
+```
+
+The script of the pack gives the names, before the kinds:
+`pack.add_who("knight", "level")`; a document of the editor has them as
+`"who": ["knight", "level"]`. The name `holder` is there without that. A name the pack
+has not stops the build, and so does an event the file does not declare.
+
+Who the knight is now, the game says in a table, and it may change it at any time
+([overview-en.md, 2.7](overview-en.md#what-the-game-does-for-its-scripts)). With
+nobody under the name nothing happens. The other one takes the event at the moment of
+the step that sends it, by its own lines `on`, before the script here goes on.
+
+Without `-to` an event is for the actor itself, and only the method of `keys` may send
+one: a step has `goto` for that. A dialog has `role tell` (section 18).
+
+**A line said in passing**, "Who is there?", is a dialog of one line (section 18), and
+a step or the method of `keys` asks for it: `talk who_is_there`. The text, its
+translation and its look stay with the dialogs. The game opens it and says who takes
+part, after the pass and not in the middle of the step. A dialog added to the pack after
+the kinds is named to them ahead: `add_kinds(…, later={"talk": ["who_is_there"]})`; a
+document does this itself.
 
 **When the game hears of a changed param.** Not at the line that changes it, but
 just before the next command that does something (`dx`, `sound`, `frame`; a
@@ -1449,7 +1494,7 @@ they take ([overview-en.md, 2.10](overview-en.md#210-a-living-world)). The graph
 tells some events itself: a scene entered, a scene left by one of its sides.
 
 Between events the rules hold. They may do what needs no body: count, ask,
-`sound`, `timer start`, `cell tell`, `cell press`, `signal`.
+`sound`, `timer start`, `cell tell`, `cell press`, `signal`, `send … -to`, `talk`.
 
 ## 18. Dialogs
 

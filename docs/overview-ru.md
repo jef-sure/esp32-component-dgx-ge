@@ -1123,8 +1123,11 @@ static const dgx_ge_terrain_t ground = {
 
 <!-- c -->
 ```c
+static dgx_ge_who_t who[MYGAME_WHO_COUNT]; /* у кого сейчас какое имя из send … -to */
+
 static void say(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
 {
+    if (dgx_ge_anim_said_send(who, MYGAME_WHO_COUNT, what, value, at_ms)) return; /* send … -to */
     if (what == DGX_GE_ANIM_APPEAR) {
         const dgx_ge_anim_t *kind = dgx_ge_kind(&kinds, dgx_ge_anim_said(2));
         for (int i = 0; kind && i < ACTORS; ++i) {
@@ -1164,6 +1167,37 @@ static void play(uint32_t now) /* один проход */
 Здесь она у всех одна, для `sense` этого хватает; игра, где дерутся, даёт
 герою и врагам разные (2.8). За игру с толпой (`dgx_ge_crowd.h`) всё это
 делает сама толпа.
+
+**События по имени.** `send strike -to knight` тоже приходит в `say`, и первая же её
+строка, `dgx_ge_anim_said_send`, передаёт событие тому, кто стоит в таблице `who`.
+Таблицу ведёт игра, места в ней — по номерам имён из заголовка:
+
+<!-- c -->
+```c
+static int led_out = -1; /* выход, который выбрали правила карты, -1 — никакой */
+
+/* что говорят правила карты, когда событие им послал скрипт: их go — это сигнал с номером выхода */
+static void rules_say(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
+{
+    if (what == DGX_GE_ANIM_SIGNAL) led_out = value;
+    else say(actor, what, value, at_ms, ctx);
+}
+
+static void named(dgx_ge_actor_t *knight, dgx_ge_actor_t *level) /* NULL — никого */
+{
+    who[MYGAME_WHO_KNIGHT] = (dgx_ge_who_t){knight, say, NULL};
+    who[MYGAME_WHO_LEVEL]  = (dgx_ge_who_t){level, rules_say, NULL};
+}
+```
+
+Актёра, который исчез, убирают и из таблицы. Правила карты (2.10) могут ответить на
+событие командой `go`: выход запомнит `led_out`, а уйдёт по нему игра после прохода. Если
+у игры есть своё дело по этому событию, например удар отнимает жизнь, она смотрит на
+`value` и на `dgx_ge_anim_said(0)`, номер имени, до того как передать событие дальше.
+
+Просьба открыть диалог (`talk bridge`) приходит как `DGX_GE_ANIM_TALK`, а в
+`dgx_ge_anim_said(0)` — его блоб, `MYGAME_BLOB_BRIDGE`. Его запоминают и открывают после
+прохода (2.12).
 
 ### 2.8. Столкновения
 

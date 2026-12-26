@@ -487,12 +487,18 @@ typedef enum {
      * 0 none); the game's frame takes it (dgx_ge_frame_said)
      */
     DGX_GE_ANIM_TINT = 18,
+    /*
+     * an event (the value) for the one of a name (send <event> -to <name>): dgx_ge_anim_said(0) the number of the name,
+     * <PREFIX>_WHO_<NAME>; dgx_ge_anim_said_send sends it on. To the holder it is DGX_GE_ANIM_TELL
+     */
+    DGX_GE_ANIM_SEND = 19,
+    DGX_GE_ANIM_TALK = 20, /* a dialog asked for (talk): dgx_ge_anim_said(0) its blob of the pack; the game opens it */
 } dgx_ge_anim_say_t;
 
 /*
  * The numbers of the step being said (tell cell: 0 the cell, 1 the value; press, clear: 0 the cell; appear: x, y,
- * kind, left; music, its level: 0 the ms), worked out as it is made; good only in the say of it, and there to be read
- * before the game steps another actor (dgx_ge_actor_advance, dgx_ge_actor_event): the step of that one may write its own.
+ * kind, left; music, its level: 0 the ms; send: 0 the name; talk: 0 the dialog), worked out as it is made; good only
+ * in the say of it, and there to be read before the game steps another actor (dgx_ge_actor_advance, dgx_ge_actor_event): the step of that one may write its own.
  */
 int32_t dgx_ge_anim_said(int i);
 
@@ -502,6 +508,17 @@ int32_t dgx_ge_anim_said(int i);
  * anything else, which is the game's. A game that leaves out stale sounds plays them itself before it.
  */
 bool dgx_ge_anim_said_sound(const fm_synth_output_t *out, dgx_ge_anim_say_t what, uint8_t value);
+
+typedef struct dgx_ge_who dgx_ge_who_t;
+
+/*
+ * send <event> -to <name> handed on, in the say of it: the event sent to the actor the game keeps under the name, at the
+ * moment of the step that says it, and what that one says told to its own say. who: a table by the numbers of the names,
+ * <PREFIX>_WHO_<NAME>, count of them (<PREFIX>_WHO_COUNT). Nobody under the name, or no such number: nothing. False for
+ * anything else said, tell holder too, which is the game's. A game that does something of its own by such an event does
+ * it before.
+ */
+bool dgx_ge_anim_said_send(const dgx_ge_who_t *who, int count, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms);
 
 /*
  * appear ... -with {<param> <number> ...}: in the say of that appear only, the params given to the one appearing, written
@@ -519,6 +536,13 @@ int dgx_ge_anim_said_params(dgx_ge_actor_t *child);
  * unplayed.
  */
 typedef void (*dgx_ge_anim_say_fn)(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx);
+
+/* The one under a name of send -to: an actor (of the rules of a map too), and who hears what it says. */
+struct dgx_ge_who {
+    dgx_ge_actor_t    *actor; /* NULL: nobody now */
+    dgx_ge_anim_say_fn say;
+    void              *ctx;
+};
 
 /*
  * The dice of the game: rnd of a script casts the next of their

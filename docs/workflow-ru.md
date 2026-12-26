@@ -58,7 +58,7 @@
 | Граф сцен | какие сцены есть, как из одной попасть в другую, правила карты, связи между клетками | `add_graph` (класс `Graph` из `tools/dgx_ge_graph.py`), `add_links` | `<P>_<ГРАФ>_EXIT_*`, `_ENTRY_*`, `_MAP_*` |
 | Диалоги | у каждого файл `<имя>.tcl`: кто что говорит, ответы, что от них меняется ([animation-ru.md, 18](animation-ru.md#18-диалоги)); переводы `.po`; поля ввода | `add_dialogs`, `translate`, `add_field` | `<P>_BLOB_<ДИАЛОГ>`, `<P>_<ДИАЛОГ>_ROLE_*`, `<P>_FIELD_*` |
 | Стили и шрифты | как выглядит разговор; какие шрифты нужны, запросами к DGX | `add_style`, `add_font` | `<P>_STYLE_*`, `<P>_FONT_*`, `<P>_FONTS(X)` |
-| Числа игры | константы игры; переменные игры; имена чисел для скриптов; таймеры; звуки; заставки; погони; толпы | `add_game`, `add_variable`, `add_constants`, `add_timer`, `add_sound`, `add_show`, `add_chase`, `add_crowd` | `<P>_GAME_*`, `<P>_GAME_VAR_*`, `<P>_<ИМЯ>` (имена чисел), `<P>_TIMER_*`, `<P>_SOUND_*`, `<P>_BLOB_*` |
+| Числа игры | константы игры; переменные игры; имена чисел для скриптов; имена, которым скрипты шлют события (`send … -to`); таймеры; звуки; заставки; погони; толпы | `add_game`, `add_variable`, `add_constants`, `add_who`, `add_timer`, `add_sound`, `add_show`, `add_chase`, `add_crowd` | `<P>_GAME_*`, `<P>_GAME_VAR_*`, `<P>_<ИМЯ>` (имена чисел), `<P>_WHO_*`, `<P>_TIMER_*`, `<P>_SOUND_*`, `<P>_BLOB_*` |
 | Музыка | мелодии нотами, текстом на MML (overview-ru.md, 2.16); синтезатор проекта; наборы инструментов | `add_music` (`synth=` — синтезатор одной мелодии), `set_music_synth`, `add_music_set` | `<P>_MUSIC_*` |
 | Сырые байты | всё, что игра читает сама: уровень своего формата, таблица | `add_blob` | `<P>_BLOB_*` |
 
@@ -247,7 +247,7 @@ CIELAB), а в набор идут только взятые цвета пали
 | Вызов | Что должно быть добавлено до него |
 | --- | --- |
 | `add_png`, `add_image` | набор (`add_set`) |
-| `add_kinds(kinds, bases, commands, later)` | картинки, которые называют скрипты; точки (`add_point`); имена масок (`name_mask`); имена чисел (`add_constants`); переменные игры (`add_variable`). Виды одного вызова знают друг друга, в каком бы порядке ни стояли |
+| `add_kinds(kinds, bases, commands, later)` | картинки, которые называют скрипты; точки (`add_point`); имена масок (`name_mask`); имена чисел (`add_constants`); переменные игры (`add_variable`); имена для `send … -to` (`add_who`). Виды одного вызова знают друг друга, в каком бы порядке ни стояли |
 | `add_tileset` с `life` | вид, который живёт в клетке |
 | `add_dialogs(paths, bases, commands, later)` | виды, которые играют роли; перевод (`translate`); поля (`add_field`); картинки портретов |
 | `add_show`, `add_crowd`, `add_chase` | их виды |
@@ -296,6 +296,7 @@ pack.write("main/assets/mygame.pack", "main/assets/mygame_pack.h")
 | `meets` | текст: какие маски встречаются | `add_meets` |
 | `constants` | `{NAME: число}`: имена чисел для скриптов и условий диалогов | `add_constants`: в заголовке `<P>_<NAME>` с числом |
 | `variables` | `[{name, value}]`: переменные игры, номера — по порядку | `add_variable` для каждой, до диалогов и скриптов документа: в скриптах `$::game(<имя>)`, в реплике диалога `{game_var.<имя>}`, в заголовке `<P>_GAME_VAR_<ИМЯ>` |
+| `who` | `["knight", "level"]`: имена, которым скрипты шлют события, `send strike -to knight` | `add_who`: в заголовке `<P>_WHO_<ИМЯ>` и `<P>_WHO_COUNT` |
 | `sets` | наборы кадров: `{name, defaultMask, palette, frames: [{image, width, height, origin: {x, y}, masks, points, packName}]}` | набор цветов из палитр его PNG; с `palette` (`"nes"`, `"gameboy"`, `"pico8"` или имя одной из `palettes` документа) — набор готовой палитры: каждый цвет кадров приводится к ближайшему её цвету, значения кадров совпадать не обязаны, в наборе — взятые цвета палитры в её порядке; каждый кадр — картинка `<НАБОР>_<ФАЙЛ>` (или `packName`) с базовой точкой, масками (строки битов в шестнадцатеричных цифрах), точками; кадр без масок в наборе с `defaultMask` получает маску этого номера из своих непрозрачных точек |
 | `palettes` | наборы цветов без картинок | `add_set`; `palette` набора может назвать такую |
 | `tilesets` | `{name, cellWidth, cellHeight, tiles: [{name, kind, solid, pieces, ...}]}` | `add_tileset`; имена слоёв кусков становятся слотами |

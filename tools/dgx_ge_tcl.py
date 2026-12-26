@@ -324,7 +324,7 @@ def _names_text(names, own_game=False):
 
     lines = []
     for enum, members in names.items():
-        if enum not in ("const", "game", "why") and any(ok(n) for n in members):
+        if enum not in ("const", "game", "who", "why") and any(ok(n) for n in members):
             lines.append(f"enum {enum} " + " ".join(f"{{{n} {v}}}" for n, v in members.items() if ok(n)))
     lines += [f"const {n} {v}" for n, v in names.get("const", {}).items()]
     if names.get("game") or not own_game:
@@ -342,6 +342,8 @@ def _mistake(text, names):
         alike = difflib.get_close_matches(m.group(2), names[m.group(1)], 3)
         if why:
             text += f"; {why}"
+        elif m.group(1) == "who" and len(names["who"]) == 1:
+            text += f'; the pack gives no names: add_who("{m.group(2)}"), or "who" of a document, before the scripts that name it'
         elif alike and not m.group("list"):
             text += f"; names alike: {', '.join(alike)}"
     text = re.sub(rf'(: bad field "([^"]*)" of game: )must be {NO_VARIABLES}$', r"\1the pack declares no variables of the game: "
@@ -379,6 +381,10 @@ def compile_kinds(files, names, commands=(), lines=None, exports=None):
         # the params of an actor are counted by the packer, for the header: here a class has as many as it likes
         with open(os.path.join(engine, "dgx_ge_actor.tcmd"), encoding="utf-8") as f:
             actor = re.sub(r"^(owner .* params )\d+", r"\g<1>255", f.read(), flags=re.M)
+        # the names for send -to beside the engine's own: as members of its file they are words of -to and no constants, so
+        # that a variable of a script may be named as they are
+        members = "".join(f" {{{n} {v}}}" for n, v in names.get("who", {}).items() if n != "holder")
+        actor = re.sub(r"^enum who .*", lambda m: m.group() + members, actor, flags=re.M)
         for name, text in (("dgx_ge_actor.tcmd", actor), ("names.tcmd", _names_text(names, own_game))):
             with open(at(name), "w", encoding="utf-8") as f:
                 f.write(text)
@@ -703,7 +709,8 @@ class Scripts:
                  "talk": {n: blobs[name_of(d)] for d, _ in pack.dialogs for n in (d, name_of(d))}, "exit": {},
                  "timer": {n: i for i, n in enumerate(pack.timers)}, "music": {n: i for i, n in enumerate(pack.musics)},
                  "style": {n: i for i, n in enumerate(pack.styles)}, "text_field": {n: i for i, (n, _) in enumerate(pack.fields)},
-                 "variable": {n: i for i, (n, _) in enumerate(pack.variables)}}
+                 "variable": {n: i for i, (n, _) in enumerate(pack.variables)},
+                 "who": {"holder": -1, **{n: i for i, n in enumerate(pack.who)}}}
         for g in pack.graphs:
             for i, name in enumerate(g.exit_names):
                 if names["exit"].setdefault(name, i) != i:

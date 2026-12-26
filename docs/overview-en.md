@@ -1147,8 +1147,11 @@ is `row * cols + col`; a game that numbers the cells of its map otherwise sets
 
 <!-- c -->
 ```c
+static dgx_ge_who_t who[MYGAME_WHO_COUNT]; /* who has each name of send … -to now */
+
 static void say(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
 {
+    if (dgx_ge_anim_said_send(who, MYGAME_WHO_COUNT, what, value, at_ms)) return; /* a send … -to */
     if (what == DGX_GE_ANIM_APPEAR) {
         const dgx_ge_anim_t *kind = dgx_ge_kind(&kinds, dgx_ge_anim_said(2));
         for (int i = 0; kind && i < ACTORS; ++i) {
@@ -1188,6 +1191,36 @@ given to `dgx_ge_collisions_set_actor` is the side of the actor: all are of one
 side here, which is enough for `sense`; a game with blows gives the hero and the
 enemies different ones (2.8). A game with a
 crowd (`dgx_ge_crowd.h`) has all this done by it.
+
+**Events by name.** `send strike -to knight` comes to `say` too, and
+`dgx_ge_anim_said_send`, its first line above, passes it on to the one in the table
+`who`. The game keeps the table, by the numbers of the names in the header:
+
+<!-- c -->
+```c
+static int led_out = -1; /* the exit the rules of the map took, -1 none */
+
+/* what the rules of the map say when a script has sent them an event: their go is a signal, the number of the exit */
+static void rules_say(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
+{
+    if (what == DGX_GE_ANIM_SIGNAL) led_out = value;
+    else say(actor, what, value, at_ms, ctx);
+}
+
+static void named(dgx_ge_actor_t *knight, dgx_ge_actor_t *level) /* NULL: nobody */
+{
+    who[MYGAME_WHO_KNIGHT] = (dgx_ge_who_t){knight, say, NULL};
+    who[MYGAME_WHO_LEVEL]  = (dgx_ge_who_t){level, rules_say, NULL};
+}
+```
+
+An actor that goes has to go from the table too. The rules of a map (2.10) may answer an
+event with `go`: `led_out` keeps the exit, and the game leaves by it after the pass. A
+game that does something of its own by an event, a blow that costs a life, looks at
+`value` and `dgx_ge_anim_said(0)`, the number of the name, before it passes the event on.
+
+A dialog asked for (`talk bridge`) comes as `DGX_GE_ANIM_TALK`, `dgx_ge_anim_said(0)` its
+blob, `MYGAME_BLOB_BRIDGE`: remember it, and open it after the pass (2.12).
 
 ### 2.8. Collisions
 

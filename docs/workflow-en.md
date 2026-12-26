@@ -231,6 +231,7 @@ The methods, each described in full in its docstring:
 | `add_links`, `add_graph(Graph)` | a map's links; a graph of scenes (`tools/dgx_ge_graph.py`) |
 | `add_game(**numbers)` | the game's constants, read in C by place |
 | `add_variable(name, value)` | a variable of the game and the value it begins with: `$::game(<name>)` in scripts, `{game_var.<name>}` in a line of a dialog, `<P>_GAME_VAR_<NAME>` in C; before the scripts and dialogs that name it |
+| `add_who(*names)` | the names scripts send events to, `send strike -to knight`; the C has their numbers, `<P>_WHO_<NAME>`, `<P>_WHO_COUNT`; before the kinds that write them ([animation-en.md, 13](animation-en.md#13-what-the-game-hears)) |
 | `add_timer(name, once=/every=/until=…)` | a timer of the game |
 | `add_sound(name, wav= or samples=, rate=…)` | a sound by name and number; with no samples, a name only |
 | `add_music(name, text, path, synth=None)` | a music by notes, its text in MML (overview-en.md, 2.16), by name and number (`<P>_MUSIC_<NAME>`); with no text, a name only. `synth`: its synthesizer (`chip`, `nes`, `fm`) unless the text says its own (`#synth`); not given, the project's |
@@ -339,6 +340,7 @@ The format in outline, key by key:
 | `masks`, `meets` | the names of mask indices (`<PREFIX>_MASK_<NAME>`); which masks meet, as `add_meets` text |
 | `constants` | `add_constants`: names of numbers for the scripts and dialogs, and `<PREFIX>_<NAME>` for the C |
 | `variables` | `[{"name", "value"}]`, numbered in this order: `add_variable` each, before the dialogs and scripts of the document |
+| `who` | `["knight", "level"]`: `add_who`, the names for `send … -to` |
 | `sets` | a set of colors each, or of a ready palette when it says `palette` (`"nes"`, `"gameboy"`, `"pico8"`, or the name of one of the document's `palettes`); its `frames` pictures `<SET>_<FILE>` (or a frame's `packName`) with `origin`, drawn `masks` (rows of hex), `points`; `defaultMask`: a mask made of a picture's own pixels where none is drawn |
 | `palettes` | sets of colors with no pictures, named as sets; a set's `palette` may name one |
 | `tilesets` | `add_tileset`: tiles and their pieces, which name pictures by set and file; a piece's `layer` becomes a slot |
