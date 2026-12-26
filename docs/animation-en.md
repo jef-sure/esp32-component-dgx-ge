@@ -14,7 +14,7 @@ explained here. When you want more of the language, DGX has a course of it,
 [Tcl basics](https://github.com/jef-sure/esp32-component-dgx/blob/main/docs/tcl-basics-en.md).
 
 This document tells how to write scripts. How a script gets into the pack, what
-the build needs (DGX 0.13.1 or newer among it) and what the C of a game does
+the build needs (DGX 0.13.2 or newer among it) and what the C of a game does
 with it is in [workflow-en.md](workflow-en.md); the whole engine is in
 [overview-en.md](overview-en.md). The smallest whole game with a script is
 [examples/hello](../examples/hello/README.md): its robot is one file,

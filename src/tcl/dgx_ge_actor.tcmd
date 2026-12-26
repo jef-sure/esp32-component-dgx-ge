@@ -84,9 +84,10 @@
 # Forward is the way the actor faces, down is down its picture, and both turn with it (flip, rotate). int is a whole
 # number: 2.0 is none, so round what expr has worked out, [expr {round($v)}]. float is any number.
 #
-# The functions in C are named by all the words of a command: those of two words, as cell tell, stand under a prefix of
-# their own, and the shared types and the table of commands have the first one.
+# The functions in C are named by all the words of a command, as the line functions says: cell tell is
+# dgx_ge_tcl_cell_tell.
 prefix dgx_ge_tcl_
+functions %p%c_%s_%ss
 include dgx_ge_script.h
 
 # The params of an actor, 4 of them; a class with more does not build. For who builds the game: this is the count of
@@ -171,7 +172,6 @@ command accel {x float} {y float}
 # the actor stays where it was, at rest, and its script goes on.
 command path {x method} {y method}
 
-prefix dgx_ge_tcl_steer_
 # The velocity steered, for actors that seek and flee. dx dy is the way to a place, forward and down, as sense gives
 # it, and vx vy the velocity of the one there. Each command changes the velocity once, by force at most, and makes it
 # no faster than speed, all in points a second; so it is said again at each step. It ends an accel and a path.
@@ -190,11 +190,9 @@ command steer wander {speed float} {force float} {spread float} {angle float}
 # --- masks, contacts, hits -------------------------------------------------------------------------------------------
 # A mask is a shape in the pictures, a number 0..15, that meets the masks of other actors and what is solid.
 
-prefix dgx_ge_tcl_
 # these masks are active from now, and no others; with none, none is
 command masks {list args mask}
 
-prefix dgx_ge_tcl_contact_
 # The place of the actor watched, from now, for going into something solid. The game hears of it, and e, if given, is
 # sent to the actor at that moment, unless the game has moved the actor itself.
 command contact on {e event -1}
@@ -208,7 +206,6 @@ command contact watch {m mask} {side enum inside below above left right beside f
     {-on event -1} {-off event -1} {-first int -1}
 command contact unwatch {m mask}
 
-prefix dgx_ge_tcl_
 # What the mask m does when it meets one of the masks on of another actor: -damage, -32768..32767, taken off that one,
 # and -event sent to it; -recoil, an event too, is sent to this actor. The hits said in one step go together, 4 at
 # most (DGX_GE_ANIM_HITS). They hold until a later step says a hit, until masks, or until the script ends.
@@ -228,7 +225,6 @@ command release {p point} {vx float 0} {vy float 0}
 # a shot of a kind fired from the point; an actor with pockets shoots one out of them, and nothing when they have none
 command shoot {p point} {k kind} {vx float 0} {vy float 0}
 
-prefix dgx_ge_tcl_pocket_
 # one of a kind taken out of the pockets and held at the point; nothing when a thing is held there, when no hand is
 # free, or when the pockets have none
 command pocket draw {p point} {k kind}
@@ -237,7 +233,6 @@ command pocket stow {p point}
 
 # --- telling the game -----------------------------------------------------------------------------------------------
 
-prefix dgx_ge_tcl_
 # Something for the game, 0..255: what the number means is the game's to say. In the rules of keys it is told at the
 # moment of the tick.
 command signal {n int}
@@ -250,22 +245,18 @@ command tint {layer int} {rgb int} {amount int}
 # exit
 command go {e exit}
 
-prefix dgx_ge_tcl_world_
 # While the actor is in this script the world keeps it where it lies, and gives its place to no newer thing.
 command world keep
 
-prefix dgx_ge_tcl_tell_
 # an event for the actor that holds this one, which the game passes on
 command tell holder {e event}
 
-prefix dgx_ge_tcl_cell_
 # Cells of the map, by their numbers of the game, which does it: the life of the cell sent an event, and value given
 # to it as its own param; a button in the cell pressed as if trodden on; what lies in it taken away.
 command cell tell {c int} {e event} {value int 0}
 command cell press {c int}
 command cell clear {c int}
 
-prefix dgx_ge_tcl_
 # Another actor of a kind appears and is sent e. x y is a point of the scene, not a way from this actor, rounded to
 # whole points; -left, it faces left. -with {name number ...} gives params of its kind by their names, whole numbers:
 # -with [list hp $n]. A name its kind has not is passed by, and the log says so once. Where the new actor lives is the
@@ -276,7 +267,6 @@ command vanish
 
 # --- sensing -------------------------------------------------------------------------------------------------------
 
-prefix dgx_ge_tcl_sense_
 # The nearest one looked for, within radius points (rounded, and kept within 0..65535): of a kind, of any, or a cell.
 # With -seen only one that can be seen within the radius: tiles may veil it. sense where takes only one for which the
 # method cond gives a number that is not 0, as expr {...} does; return true is none. Then the engine calls the method
@@ -289,7 +279,6 @@ prefix dgx_ge_tcl_sense_
 command sense find {what kind} {radius float} {into method} {-seen}
 command sense where {what kind} {radius float} {cond method} {into method} {-seen}
 
-prefix dgx_ge_tcl_
 # In cond and into only: of the one looked at or found, a param by the name its kind gives it, or what every actor
 # has: vx vy (floats, forward and down of the one that looks), image, script, flip (1 or 0), rotation; of a cell tile,
 # mod and cell, its number. When both have a name, it is the param if the sense looks for a kind, and the other if it
@@ -305,11 +294,9 @@ command game {q game}
 # the dice of the game: a whole number 0..n, and never above 65535; with n below 0, 0
 command rnd {n int}
 
-prefix dgx_ge_tcl_pocket_
 # how many of a kind the pockets have; 0 with no pockets
 command pocket count {k kind}
 
-prefix dgx_ge_tcl_key_
 # Of a button, 1 or 0: held now; held, and not used up by key use since it went down; gone down since the tick before.
 # tap is never used up: it is fresh while it is held.
 command key held {b button}
@@ -328,7 +315,6 @@ command key axis {a enum lx ly rx ry lt rt}
 # are as the actor faces now.
 command key use {keys args button}
 
-prefix dgx_ge_tcl_
 # An event to this actor, now. When it leads to another script at once, the first step of that one is made before send
 # ends. The rules then go on, and read the actor as it has become. The same holds for an event the game answers a
 # signal with here.
@@ -435,7 +421,6 @@ command choose {r role}
 
 # --- those who take part -----------------------------------------------------------------------------------------------
 
-prefix dgx_ge_tcl_role_
 # an event sent to the one who plays the role, at once
 command role tell {r role} {e event}
 # so many of a kind, 1..255, out of the pockets of one into those of another, as many as there are and go in

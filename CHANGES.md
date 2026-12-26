@@ -2,6 +2,9 @@
 
 ## 0.9.1 - not released yet
 
+It needs DGX 0.13.2 or newer. A game that names DGX in its own `main/idf_component.yml`
+as `^0.13.1` need not change it: the registry gives the newer one.
+
 ### Added
 
 - A tile hides an actor that is behind it, with a slanted edge too: a hero who climbs
