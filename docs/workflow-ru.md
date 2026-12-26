@@ -960,8 +960,43 @@ kinds.scripts = &scripts; /* до того, как понадобится пер
 открывает скрипты через `dgx_ge_scripts_load` (`include/dgx_ge_scripts.h`), а
 как команда пишется на C, рассказано у DGX, в [C API для
 Tcl](https://github.com/jef-sure/esp32-component-dgx/blob/main/docs/tcl-c-api-ru.md).
-Большинству игр это не нужно: сигнала и вопроса (`[game near]`) хватает
-надолго.
+Большинству игр это не нужно: сигнала, вопроса (`[game near]`) и `send … -to`
+хватает надолго.
+
+Команда может принимать те же слова, что и команды движка: событие, диалог,
+картинку и прочее. На опечатке сборка остановится. Вот `own.tcmd` и код игры:
+
+<!-- same -->
+```tcl
+prefix game_
+command person strike {who enum kid guard} {e event} {-line talk -1}
+```
+
+<!-- same -->
+```c
+#include "dgx_ge_command.h"
+#include "own_tcl.h"
+
+dgx_tcl_status_t game_person_strike(dgx_tcl_call_t *call, game_who_t who, int32_t e, int32_t line)
+{
+    int32_t          event;
+    dgx_tcl_status_t end;
+    if (!dgx_ge_command_step(call, "person strike", &end)) return end;
+    if (!dgx_ge_command_event(call, "person strike", e, &event)) return DGX_TCL_ERROR;
+    if (line >= 0) ask_for_talk(line);
+    dgx_ge_actor_event(people[who], event, dgx_ge_command_moment(call), say, NULL);
+    return DGX_TCL_OK;
+}
+```
+
+В скрипте это выглядит так: `person strike guard hurt -line who_is_there`. Всё
+нужное для таких команд — в `include/dgx_ge_command.h`. С `dgx_ge_command_step`
+начинается команда, которая что-то делает; `dgx_ge_command_event` даёт номер события
+в пакете (в каждом файле у событий свои номера); `dgx_ge_command_moment` — момент
+шага. Заголовок `own_tcl.h` делает строка `dgx_tcl_commands(own.tcmd)` в
+`main/CMakeLists.txt`, после `idf_component_register`. Если сборка своя, описания
+движка называют и ей:
+`dgx_tclc -H own.tcmd -c <движок>/src/tcl/dgx_ge_actor.tcmd -c …/dgx_ge_music.tcmd -c …/dgx_ge_timer.tcmd`.
 
 ### Остальные части
 

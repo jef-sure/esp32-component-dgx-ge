@@ -873,7 +873,44 @@ commands=[…])`). Such a game sets the interpreter up itself, adds its commands
 opens the scripts by `dgx_ge_scripts_load` (`include/dgx_ge_scripts.h`); how a
 command is written in C is in DGX's
 [C API of Tcl](https://github.com/jef-sure/esp32-component-dgx/blob/main/docs/tcl-c-api-en.md).
-Most games need none: a `signal` and a question (`[game near]`) go a long way.
+Most games need none: a `signal`, a question (`[game near]`) and `send … -to` go a
+long way.
+
+A command may take the words of the engine's commands, an event, a dialog, a picture
+and the rest, and a misspelt one stops the build. In `own.tcmd` and in the C of the
+game:
+
+<!-- same -->
+```tcl
+prefix game_
+command person strike {who enum kid guard} {e event} {-line talk -1}
+```
+
+<!-- same -->
+```c
+#include "dgx_ge_command.h"
+#include "own_tcl.h"
+
+dgx_tcl_status_t game_person_strike(dgx_tcl_call_t *call, game_who_t who, int32_t e, int32_t line)
+{
+    int32_t          event;
+    dgx_tcl_status_t end;
+    if (!dgx_ge_command_step(call, "person strike", &end)) return end;
+    if (!dgx_ge_command_event(call, "person strike", e, &event)) return DGX_TCL_ERROR;
+    if (line >= 0) ask_for_talk(line);
+    dgx_ge_actor_event(people[who], event, dgx_ge_command_moment(call), say, NULL);
+    return DGX_TCL_OK;
+}
+```
+
+A script writes `person strike guard hurt -line who_is_there`. What
+`include/dgx_ge_command.h` has is for this: `dgx_ge_command_step` begins a command that
+does something, `dgx_ge_command_event` gives the number the event has in the pack (a
+file numbers its events itself), `dgx_ge_command_moment` the moment of the step. The
+line `dgx_tcl_commands(own.tcmd)` in `main/CMakeLists.txt`, after
+`idf_component_register`, makes `own_tcl.h`. A build of your own names the engine's
+descriptions too:
+`dgx_tclc -H own.tcmd -c <engine>/src/tcl/dgx_ge_actor.tcmd -c …/dgx_ge_music.tcmd -c …/dgx_ge_timer.tcmd`.
 
 ### More than one scene
 

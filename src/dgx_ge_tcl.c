@@ -40,24 +40,24 @@ bool dgx_ge_tcl_owner_fits(void)
     return dgx_ge_tcl_commands.owner && dgx_ge_tcl_commands.owner->nparams <= DGX_GE_ANIM_PARAMS;
 }
 
-DGX_GE_STEP bool dgx_ge_tcl_event(dgx_tcl_call_t *call, const char *name, int32_t word, int32_t *event)
-{
-    const dgx_ge_anim_t *kind = ((const dgx_ge_actor_t *)call->owner)->anim;
-
-    if (word < -1 || word >= kind->event_names) {
-        dgx_tcl_errorf(call, "%s: no event %d", name, (int)word);
-        return false;
-    }
-    *event = word < 0 ? word : kind->event_of[word];
-    return true;
-}
-
 /* a command of an actor, or a question about it, in a script that has one; false, the error of Tcl set, in one no actor runs */
 DGX_GE_STEP static bool of_actor(dgx_tcl_call_t *call, const char *name)
 {
     if (call->owner) return true;
     dgx_tcl_errorf(call, "%s: no actor runs this script", name);
     return false;
+}
+
+DGX_GE_STEP bool dgx_ge_command_event(dgx_tcl_call_t *call, const char *name, int32_t word, int32_t *event)
+{
+    if (!of_actor(call, name)) return false;
+    const dgx_ge_anim_t *kind = ((const dgx_ge_actor_t *)call->owner)->anim;
+    if (word < -1 || word >= kind->event_names) {
+        dgx_tcl_errorf(call, "%s: no event %d", name, (int)word);
+        return false;
+    }
+    *event = word < 0 ? word : kind->event_of[word];
+    return true;
 }
 
 DGX_GE_STEP bool dgx_ge_tcl_in_step(dgx_tcl_call_t *call, const char *name)
@@ -113,6 +113,21 @@ DGX_GE_STEP static bool begins(dgx_tcl_call_t *call, const char *name, dgx_tcl_s
     return false;
 }
 
+bool dgx_ge_command_step(dgx_tcl_call_t *call, const char *name, dgx_tcl_status_t *end)
+{
+    return begins(call, name, end);
+}
+
+dgx_ge_actor_t *dgx_ge_command_actor(const dgx_tcl_call_t *call)
+{
+    return in_talk(call) ? NULL : call->owner;
+}
+
+uint32_t dgx_ge_command_moment(const dgx_tcl_call_t *call)
+{
+    return call->owner ? dgx_ge_actor_tcl_moment(call->owner) : 0;
+}
+
 /* The same for a command that tells the game something, which a dialog may do as well as a step of an actor. */
 DGX_GE_STEP static bool begins_to_tell(dgx_tcl_call_t *call, const char *name, dgx_tcl_status_t *end)
 {
@@ -126,7 +141,7 @@ DGX_GE_STEP static bool begins_to_tell(dgx_tcl_call_t *call, const char *name, d
 /* an event the command tells: one there is, none of it an error too (255 is none in what is said) */
 DGX_GE_STEP static bool told_event(dgx_tcl_call_t *call, const char *name, int32_t word, int32_t *event)
 {
-    if (!dgx_ge_tcl_event(call, name, word, event)) return false;
+    if (!dgx_ge_command_event(call, name, word, event)) return false;
     if (*event >= 0 && *event < 0xFF) return true;
     dgx_tcl_errorf(call, "%s: no event %d", name, (int)word);
     return false;

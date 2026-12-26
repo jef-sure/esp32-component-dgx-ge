@@ -214,7 +214,7 @@ dgx_tcl_status_t dgx_ge_tcl_role_tell(dgx_tcl_call_t *call, int32_t r, int32_t e
 {
     int32_t        event;
     dgx_ge_talk_t *t = acting(call, "role tell");
-    if (!t || !an_actor(call, "role tell", t, r) || !dgx_ge_tcl_event(call, "role tell", e, &event)) return DGX_TCL_ERROR;
+    if (!t || !an_actor(call, "role tell", t, r) || !dgx_ge_command_event(call, "role tell", e, &event)) return DGX_TCL_ERROR;
     if (event < 0) return dgx_tcl_errorf(call, "role tell: no event %d", (int)e);
     if (player(t, r)) dgx_ge_actor_event(player(t, r), event, t->world_ms, t->say, t->ctx);
     return DGX_TCL_OK;

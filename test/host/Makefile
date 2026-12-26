@@ -546,8 +546,8 @@ SCRIPTS_PACKS := $(BUILD)/scripts/scripts.pack $(BUILD)/scripts/scripts_pack.h $
 $(SCRIPTS_PACKS) &: make_scripts_pack.py lamp.tcmd $(shell find kinds -type f) $(PACK_TOOLS) $(wildcard $(ROOT)/src/tcl/*.tcmd) | $(BUILD)
 	$(TCL_PYTHON) -I make_scripts_pack.py $(BUILD)/scripts
 
-$(BUILD)/lamp_tcl.h $(BUILD)/lamp_tcl.c &: lamp.tcmd $(TCLC) | $(BUILD)
-	$(TCLC) -H $< -o $(BUILD)/lamp_tcl
+$(BUILD)/lamp_tcl.h $(BUILD)/lamp_tcl.c &: lamp.tcmd $(TCMDS) $(TCLC) | $(BUILD)
+	$(TCLC) -H $< $(addprefix -c ,$(TCMDS)) -o $(BUILD)/lamp_tcl
 
 SCRIPTS_SRCS := $(ROOT)/src/dgx_ge_scripts.c $(ROOT)/src/dgx_ge_dialog.c $(TCL_SRCS) $(ANIM_SRCS) $(ROOT)/src/dgx_ge_ask.c $(ROOT)/src/dgx_ge_pack.c $(ROOT)/src/dgx_ge_input.c
 

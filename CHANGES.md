@@ -32,6 +32,11 @@ as `^0.13.1` need not change it: the registry gives the newer one.
   `tell holder`, which stays. Chapter 13 of `docs/animation-en.md` has an example.
 - `talk <dialog>` asks the game for a dialog from any script, a line said in passing too.
   The game hears `DGX_GE_ANIM_TALK` and opens it.
+- A game's own command takes the words of the engine's, an event, a dialog, a picture,
+  by their names: `command person strike {who enum kid guard} {e event}`. The header
+  `dgx_ge_command.h` is for such commands: it begins one as the engine begins its own,
+  and gives the event by its number in the pack. Section 5 of `docs/workflow-en.md` has
+  an example.
 
 ### Fixed
 

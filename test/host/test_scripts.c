@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "test_tcl.h"
+#include "dgx_ge_command.h"
 #include "dgx_ge_dialog.h"
 #include "dgx_ge_game.h"
 #include "dgx_ge_graph.h"
@@ -337,8 +338,35 @@ dgx_tcl_status_t test_lamp(dgx_tcl_call_t *call, int32_t light)
     return DGX_TCL_OK;
 }
 
+/* another, which sends its event to an actor at the moment of the script: whom, and what was seen as it was called */
+static struct {
+    dgx_ge_actor_t *whom;
+    int32_t         event, line;
+    uint32_t        at_ms;
+    int             told; /* the params told to the game before it */
+    int             count;
+} rouse;
+static int told_params;
+
+static void hear_params(dgx_ge_actor_t *a, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
+{
+    (void)a, (void)value, (void)at_ms, (void)ctx;
+    told_params += what == DGX_GE_ANIM_PARAM;
+}
+
+dgx_tcl_status_t test_rouse(dgx_tcl_call_t *call, int32_t e, int32_t line)
+{
+    int32_t          event;
+    dgx_tcl_status_t end;
+    if (!dgx_ge_command_step(call, "rouse", &end)) return end;
+    if (!dgx_ge_command_event(call, "rouse", e, &event)) return DGX_TCL_ERROR;
+    rouse.event = event, rouse.line = line, rouse.at_ms = dgx_ge_command_moment(call), rouse.told = told_params, rouse.count++;
+    dgx_ge_actor_event(rouse.whom ? rouse.whom : dgx_ge_command_actor(call), event, rouse.at_ms, hear_params, NULL);
+    return DGX_TCL_OK;
+}
+
 /* what the scripts print, and whom the function of the game was called for */
-static char  printed[32];
+static char  printed[64];
 static void *printed_for;
 
 static void on_output(void *arg, const char *text, size_t len)
@@ -371,12 +399,38 @@ static void two_ways(void)
     CHECK(dgx_tcl_add_commands(&tcl, &test_commands, NULL) == DGX_TCL_OK);
     errors = 0;
     CHECK(dgx_ge_scripts_load(&scripts, &tcl, &p.pack, OWN_BLOB_SCRIPTS, NULL) && scripts.tcl == &tcl && errors == 0);
-    CHECK(!strncmp(printed, "lit", 3) && printed_for == &tcl); /* the top of the scripts prints to the game */
+    /* the top of the scripts prints to the game; a command of a step has no actor there */
+    CHECK(!strncmp(printed, "lit:rouse: no actor runs this script", 36) && printed_for == &tcl);
     CHECK(tcl.config.error == on_error && tcl.config.output == on_output && tcl.config.arg == &tcl);
     CHECK(dgx_ge_scripts_kind(&scripts, &kind, OWN_BLOB_LAMP));
     dgx_ge_actor_start(&a, &kind, OWN_LAMP_SCRIPT_BURNS, 0, 0, 0);
     dgx_ge_actor_advance(&a, 0, NULL, NULL);
     CHECK(lamp_light == 40 && a.params[OWN_LAMP_PARAM_LIT] == 20 && a.image == OWN_IMG_CAT_SIT);
+
+    /* an event as the script names it, by its number in the pack, at the moment of the step; what the script changed told before */
+    dgx_ge_actor_t b;
+    dgx_ge_input_t in = {0};
+    CHECK(OWN_EVENT_GUST == 2 && OWN_LAMP_EVENT_GUST == 2);
+    dgx_ge_actor_start(&b, &kind, OWN_LAMP_SCRIPT_WAITS, 0, 0, 0);
+    dgx_ge_actor_advance(&b, 10, hear_params, NULL);
+    dgx_ge_actor_start(&a, &kind, OWN_LAMP_SCRIPT_STIRS, 0, 0, 40);
+    rouse.whom = &b, told_params = 0;
+    dgx_ge_actor_advance(&a, 60, hear_params, NULL);
+    CHECK(rouse.count == 1 && rouse.event == OWN_EVENT_GUST && rouse.line == 7 && rouse.at_ms == 40 && rouse.told == 1 && told_params == 2);
+    CHECK(b.script == OWN_LAMP_SCRIPT_BLOWN && b.entered_ms == 40 && a.script == OWN_LAMP_SCRIPT_STIRS && a.due_ms == 140);
+    /* to the actor itself: into the script it leads to before the next frame */
+    rouse.whom = NULL;
+    dgx_ge_actor_start(&a, &kind, OWN_LAMP_SCRIPT_SHAKES, 0, 0, 200);
+    dgx_ge_actor_advance(&a, 200, hear_params, NULL);
+    CHECK(rouse.count == 2 && a.script == OWN_LAMP_SCRIPT_BLOWN && a.due_ms == 230 && a.entered_ms == 200);
+    /* a number that is no event of the kind; in the rules of keys */
+    errors = 0, rouse.count = 0;
+    dgx_ge_actor_start(&a, &kind, OWN_LAMP_SCRIPT_NUMBERS, 0, 0, 300);
+    dgx_ge_actor_advance(&a, 300, hear_params, NULL);
+    CHECK(rouse.count == 0 && errors == 1 && strstr(last_error, "rouse: no event 5") && a.holding);
+    dgx_ge_actor_start(&a, &kind, OWN_LAMP_SCRIPT_WAITS, 0, 0, 400);
+    dgx_ge_actor_control(&a, &in, 400, hear_params, NULL);
+    CHECK(rouse.count == 0 && errors == 2 && strstr(last_error, "rouse: not in a method the engine calls"));
     dgx_ge_scripts_close(&scripts);
     CHECK(!scripts.tcl && tcl.modules != NULL && memory.used > 0); /* the interpreter stays the game's */
     dgx_tcl_deinit(&tcl);
@@ -498,7 +552,7 @@ static void refused(void)
 
     /* a command the firmware has not */
     read_pack(&bad, "own", 0);
-    CHECK(refused_with(&(opening_t){&bad.pack, OWN_BLOB_SCRIPTS, MEMORY, NULL}, "\"lamp\""));
+    CHECK(refused_with(&(opening_t){&bad.pack, OWN_BLOB_SCRIPTS, MEMORY, NULL}, "\"rouse\""));
     drop_pack(&bad);
 
     /* the top of the scripts: an error, with its place, from the module or from the tables of lines beside it; a wait; no end */

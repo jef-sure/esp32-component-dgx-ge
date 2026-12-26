@@ -7,6 +7,7 @@
 #pragma once
 
 #include "dgx_ge_anim.h"
+#include "dgx_ge_command.h"
 #include "dgx_ge_game.h"
 #include "dgx_ge_step.h"
 
@@ -38,12 +39,6 @@ bool dgx_ge_game_vars_link(struct dgx_tcl_t *tcl, const dgx_ge_vars_t *vars, con
 
 /* The method of a script of a kind, by the number of the script, one the kind has. */
 dgx_tcl_proc_t dgx_ge_anim_method(const dgx_ge_anim_t *kind, int script);
-
-/*
- * A word of the enum event as the command `name` got it, the file's number or -1 for none: true and the pack's number of
- * the event (dgx_ge_anim_t.event_of), -1 staying -1; false, the error of Tcl set, when the kind has no such event.
- */
-bool dgx_ge_tcl_event(dgx_tcl_call_t *call, const char *name, int32_t word, int32_t *event);
 
 /*
  * May the command `name` do what only a step of the script may: true in one; false, the error of Tcl set, in a script

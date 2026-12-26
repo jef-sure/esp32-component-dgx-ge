@@ -58,6 +58,25 @@ oo::class create LAMP {
 proc half {n} {expr {$n / 2}}
 """
 
+# the lamp of the game with commands of its own. The event first is of the pack and not of the file, whose gust is its second
+# there and the third of the pack
+OWN = LAMP.replace("oo::class create LAMP {\n    variable lit\n", """enum event calm gust
+
+oo::class create LAMP {
+    variable lit
+    method waits {} {frame CAT_SIT 100; hold}
+    method blown {} {frame CAT_SIT 30; hold}
+    method stirs {} {set lit 5; rouse gust -line 7; set lit 6; frame CAT_SIT 100; hold}
+    method shakes {} {rouse gust; set lit 9; frame CAT_SIT 100; hold}
+    method numbers {} {set e 5; rouse $e; frame CAT_SIT 100; hold}
+    method buttons {} {rouse gust}
+""") + """on gust waits blown now
+on gust shakes blown now
+keys buttons waits
+catch {rouse gust} why
+puts lit:$why
+"""
+
 # the rules of maps: died twice, back at the mark, the third time from the start, and counting anew; the end leads on. The
 # hall has more to say than the maps it shares the rest with
 LEVEL = """enum event death end
@@ -125,10 +144,12 @@ def whole(name, changes=()):
     pack.write(os.path.join(out, name + ".pack"), os.path.join(out, name + "_pack.h"))
 
 
-def small(name, text, commands=(), lines=False):
-    """A pack of one kind; lines: the tables of the lines of its scripts in a file apart, as a release has them."""
+def small(name, text, commands=(), lines=False, first=None):
+    """A pack of one kind; first: an event of the pack before those of the kind; lines: the tables of the lines of its scripts in a file apart, as a release has them."""
     pack = Pack(name.upper())
     pack.add_image("CAT_SIT", pack.add_set("ART", [(255, 0, 0)]), 1, 1, [1], 4)
+    if first:
+        pack.add_timer("clock", every="1s", event=first)
     pack.add_kinds([("LAMP", written(f"{name}/LAMP.tcl", text))], commands=commands)
     pack.write(os.path.join(out, name + ".pack"), os.path.join(out, name + "_pack.h"),
                **({"lines_path": os.path.join(out, name + ".lines")} if lines else {}))
@@ -158,7 +179,7 @@ ruled("ruled")
 whole("scripts", [("scripts/THING.tcl", "enum event hit push\n", "enum event hit push\ncatch {error caught}\n")])
 whole("changed", [("scripts/THING.tcl", "enum event hit push\n", "enum event hit push\ncatch {error caught}\n"),
                   ("scripts/THING.tcl", "$n / 2", "$n / 4")])
-small("own", LAMP + "puts lit\n", [os.path.join(here, "lamp.tcmd")])
+small("own", OWN, [os.path.join(here, "lamp.tcmd")], first="first")
 still = LAMP.replace("lamp 40; ", "")
 small("fails", still + 'error "no oil"\n')
 small("fails_short", still + 'error "no oil"\n', lines=True)

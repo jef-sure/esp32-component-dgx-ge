@@ -1,3 +1,6 @@
-# The command of a game of its own, beside those of the engine: a lamp of so much light, by which the test knows it was called.
+# The commands of a game of its own, beside those of the engine: a lamp of so much light, by which the test knows it was
+# called, and one that takes words of the engine, an event of the scripts and a dialog of the pack: that event sent to
+# the actor the game has for it.
 prefix test_
 command lamp {light int}
+command rouse {e event} {-line talk -1}
