@@ -829,8 +829,8 @@ the gate:
 ]}
 ```
 
-Nothing more is drawn for this: the hidden points of the actor are simply
-left out. A game with a rule of its own gives `dgx_ge_scene_hides` its own
+Nothing of the tile is drawn again for this: the hidden points of the actor
+are simply left out, its children's too. A game with a rule of its own gives `dgx_ge_scene_hides` its own
 function, which may call `dgx_ge_space_hides` and change what it is asked or
 what it answers. All the actors of a frame have 16 such boxes and
 pieces together.

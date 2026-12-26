@@ -40,6 +40,15 @@ static int          some_cuts(const void *space, dgx_ge_rect_t body, unsigned wh
     return cuts_given;
 }
 
+/* a wall from x 10 on, there for a body that reaches it */
+static int wall_at_10(const void *space, dgx_ge_rect_t body, unsigned what, dgx_ge_cut_t *cuts, int max)
+{
+    (void)space, (void)what;
+    if (body.x + body.w <= 10 || max < 1) return 0;
+    cuts[0] = (dgx_ge_cut_t){.box = dgx_ge_rect(10, 0, 40, 40)};
+    return 1;
+}
+
 /* A point in a cut, said by itself: in its box, and not past the slanted side, which goes run points across in rise rows. */
 static bool hidden_by(const dgx_ge_cut_t *c, int x, int y)
 {
@@ -412,6 +421,35 @@ int main(void)
         dgx_ge_scene_draw(scene);
         CHECK(frame->dirty_count == 0);
         dgx_ge_scene_shift(scene, -256, -256);
+        /* a child is hidden where it reaches out of its carrier, given before the word or after; a fill and a repeated picture by their whole place */
+        for (int k = 0; k < 4; ++k) {
+            dgx_ge_item_t who  = {.image = &sq, .map = blue, .x = 2, .y = 8, .layer = 1};
+            dgx_ge_item_t hand = {.image = &sq, .map = blue, .x = 10, .y = 8, .layer = 1};
+            if (k == 2) who = (dgx_ge_item_t){.flags = DGX_GE_ITEM_FILL, .color = 4, .clip = dgx_ge_rect(2, 5, 12, 4), .layer = 1};
+            if (k == 3) who.flags = DGX_GE_ITEM_REPEAT, who.clip = dgx_ge_rect(2, 5, 12, 4);
+            for (int shown = 0; shown < 2; ++shown) {
+                dgx_ge_scene_actors_begin(scene);
+                dgx_ge_scene_actor(scene, &who);
+                if (k == 0) dgx_ge_scene_actor_child(scene, &hand, 1);
+                if (shown) CHECK(dgx_ge_scene_hides(scene, 1, wall_at_10) && dgx_ge_scene_actor_behind(scene, 1));
+                if (k == 1) dgx_ge_scene_actor_child(scene, &hand, 1);
+                dgx_ge_scene_draw(scene);
+                CHECK((frame->canvas.pixels[7 * W + 11] != 0) == !shown && frame->canvas.pixels[7 * W + 3] != 0);
+            }
+        }
+        /* an actor the scene did not take (of a layer in pixels, one too many) is not the one given before it */
+        dgx_ge_scene_hides(scene, 1, some_cuts);
+        cuts_given = 1, cuts_of[0] = (dgx_ge_cut_t){.box = dgx_ge_rect(0, 0, W, H)};
+        dgx_ge_scene_layer_pixels(scene, 2, true);
+        dgx_ge_scene_actors_begin(scene);
+        dgx_ge_scene_actor(scene, &still);
+        dgx_ge_scene_actor(scene, &(dgx_ge_item_t){.image = &sq, .map = blue, .x = 4, .y = 5, .layer = 2});
+        CHECK(!dgx_ge_scene_actor_behind(scene, 1));
+        dgx_ge_scene_layer_pixels(scene, 2, false);
+        while (dgx_ge_scene_actor(scene, &still)) {}
+        CHECK(!dgx_ge_scene_actor_behind(scene, 1));
+        dgx_ge_scene_draw(scene);
+        CHECK(frame->canvas.pixels[12 * W + 12] == 3);
         /* more than there is room for: the first are cut, and it says so */
         cuts_given = 99;
         dgx_ge_scene_actors_begin(scene);

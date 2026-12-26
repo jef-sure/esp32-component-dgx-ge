@@ -55,8 +55,8 @@ typedef dgx_ge_rect_t (*dgx_ge_space_fn)(const void *space, dgx_ge_rect_t body, 
 
 /*
  * What hides an actor that is behind something there (dgx_ge_space_hides of a grid of tiles, or the game's own): cuts
- * in points of the scene, max of them written, and how many there are. body: the box of its picture; what: what it is
- * behind, bits of the game's, never 0.
+ * in points of the scene, max of them written, and how many there are. body: the box of its picture, its children with it;
+ * what: what it is behind, bits of the game's, never 0.
  */
 typedef int (*dgx_ge_hides_fn)(const void *space, dgx_ge_rect_t body, unsigned what, dgx_ge_cut_t *cuts, int max);
 
@@ -109,19 +109,20 @@ void dgx_ge_scene_reset(dgx_ge_scene_t *scene, uint8_t paper);
  * A layer in pixels of the display, not points of the scene: drawn at the display's own resolution whatever the
  * frame's scale (dgx_ge_frame_scale), over everything of the frame but a tree of dgx-ui (a talk: dgx_ge_frame_ui).
  * Its actors go to the frame as overlays (dgx_ge_frame_overlay): x, y and clip in pixels of the display; no window, no
- * factor, no open space, no children; a picture at its item's scale.
+ * factor, no open space, nothing that hides them, no children; a picture at its item's scale.
  */
 static inline void dgx_ge_scene_layer_pixels(dgx_ge_scene_t *scene, int layer, bool pixels)
 {
     if (layer >= 0 && layer < scene->layer_count) scene->layers[layer].pixels = pixels;
 }
 
-/* The open space the actors of a layer are seen in (DGX_GE_ITEM_OPEN_SPACE): fn and what it looks at, kept by the game; NULL none. */
+/* The open space the actors of a layer are seen in (DGX_GE_ITEM_OPEN_SPACE): fn and what it looks at, kept by the game; NULL none (space is given
+ * all the same when the layer has what hides, dgx_ge_scene_hides). */
 void dgx_ge_scene_space(dgx_ge_scene_t *scene, int layer, dgx_ge_space_fn fn, const void *space);
 
 /*
  * What hides the actors of a layer that are behind it (dgx_ge_scene_actor_behind), looked for in the space given to
- * dgx_ge_scene_space; NULL none. The first of a scene takes a little RAM: 532 bytes and 4 for each actor it holds.
+ * dgx_ge_scene_space; NULL none. The first of a scene takes a little RAM: 540 bytes and 4 for each actor it holds.
  * False without it.
  */
 bool dgx_ge_scene_hides(dgx_ge_scene_t *scene, int layer, dgx_ge_hides_fn fn);

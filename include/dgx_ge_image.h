@@ -124,7 +124,8 @@ static inline bool dgx_ge_item_same(const dgx_ge_item_t *a, const dgx_ge_item_t 
  * k-th row from there, 0 the first, hides from k * |run| / |rise| points in, rounded down. run or rise 0: the whole box.
  *
  * image: a picture of 1, 4 or 8 bits as it is, not mirrored, not turned, its top left at that of the box, the box as
- * large as it; there run and rise say nothing. The scene keeps the pointer until the next frame is drawn. NULL: the box.
+ * large as it; there run and rise say nothing. The scene keeps the pointer until the next frame is
+ * drawn, and tells a picture by it alone: its points stay as they are meanwhile. NULL: the box.
  */
 typedef struct {
     dgx_ge_rect_t box;
@@ -155,7 +156,7 @@ void dgx_ge_item_draw(dgx_screen_t *into, const dgx_ge_item_t *item, int x, int 
 
 /*
  * The same item with what count cuts hide left out (at most DGX_GE_MAX_CUTS), the cuts in that screen's pixels moved by
- * dx, dy: rows alike are drawn at once (a wall, upright bars), others one by one.
+ * dx, dy: it is drawn a few rows at a time, and the hidden points are put back as they were (256 bytes of the stack).
  */
 #define DGX_GE_MAX_CUTS 16
 void dgx_ge_item_draw_cut(dgx_screen_t *into, const dgx_ge_item_t *item, int x, int y, dgx_ge_rect_t box, dgx_ge_rect_t clip, const dgx_ge_cut_t *cuts,

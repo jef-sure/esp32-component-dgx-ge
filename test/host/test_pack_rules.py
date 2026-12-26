@@ -734,11 +734,11 @@ for what, piece, said_words in (
 
 
 # what of a tile hides an actor behind it (hides): written after all the rest, and only then is the blob of version 11
-def hiding(*hides, **more):
+def hiding(*boxes, **more):
     pack = Pack("T")
     hero = pack.add_set("hero", [(255, 255, 255)])
     pack.add_image("one", hero, 1, 1, [1], 1)
-    pack.add_tileset("TILES", 8, 8, [{"name": "plain", "pieces": []}, {"name": "tile", "hides": list(hides), **{"pieces": [], **more}}], ["back"], TILE_FIELDS)
+    pack.add_tileset("TILES", 8, 8, [{"name": "plain", "pieces": []}, {"name": "tile", **{"hides": list(boxes), "pieces": [], **more}}], ["back"], TILE_FIELDS)
     return dict(pack.blobs)["TILES"]
 
 
@@ -754,10 +754,15 @@ for what, one, said_words in (
         ("a slant of three", {"w": 4, "h": 3, "slant": [2, 1, 1]}, ("tile tile", "slant")),
         ("a slant too long", {"w": 4, "h": 3, "slant": [200, 1]}, ("tile tile", "slant", "127")),
         ("a kind there is not", {"w": 4, "h": 3, "for": [8]}, ("tile tile", "for", "0..7")),
+        ("a kind that is no list", {"w": 4, "h": 3, "for": 0}, ("tile tile", "0..7")),
+        ("a place too far", {"dx": 40000, "w": 4, "h": 3}, ("tile tile", "40000")),
+        ("a slant that is a number", {"w": 4, "h": 3, "slant": 5}, ("tile tile", "slant")),
         ("an expression for its place", {"dx": "$lo", "w": 4, "h": 3}, ("tile tile", "dx", "number")),
         ("never", {"w": 4, "h": 3, "when": "$lo > 15"}, ("tile tile", "never")),
         ("a word there is not", {"w": 4, "h": 3, "slope": [2, 1]}, ("tile tile", "slope"))):
     refused(f"tiles that hide, {what}", lambda: hiding(one), said_words)
+refused("tiles that hide, no list of boxes", lambda: hiding(hides={"w": 4, "h": 3}), ("tile tile", "hides", "list"))
+refused("a piece that hides from a part of a number", lambda: hiding(pieces=[{"image": 0, "slot": 0, "hides": [1.0]}]), ("tile tile", "hides", "0..7"))
 # a piece that hides by its points: a record of its number, of no width, after the boxes of its tile
 bars = hiding({"w": 8, "h": 3}, pieces=[{"image": 0, "slot": 0}, {"image": 0, "slot": 0, "hides": [1, 2]}, {"image": 0, "slot": 0, "hides": True}])
 check(struct.unpack_from("<HH", bars, 4)[0] == 11 and struct.unpack_from("<H", bars, 28)[0] == 3 and

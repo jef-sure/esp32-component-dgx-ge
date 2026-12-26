@@ -17,7 +17,7 @@
 
 A tileset that hides nothing is packed byte for byte as before. One that does has a new
 version of its format, which 0.9.0 does not read. On an ESP32 a scene takes 36 bytes of
-RAM more and a tileset 4; the first `dgx_ge_scene_hides()` of a scene takes 532 bytes and
+RAM more and a tileset 8; the first `dgx_ge_scene_hides()` of a scene takes 540 bytes and
 4 for each actor it has room for.
 
 ## 0.9.0 - 2026-12-26

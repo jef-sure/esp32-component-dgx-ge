@@ -60,6 +60,54 @@ static void find_reach(dgx_ge_tileset_t *set)
     }
 }
 
+/* The least and the greatest an expression gives, 0 without one. */
+static void answers_of(const dgx_ge_tileset_t *set, uint16_t expr, int *least, int *most)
+{
+    *least = *most = 0;
+    if (expr == NO_EXPR) return;
+    const uint8_t *r    = set->exprs + expr, *f = r + 4 + 3 * r[0];
+    unsigned       bits = 0, top = r[1] ? 0 : 1;
+    for (unsigned i = 0; i < r[0]; ++i) bits += r[4 + 3 * i + 2];
+    for (unsigned n = 0; r[1] && n < 1u << bits; ++n) {
+        const unsigned over = r[1] == 1 ? f[n] : u16_at(f + 2 * n);
+        if (over > top) top = over;
+    }
+    *least = (int16_t)u16_at(r + 2), *most = *least + (int)top;
+}
+
+static void at_most(uint8_t *cells, int points, int cell)
+{
+    const int n = points <= 0 ? 0 : (points + cell - 1) / cell;
+    if (n > *cells) *cells = (uint8_t)(n < 255 ? n : 255);
+}
+
+/* How many cells out of its own what hides may lie, to each side: a box by its numbers, a piece by its pictures and the answers of its expressions. */
+static void find_hide_reach(dgx_ge_tileset_t *set)
+{
+    for (unsigned i = 0; i < set->hides; ++i) {
+        const uint8_t *r = set->hide_table + i * HIDE_BYTES;
+        int            x0, x1, y0, y1; /* from the left and the bottom of its cell, down positive; x1, y1 not in it */
+        if (u16_at(r + 6)) {
+            x0 = (int16_t)u16_at(r + 2), y1 = (int16_t)u16_at(r + 4);
+            x1 = x0 + u16_at(r + 6), y0 = y1 - u16_at(r + 8);
+        } else {
+            const uint8_t *p = set->piece_table + u16_at(r + 8) * PIECE_BYTES;
+            int            from_x, to_x, from_y, to_y;
+            answers_of(set, u16_at(p + 8), &from_x, &to_x), answers_of(set, u16_at(p + 10), &from_y, &to_y);
+            dgx_ge_rect_t all = p[21] == DRAW_FILL ? dgx_ge_rect(0, -p[29] + 1, p[28], p[29]) : dgx_ge_rect(0, 0, 0, 0);
+            for (unsigned k = 0; k < p[2]; ++k) {
+                const uint16_t image = u16_at(set->picture_table + (u16_at(p) + k) * PICTURE_BYTES);
+                if (image != NO_PICTURE) all = dgx_ge_rect_union(all, dgx_ge_image_box(&set->images[image], 0, 0, 0));
+            }
+            const int dx = (int16_t)u16_at(p + 4), dy = (int16_t)u16_at(p + 6) - 1;
+            x0 = dx + from_x + all.x, x1 = dx + to_x + all.x + all.w;
+            y0 = dy + from_y + all.y, y1 = dy + to_y + all.y + all.h;
+        }
+        at_most(&set->hide_left, -x0, set->cell_w), at_most(&set->hide_right, x1 - set->cell_w, set->cell_w);
+        at_most(&set->hide_up, -y0 - set->cell_h, set->cell_h), at_most(&set->hide_down, y1, set->cell_h);
+    }
+}
+
 /* Whether an expression a table of the set points at lies in the blob whole: its table of answers. */
 static bool expr_whole(const dgx_ge_tileset_t *set, uint16_t expr)
 {
@@ -145,6 +193,7 @@ bool dgx_ge_tileset_open(dgx_ge_tileset_t *set, const dgx_ge_pack_t *pack, const
     set->images = ok ? calloc(set->distinct ? set->distinct : 1, sizeof(dgx_image_t)) : NULL;
     ok          = ok && set->images;
     for (unsigned k = 0; ok && k < set->distinct; ++k) ok = dgx_ge_pack_image(pack, u16_at(set->image_table + k * IMAGE_BYTES), &set->images[k]);
+    if (ok) find_hide_reach(set);
     if (!ok) dgx_ge_tileset_close(set);
     return ok;
 }
@@ -286,6 +335,11 @@ static unsigned picture_of(const dgx_ge_grid_t *g, const uint8_t *piece, cell_t 
         at -= ms;
     }
     return first + count - 1;
+}
+
+static bool in_grid(const dgx_ge_grid_t *g, int col, int row)
+{
+    return col >= 0 && row >= 0 && col < g->cols && row < g->rows;
 }
 
 /* The item of a piece of the tile of a cell (its owner, which may lie beyond the grid) at a time; false when its rules leave it out there. */
@@ -1036,11 +1090,6 @@ static uint8_t closes_at(const dgx_ge_grid_t *g, int col, int row)
     return dgx_ge_tile_closes(g->tileset, tile_at(g, col, row));
 }
 
-static bool in_grid(const dgx_ge_grid_t *g, int col, int row)
-{
-    return col >= 0 && row >= 0 && col < g->cols && row < g->rows;
-}
-
 /* Does every cell of a column from row top to row bottom close this side? Only cells of the grid close a side: what is beside it is not drawn here. */
 static bool column_closes(const dgx_ge_grid_t *g, int col, int top, int bottom, uint8_t side)
 {
@@ -1139,9 +1188,9 @@ int dgx_ge_grid_hides(const dgx_ge_grid_t *g, dgx_ge_rect_t body, unsigned what,
     int left, top, right, bottom, n = 0;
     dgx_ge_grid_cell_at(g, body.x, body.y, &left, &top);
     dgx_ge_grid_cell_at(g, body.x + body.w - 1, body.y + body.h - 1, &right, &bottom);
-    /* those of the cells around too: they may reach into the next one */
-    for (int row = top - 1; row <= bottom + 1; ++row)
-        for (int col = left - 1; col <= right + 1; ++col) {
+    /* those of the cells around too, as far as they reach out of their own */
+    for (int row = top - set->hide_down; row <= bottom + set->hide_up; ++row)
+        for (int col = left - set->hide_right; col <= right + set->hide_left; ++col) {
             const cell_t cell = cell_of(g, col, row);
             if (!cell.tile) continue;
             /* they lie by the number of their tile: the first of this one */
@@ -1165,6 +1214,9 @@ int dgx_ge_grid_hides(const dgx_ge_grid_t *g, dgx_ge_rect_t body, unsigned what,
                     if ((u16_at(r + 12) != NO_EXPR && !value_of(set, u16_at(r + 12), &e)) || !around_holds(g, col, row, r)) continue;
                 } else {
                     /* a piece, h its number: as it is laid now; a fill hides by the whole of its box */
+                    const uint8_t *p = set->piece_table + (unsigned)h * PIECE_BYTES;
+                    if (!in_grid(g, col + with_col(p[19]), row + with_row(p[19])) || p[20] >= (g->steps ? g->steps : 1)) continue;
+                    if (p[20] < 32 && (g->skip & 1u << p[20])) continue; /* not laid */
                     dgx_ge_item_t item;
                     if (!piece_item(g, col, row, cell, (unsigned)h, g->now_ms, &item)) continue;
                     if (item.flags & DGX_GE_ITEM_FILL) cut.box = item.clip;
@@ -1181,7 +1233,7 @@ int dgx_ge_grid_hides(const dgx_ge_grid_t *g, dgx_ge_rect_t body, unsigned what,
 
 int dgx_ge_space_hides(const void *space, dgx_ge_rect_t body, unsigned what, dgx_ge_cut_t *cuts, int max)
 {
-    return dgx_ge_grid_hides(((const dgx_ge_space_t *)space)->grid, body, what, cuts, max);
+    return space ? dgx_ge_grid_hides(((const dgx_ge_space_t *)space)->grid, body, what, cuts, max) : 0;
 }
 
 bool dgx_ge_grid_nearest(const dgx_ge_grid_t *g, int x, int y, int radius, dgx_ge_cell_fn fn, void *ctx, int *col, int *row, int *dx, int *dy)

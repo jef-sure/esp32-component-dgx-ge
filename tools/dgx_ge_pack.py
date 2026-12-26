@@ -1097,7 +1097,8 @@ class Pack:
           color: n | (set, n)    of a card, a silhouette or a fill: 0 the paper of the frame, n the color n of its own
                                  set or of another; n may be an expression
           hides: [n..] | True    an actor that is behind n (as for of the tile's hides; True: behind anything) is hidden by
-                                 the points of this picture that are not 0, where the piece is laid now; by all of a fill
+                                 the points of this picture that are not 0, where the grid lays the piece now; by all of a
+                                 fill. A piece the grid leaves out hides nothing
 
         fields: names for bits of the modifier and the variant of a cell, for expressions:
         {"middle_x": ("variant", 1, 3)} is bits 1..3 of the variant; mod and variant are there anyway.
@@ -1137,7 +1138,10 @@ class Pack:
                     for value in [one.get(k) for k in ("dx", "dy", "w", "h", "when", "pick")] + [color[1] if isinstance(color, (tuple, list)) else color]:
                         if isinstance(value, str):
                             asked.setdefault(value, f"tileset {name}: tile {t['name']}" + (f": {what}" if what else ""))
-            for one in t.get("hides", []):
+            boxes = t.get("hides") or []
+            if not isinstance(boxes, (list, tuple)) or not all(isinstance(one, dict) for one in boxes):
+                raise ValueError(f"tileset {name}: tile {t['name']}: hides {boxes}: a list of boxes")
+            for one in boxes:
                 if isinstance(one.get("when"), str):
                     asked.setdefault(one["when"], f"tileset {name}: tile {t['name']}: what hides")
         answers, placed = cell_tables(asked, names), {}
@@ -1283,13 +1287,13 @@ class Pack:
             if not isinstance(numbers, (list, tuple)):
                 raise ValueError(f"{where}: {numbers}: a list of numbers 0..7")
             for m in numbers:
-                if m not in range(8):
+                if not isinstance(m, int) or m not in range(8):
                     raise ValueError(f"{where}: for {m}, 0..7")
             return sum({1 << m for m in numbers})
 
         hides, at = bytearray(), 0
         for number, t in enumerate(tiles):
-            for one in t.get("hides", []):
+            for one in t.get("hides") or []:
                 where = f"tileset {name}: tile {t['name']}: hides"
                 for word in one:
                     if word not in ("dx", "dy", "w", "h", "slant", "for", "when", "around"):
@@ -1298,12 +1302,14 @@ class Pack:
                 for word, value in (("dx", dx), ("dy", dy), ("w", w), ("h", h)):
                     if not isinstance(value, int):
                         raise ValueError(f"{where}: {word} {value}: a whole number, not an expression")
+                    if not -32768 <= value < 32768:
+                        raise ValueError(f"{where}: {word} {value}: too far")
                 if not (0 < w < 32768 and 0 < h < 32768):
                     raise ValueError(f"{where}: a box of {w} x {h}")
                 slant = one.get("slant") or (0, 0)
-                if one.get("slant") and not (len(slant) == 2 and all(isinstance(v, int) and 0 < abs(v) <= 127 for v in slant)):
+                if one.get("slant") and not (isinstance(slant, (list, tuple)) and len(slant) == 2 and all(isinstance(v, int) and 0 < abs(v) <= 127 for v in slant)):
                     raise ValueError(f"{where}: slant {slant}: [run, rise], points across in so many rows, 1..127 or -1..-127 each")
-                held = behind_of(one.get("for") or [], where)
+                held = behind_of(one["for"] if one.get("for") is not None else [], where)
                 when_e = 0xFFFF
                 if one.get("when") is not None:
                     always, when_e = offset_of(one["when"], where)

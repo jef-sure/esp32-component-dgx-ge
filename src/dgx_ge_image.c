@@ -18,13 +18,24 @@ static int floor_div(int a, int b)
     return a >= 0 ? a / b : -((-a + b - 1) / b);
 }
 
-/* A pixel of a picture: its value, 0 transparent (rows of whole bytes, the leftmost pixel in the high bits). */
+/* A row of a picture: whole bytes, the leftmost pixel in the high bits. */
+static const uint8_t *row_of(const dgx_image_t *im, int py)
+{
+    return im->data + (size_t)py * (((size_t)im->width * im->format + 7) / 8);
+}
+
+/* A pixel of a row of so many bits a pixel: its value, 0 transparent. */
+static inline unsigned pixel_in(const uint8_t *row, unsigned bits, int px)
+{
+    if (bits == 1) return (row[px >> 3] >> (7 - (px & 7))) & 1u;
+    if (bits == 4) return (row[px >> 1] >> (px & 1 ? 0 : 4)) & 15u;
+    return row[px];
+}
+
+/* A pixel of a picture: its value. */
 static unsigned pixel_of(const dgx_image_t *im, int px, int py)
 {
-    const uint8_t *row = im->data + (size_t)py * (((size_t)im->width * im->format + 7) / 8);
-    if (im->format == 1) return (row[px >> 3] >> (7 - (px & 7))) & 1u;
-    if (im->format == 4) return (row[px >> 1] >> (px & 1 ? 0 : 4)) & 15u;
-    return row[px];
+    return pixel_in(row_of(im, py), im->format, px);
 }
 
 /*
@@ -123,76 +134,56 @@ void dgx_ge_item_draw_colors(dgx_screen_t *into, const dgx_ge_item_t *item, int 
     item_draw(into, item, x, y, box, clip, lut, table);
 }
 
-/* The first run of points a cut hides in row y at left or after it, before end: from *from up to *to; false when none. */
-static bool next_hidden(const dgx_ge_cut_t *cut, int y, int left, int end, int *from, int *to)
+/* How many points are kept at a time as an actor is drawn over them, on the stack. */
+#define KEPT 256
+
+/* The points of row y a cut hides between left and right (not that one), put back as they were: out, was: the row and what it was, from left on. */
+static void put_back(const dgx_ge_cut_t *cut, int dx, int y, int left, int right, uint8_t *out, const uint8_t *was)
 {
     int x0, x1;
-    if (!dgx_ge_cut_row(cut, y, &x0, &x1)) return false;
+    if (!dgx_ge_cut_row(cut, y, &x0, &x1)) return;
+    x0 += dx, x1 += dx;
     if (x0 < left) x0 = left;
+    if (x1 > right) x1 = right;
+    if (x0 >= x1) return;
     const dgx_image_t *im = cut->image;
-    if (im) {
-        const int py = y - cut->box.y, x = cut->box.x;
-        if (x1 > end) x1 = end;
-        while (x0 < x1 && !pixel_of(im, x0 - x, py)) ++x0;
-        const int first = x0;
-        while (x0 < x1 && pixel_of(im, x0 - x, py)) ++x0;
-        x1 = x0, x0 = first;
+    if (!im) {
+        memcpy(out + (x0 - left), was + (x0 - left), (size_t)(x1 - x0));
+        return;
     }
-    *from = x0, *to = x1;
-    return x0 < x1 && x0 < end;
-}
-
-/* What is seen of a row: the spans of x, from and to, in their order, and where the look for them ended, there being no more room. */
-#define SPANS 12
-typedef struct {
-    int     count, end;
-    int16_t of[SPANS][2];
-} seen_t;
-
-/* What is seen of row y between left and right (not that one), what the cuts hide taken out. */
-static void seen_in_row(const dgx_ge_cut_t *cuts, int count, int dx, int y, int left, int right, seen_t *seen)
-{
-    seen->count = 0;
-    while (left < right && seen->count < SPANS) {
-        /* where the next hidden point is; a run of them may be of several cuts */
-        int from = right, to = right;
-        for (int i = 0; i < count; ++i) {
-            int x0, x1;
-            if (next_hidden(&cuts[i], y, left - dx, from - dx, &x0, &x1)) from = x0 + dx, to = x1 + dx;
-        }
-        if (from > left) seen->of[seen->count][0] = (int16_t)left, seen->of[seen->count][1] = (int16_t)from, ++seen->count;
-        left = to;
-    }
-    seen->end = left;
+    const uint8_t *row = row_of(im, y - cut->box.y);
+    const int      px  = cut->box.x + dx;
+    for (int x = x0; x < x1; ++x)
+        if (pixel_in(row, im->format, x - px)) out[x - left] = was[x - left];
 }
 
 void dgx_ge_item_draw_cut(dgx_screen_t *into, const dgx_ge_item_t *item, int x, int y, dgx_ge_rect_t box, dgx_ge_rect_t clip, const dgx_ge_cut_t *cuts,
                           int count, int dx, int dy)
 {
-    if (count > DGX_GE_MAX_CUTS) count = DGX_GE_MAX_CUTS;
-    if (count <= 0) {
-        dgx_ge_item_draw(into, item, x, y, box, clip);
+    const dgx_ge_rect_t r = dgx_ge_rect_intersect(dgx_ge_rect_intersect(box, clip), dgx_ge_rect(0, 0, into->width, into->height));
+    if (dgx_ge_rect_empty(r)) return;
+    /* where the cuts may hide something of it; the rows over it and under it are drawn as they are */
+    dgx_ge_rect_t hidden = dgx_ge_rect(0, 0, 0, 0);
+    for (int i = 0; i < count; ++i)
+        hidden = dgx_ge_rect_union(hidden, dgx_ge_rect_intersect(r, dgx_ge_rect(cuts[i].box.x + dx, cuts[i].box.y + dy, cuts[i].box.w, cuts[i].box.h)));
+    if (dgx_ge_rect_empty(hidden)) {
+        dgx_ge_item_draw(into, item, x, y, box, r);
         return;
     }
-    const dgx_ge_rect_t r = dgx_ge_rect_intersect(box, clip);
-    seen_t              rows[2]; /* of the rows gathered, and of the next one */
-    int                 of = 0, top = r.y;
-    rows[of].count = 0;
-    for (int row = r.y; row <= r.y + r.h; ++row) {
-        seen_t *now = &rows[of], *next = &rows[!of];
-        next->count = 0;
-        if (row < r.y + r.h) {
-            seen_in_row(cuts, count, dx, row - dy, r.x, r.x + r.w, next);
-            /* a row of more spans than there is room for: drawn by itself, but the last of them */
-            while (next->end < r.x + r.w) {
-                for (int i = 0; i < next->count; ++i)
-                    dgx_ge_item_draw(into, item, x, y, box, dgx_ge_rect(next->of[i][0], row, next->of[i][1] - next->of[i][0], 1));
-                seen_in_row(cuts, count, dx, row - dy, next->end, r.x + r.w, next);
-            }
-            if (row > top && next->count == now->count && !memcmp(next->of, now->of, (size_t)now->count * sizeof(now->of[0]))) continue;
+    const int end = hidden.y + hidden.h;
+    if (hidden.y > r.y) dgx_ge_item_draw(into, item, x, y, box, dgx_ge_rect(r.x, r.y, r.w, hidden.y - r.y));
+    if (r.y + r.h > end) dgx_ge_item_draw(into, item, x, y, box, dgx_ge_rect(r.x, end, r.w, r.y + r.h - end));
+    /* a part of it at a time: what is there is kept, it is drawn over, and the hidden points are put back */
+    uint8_t   kept[KEPT];
+    uint8_t  *all = ((dgx_vscreen_t *)into)->v_array;
+    const int w = r.w < KEPT ? r.w : KEPT, h = KEPT / w;
+    for (int py = hidden.y; py < end; py += h)
+        for (int px = r.x; px < r.x + r.w; px += w) {
+            const int pw = r.x + r.w - px < w ? r.x + r.w - px : w, ph = end - py < h ? end - py : h;
+            for (int row = 0; row < ph; ++row) memcpy(kept + row * pw, all + (size_t)(py + row) * into->width + px, (size_t)pw);
+            dgx_ge_item_draw(into, item, x, y, box, dgx_ge_rect(px, py, pw, ph));
+            for (int row = 0; row < ph; ++row)
+                for (int i = 0; i < count; ++i)
+                    put_back(&cuts[i], dx, py + row - dy, px, px + pw, all + (size_t)(py + row) * into->width + px, kept + row * pw);
         }
-        for (int i = 0; i < now->count; ++i)
-            dgx_ge_item_draw(into, item, x, y, box, dgx_ge_rect(now->of[i][0], top, now->of[i][1] - now->of[i][0], row - top));
-        of = !of, top = row;
-    }
 }

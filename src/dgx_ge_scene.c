@@ -21,6 +21,8 @@ typedef struct {
 
 struct dgx_ge_scene_cuts {
     cut_list_t now, shown;
+    unsigned   what;  /* what the group given last is behind */
+    bool       taken; /* the scene has the actor given last */
     uint8_t    room[]; /* for of of both */
 };
 
@@ -151,15 +153,21 @@ static int16_t frame_window_y(const dgx_ge_scene_t *scene)
     return scene->window_shown ? scene->shown_window_y : scene->window_y;
 }
 
+/* Where an item lies in the scene, its own clip aside: a fill and a repeated picture over all of theirs. */
+static dgx_ge_rect_t item_place(const dgx_ge_item_t *item)
+{
+    if (item->flags & (DGX_GE_ITEM_FILL | DGX_GE_ITEM_REPEAT)) return item->clip;
+    return item->image ? dgx_ge_image_box_scaled(item->image, item->x, item->y, dgx_ge_item_orient(item), item->scale) : dgx_ge_rect(0, 0, 0, 0);
+}
+
 /* Where an item lies in the frame, cut by its own clip; empty when it shows nothing. */
 static dgx_ge_rect_t item_box(const dgx_ge_scene_t *scene, const dgx_ge_item_t *item, dgx_ge_rect_t *clip)
 {
-    const bool fill = item->flags & DGX_GE_ITEM_FILL, over_clip = fill || (item->flags & DGX_GE_ITEM_REPEAT);
-    if ((!item->image && !fill) || item->layer >= scene->layer_count) return dgx_ge_rect(0, 0, 0, 0);
+    if ((!item->image && !(item->flags & DGX_GE_ITEM_FILL)) || item->layer >= scene->layer_count) return dgx_ge_rect(0, 0, 0, 0);
     const int     factor = scene->layers[item->layer].factor;
     const int     dx = -(frame_window_x(scene) * factor >> 8), dy = -(frame_window_y(scene) * factor >> 8);
-    dgx_ge_rect_t box = over_clip ? dgx_ge_rect(item->clip.x + dx, item->clip.y + dy, item->clip.w, item->clip.h)
-                             : dgx_ge_image_box_scaled(item->image, item->x + dx, item->y + dy, dgx_ge_item_orient(item), item->scale);
+    dgx_ge_rect_t box = item_place(item);
+    box.x = (int16_t)(box.x + dx), box.y = (int16_t)(box.y + dy);
     dgx_ge_rect_t own = scene->frame->canvas.clip;
     if (!dgx_ge_rect_empty(item->clip)) own = dgx_ge_rect_intersect(own, dgx_ge_rect(item->clip.x + dx, item->clip.y + dy, item->clip.w, item->clip.h));
     if (clip) *clip = own;
@@ -212,7 +220,7 @@ void dgx_ge_scene_actors_begin(dgx_ge_scene_t *scene)
     dgx_ge_frame_overlays_begin(scene->frame);
     scene->actor_count = 0;
     scene->group_start = 0;
-    if (scene->cuts) scene->cuts->now.count = 0;
+    if (scene->cuts) scene->cuts->now.count = 0, scene->cuts->taken = false;
 }
 
 void dgx_ge_scene_space(dgx_ge_scene_t *scene, int layer, dgx_ge_space_fn fn, const void *space)
@@ -240,17 +248,20 @@ bool dgx_ge_scene_actor_behind(dgx_ge_scene_t *scene, unsigned what)
 {
     int at = scene->group_start;
     while (at < scene->actor_count && scene->actor_z[at] != 0) ++at; /* the carrier of the group */
-    if (at >= scene->actor_count || !scene->cuts) return false;
-    const dgx_ge_item_t  *item  = &scene->actors[at];
-    const dgx_ge_layer_t *layer = item->layer < scene->layer_count ? &scene->layers[item->layer] : NULL;
+    if (at >= scene->actor_count || !scene->cuts || !scene->cuts->taken) return false;
+    const int             of    = scene->actors[at].layer;
+    const dgx_ge_layer_t *layer = of < scene->layer_count ? &scene->layers[of] : NULL;
     if (!layer || !layer->hides_fn) return false;
     /* asked again: its cuts are the last ones of the frame, the new take their place */
     cut_list_t *list  = &scene->cuts->now;
     const int   first = list->of[at][1] ? list->of[at][0] : list->count, room = DGX_GE_MAX_CUTS - first;
     int         n     = 0;
-    if (what && item->image) {
-        const dgx_ge_rect_t body = dgx_ge_image_box_scaled(item->image, item->x, item->y, dgx_ge_item_orient(item), item->scale);
-        n                        = layer->hides_fn(layer->space, body, what, list->cuts + first, room);
+    scene->cuts->what = what;
+    if (what) {
+        /* all of the group: a child may reach out of its carrier */
+        dgx_ge_rect_t body = item_place(&scene->actors[at]);
+        for (int i = scene->group_start; i < scene->actor_count; ++i) body = dgx_ge_rect_union(body, item_place(&scene->actors[i]));
+        if (!dgx_ge_rect_empty(body)) n = layer->hides_fn(layer->space, body, what, list->cuts + first, room);
     }
     const int kept = n < room ? n : room;
     list->count    = (uint8_t)(first + kept);
@@ -274,12 +285,13 @@ static void seen_in_space(const dgx_ge_scene_t *scene, dgx_ge_item_t *item)
 
 bool dgx_ge_scene_actor(dgx_ge_scene_t *scene, const dgx_ge_item_t *item)
 {
+    if (scene->cuts) scene->cuts->taken = false;
     if (item->layer < scene->layer_count && scene->layers[item->layer].pixels) return dgx_ge_frame_overlay(scene->frame, item);
     if (scene->actor_count >= scene->actor_capacity) return false;
     scene->group_start                    = scene->actor_count;
     scene->actor_z[scene->actor_count]    = 0;
     scene->actors[scene->actor_count]     = *item;
-    if (scene->cuts) scene->cuts->now.of[scene->actor_count][1] = 0;
+    if (scene->cuts) scene->cuts->now.of[scene->actor_count][1] = 0, scene->cuts->what = 0, scene->cuts->taken = true;
     seen_in_space(scene, &scene->actors[scene->actor_count++]);
     return true;
 }
@@ -306,6 +318,7 @@ bool dgx_ge_scene_actor_child(dgx_ge_scene_t *scene, const dgx_ge_item_t *item, 
         for (int i = scene->group_start; i < scene->actor_count; ++i)
             if (scene->actor_z[i] == 0) scene->actors[at].clip = scene->actors[i].clip;
     }
+    if (scene->cuts && scene->cuts->what) dgx_ge_scene_actor_behind(scene, scene->cuts->what); /* what hides it too */
     return true;
 }
 

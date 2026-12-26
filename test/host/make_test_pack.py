@@ -106,6 +106,11 @@ pack.add_tileset("TILES", 8, 8, [
         {"draw": "fill", "size": [3, 2], "dx": 0, "dy": -6, "slot": 1, "when": "$mod < 2", "hides": [2]},
         {"image": four, "dx": 4, "dy": 0, "slot": 0},
     ]},
+    # a tree that hides far from its cell: a trunk 20 wide from 12 left of it, its top three cells up; a leaf raised by
+    # its modifier up to 30 more
+    {"name": "tree", "kind": 19, "pieces": [
+        {"image": four, "dx": 0, "dy": "-2 * min($mod, 15)", "slot": 1, "step": 1, "hides": [3]},
+    ], "hides": [{"dx": -12, "dy": 0, "w": 20, "h": 27, "for": [3]}]},
 ], ["back", "front"], fields={"shift": ("variant", 0, 4), "mark": ("variant", 4, 2)})
 # expressions of the bits of a cell, a tile each: test_tiles.c works each out by itself in every cell
 pack.add_tileset("ANSWERS", 8, 8, [

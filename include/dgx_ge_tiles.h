@@ -121,6 +121,7 @@ typedef struct {
     const uint8_t       *table, *laid_table, *piece_table, *image_table, *picture_table, *cond_table, *list_table, *exprs, *body_table, *hide_table;
     dgx_image_t         *images; /* the distinct pictures, taken out of the pack when opened: the RAM of the set, a dgx_image_t each */
     /* How far a change of the tile of a cell reaches, cells across and down: the sides its pieces are laid with and the rules of its neighbours (dgx_ge_grid_relay); found when opened. */
+    uint8_t hide_left, hide_right, hide_up, hide_down; /* how many cells out of its own what hides may reach, to each side */
     uint8_t reach_x, reach_y;
 } dgx_ge_tileset_t;
 
@@ -427,8 +428,8 @@ typedef struct {
 dgx_ge_rect_t dgx_ge_space_clip(const void *space, dgx_ge_rect_t body, int feet_x, int feet_y, bool inside);
 
 /*
- * What of the tiles hides a body behind it: the hides of the cells its box touches and of those around them, that lie
- * over it, in points of the scene; those beyond the grid too, as outside gives them. what: what the body is behind, bits (for of the
+ * What of the tiles hides a body behind it: the hides of the cells around it that lie over it, however far they reach, in
+ * points of the scene; those beyond the grid too, as outside gives them. A piece hides only where the grid lays it (skip, steps, the cell it is laid with). what: what the body is behind, bits (for of the
  * hides; one of no for hides from all). Writes max of them, gives how many there are.
  */
 int dgx_ge_grid_hides(const dgx_ge_grid_t *g, dgx_ge_rect_t body, unsigned what, dgx_ge_cut_t *cuts, int max);

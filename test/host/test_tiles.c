@@ -39,6 +39,13 @@ static void draw_cell(const dgx_ge_grid_t *g, int col, int row, int step, dgx_ge
     dgx_ge_scene_add(scene, &(dgx_ge_item_t){.image = &g->tileset->images[0], .x = 0, .y = 0, .layer = 1});
 }
 
+/* left of the grid: bars */
+static uint16_t bars_around(const dgx_ge_grid_t *g, int col, int row, uint8_t *mod, uint32_t *variant, void *ctx)
+{
+    (void)g, (void)ctx, (void)mod, (void)variant;
+    return col == -1 && row == 0 ? TEST_TILES_TILE_BARS : 0;
+}
+
 /* above the grid: slabs, a ceiling of another scene */
 static uint16_t slabs_above(const dgx_ge_grid_t *g, int col, int row, uint8_t *mod, uint32_t *variant, void *ctx)
 {
@@ -290,11 +297,11 @@ int main(void)
     const uint8_t    *blob = dgx_ge_pack_blob(&pack, TEST_BLOB_TILES, &n);
     dgx_ge_tileset_t  tiles;
     CHECK(blob && dgx_ge_tileset_open(&tiles, &pack, blob, n));
-    CHECK(tiles.cell_w == 8 && tiles.cell_h == 8 && tiles.tiles == 16 && tiles.slots == 2 && tiles.bodies == 6 && tiles.pieces == 17);
+    CHECK(tiles.cell_w == 8 && tiles.cell_h == 8 && tiles.tiles == 17 && tiles.slots == 2 && tiles.bodies == 6 && tiles.pieces == 18);
     uint16_t kind;
     uint8_t  solid;
     CHECK(dgx_ge_tile_info(&tiles, TEST_TILES_TILE_FLOOR, &kind, &solid) && kind == 6 && solid == DGX_GE_SOLID_TOP);
-    CHECK(!dgx_ge_tile_info(&tiles, 0, &kind, &solid) && !dgx_ge_tile_info(&tiles, 17, &kind, &solid)
+    CHECK(!dgx_ge_tile_info(&tiles, 0, &kind, &solid) && !dgx_ge_tile_info(&tiles, 18, &kind, &solid)
 );
     /* the tiles draw with pictures of both sets, and there are no others */
     CHECK(dgx_ge_tileset_uses_set(&tiles, TEST_SET_HERO) && dgx_ge_tileset_uses_set(&tiles, TEST_SET_WIDE));
@@ -759,6 +766,23 @@ int main(void)
         CHECK(dgx_ge_grid_hides(&g, dgx_ge_rect(121, 60, 3, 8), 1, cuts, 4) == 0);
         mods[5] = 3;
         CHECK(dgx_ge_grid_hides(&g, wide, 1u << 2, cuts, 4) == 2 && cuts[0].box.y == 61);    /* raised; the fill is not there */
+        /* a piece hides only where the grid lays it: not at a step left out, not laid with a cell beyond the grid, nor one of a cell there */
+        g.skip = 1u << 0;
+        CHECK(dgx_ge_grid_hides(&g, wide, 1u << 2, cuts, 4) == 0);
+        g.skip = 0, cells[5] = 0, cells[7] = TEST_TILES_TILE_BARS;
+        CHECK(dgx_ge_grid_hides(&g, dgx_ge_rect(124, 50, 24, 24), 1u << 0, cuts, 4) == 0);
+        cells[7] = 0, g.outside = bars_around;
+        CHECK(dgx_ge_grid_hides(&g, dgx_ge_rect(90, 50, 30, 10), 1u << 2, cuts, 4) == 1 && cuts[0].box.x == 96); /* the card, laid with cell 0 */
+        g.outside = NULL;
+        /* what reaches over several cells hides in each of them, wherever its expressions put it */
+        dgx_ge_grid_t far = {.tileset = &tiles, .cells = cells, .mods = mods, .cols = 4, .rows = 3, .x = 100, .y = 50, .steps = 2};
+        cells[10] = TEST_TILES_TILE_TREE;
+        CHECK(dgx_ge_grid_hides(&far, dgx_ge_rect(105, 48, 2, 2), 1u << 3, cuts, 4) == 1 && dgx_ge_rect_equal(cuts[0].box, dgx_ge_rect(104, 47, 20, 27)));
+        CHECK(dgx_ge_grid_hides(&far, dgx_ge_rect(124, 48, 2, 26), 1u << 3, cuts, 4) == 0);
+        mods[10] = 15;
+        CHECK(dgx_ge_grid_hides(&far, dgx_ge_rect(116, 42, 3, 2), 1u << 3, cuts, 4) == 1 && cuts[0].image && cuts[0].box.y == 42);
+        mods[10] = 0, cells[10] = 0;
+        CHECK(dgx_ge_space_hides(NULL, wide, 1, cuts, 4) == 0); /* a layer of no space */
     }
 
     /*
