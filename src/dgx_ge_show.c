@@ -159,6 +159,7 @@ void dgx_ge_show_items(dgx_ge_show_t *s, const dgx_ge_pack_t *pack, const uint8_
         int                   x, y;
         dgx_ge_actor_picture_at(a, &x, &y);
         dgx_ge_item_t item = {.x = (int16_t)x, .y = (int16_t)y, .layer = d[7], .flags = a->flip ? DGX_GE_BLIT_FLIP_X : 0, .color = d[9], .turn = a->turn};
-        if (place ? place(a, u16_at(d), &item, ctx) : dgx_ge_item_picture(&item, pack, maps, a->image, &s->images[i])) dgx_ge_scene_actor(scene, &item);
+        const bool    shown = place ? place(a, u16_at(d), &item, ctx) : dgx_ge_item_picture(&item, pack, maps, a->image, &s->images[i]);
+        if (shown && dgx_ge_scene_actor(scene, &item) && a->behind) dgx_ge_scene_actor_behind(scene, a->behind);
     }
 }

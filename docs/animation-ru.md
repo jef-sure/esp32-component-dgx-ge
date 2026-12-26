@@ -859,6 +859,65 @@ on hurt stand staggers now
 `dgx_ge_collisions_hits`. Урон вычитается из того параметра, который назвала
 игра (`dgx_ge_collisions_damage`).
 
+### За краем пола и за прутьями
+
+Герой, который лезет через край пола, находится за этим краем, а встав на пол — перед
+ним:
+
+<!-- file CLIMBER.tcl -->
+```tcl
+enum hider edge floor bars
+enum event letgo
+
+oo::class create CLIMBER {
+    method hangs {} {
+        behind -upper floor
+        frame CLIMBER_HANGS 200
+        goto climbs
+    }
+
+    method climbs {} {
+        behind edge
+        frame CLIMBER_CLIMBS_1 80
+        frame CLIMBER_CLIMBS_2 80
+        behind
+        frame CLIMBER_CLIMBS_3 80
+        goto stands
+    }
+
+    method stands {} {
+        frame CLIMBER_STANDS 1000
+    }
+
+    method falls {} {
+        behind floor
+        velocity 0 200
+        frame CLIMBER_FALLS 1000
+        hold
+    }
+}
+
+on letgo climbs falls now
+```
+
+`behind edge` значит: со следующего кадра его закрывают плитки, которые прячут за
+`edge`. `behind` без имён снова ставит его перед всем. Имена придумываете вы, в строке
+`enum hider`. Их номера, от 0 до 7 по порядку, плитка пишет в `for` своих `hides`: здесь
+`edge` — 0, `floor` — 1, `bars` — 2
+([overview-ru.md, 2.6](overview-ru.md#26-плитки-уровень-из-клеток)).
+
+**Действует до конца скрипта.** Подъём, прерванный событием `letgo`, больше не за краем, а
+за чем он теперь, `falls` говорит сам. Переход на метку ничего не меняет.
+
+`-upper` смотрит только на верхнюю половину героя. Он висит на полу, который у него над
+головой, а ноги достают до нижнего: нижний его не прячет.
+
+Вместе с ним прячется и то, что он держит. Если игра показывает актёров через
+`dgx_ge_scene_show_actor`, толпой или в заставке, больше ничего делать не нужно. Если она
+отдаёт их сцене сама, то после `dgx_ge_scene_actor` вызывает
+`dgx_ge_scene_actor_behind(scene, hero.behind)`. Слою один раз говорят, что в нём прячет:
+`dgx_ge_scene_hides`.
+
 ## 10. Руки и карманы
 
 На полу лежит колба. Кто её взял, тот и держит:

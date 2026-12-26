@@ -435,6 +435,7 @@ DGX_GE_STEP static void enter(dgx_ge_actor_t *a, int script)
     a->holding   = false;
     a->keep      = false; /* kept is a state: a pot lying is, its shards are not */
     a->hit_count = 0;     /* a hit is of the move it was written in */
+    a->behind    = 0;     /* so is what it is behind: a climb broken off is over */
 }
 
 /* Has a transition waited for this place? Then the actor is in its script now. */
@@ -1002,6 +1003,11 @@ DGX_GE_STEP void dgx_ge_actor_tcl_masks(dgx_ge_actor_t *a, uint16_t masks)
 {
     a->masks     = masks;
     a->hit_count = 0; /* what those before did goes with them */
+}
+
+DGX_GE_STEP void dgx_ge_actor_tcl_behind(dgx_ge_actor_t *a, uint16_t what)
+{
+    a->behind = what;
 }
 
 DGX_GE_STEP void dgx_ge_actor_tcl_contact(dgx_ge_actor_t *a, bool on, uint8_t event)

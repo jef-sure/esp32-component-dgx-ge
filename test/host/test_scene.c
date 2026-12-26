@@ -32,10 +32,11 @@ static dgx_ge_rect_t left_of_12(const void *space, dgx_ge_rect_t body, int feet_
 static dgx_ge_cut_t cuts_of[5];
 static int          cuts_given;
 static unsigned     cuts_asked;
+static dgx_ge_rect_t cuts_over;
 static int          some_cuts(const void *space, dgx_ge_rect_t body, unsigned what, dgx_ge_cut_t *cuts, int max)
 {
-    (void)space, (void)body;
-    cuts_asked = what;
+    (void)space;
+    cuts_asked = what, cuts_over = body;
     for (int i = 0; i < cuts_given && i < max; ++i) cuts[i] = cuts_of[i % 5];
     return cuts_given;
 }
@@ -359,7 +360,7 @@ int main(void)
             cuts_given = n;
             for (int i = 0; i < n; ++i)
                 cuts_of[i] = (dgx_ge_cut_t){dgx_ge_rect(item_roll(28), item_roll(14), 1 + item_roll(14), 1 + item_roll(8)), (int8_t)(item_roll(7) - 3),
-                                            (int8_t)(item_roll(5) - 2)};
+                                            (int8_t)(item_roll(5) - 2), NULL};
             for (int i = 0; i < n; ++i) {
                 if (item_roll(2)) continue;
                 const dgx_image_t *by = &masks[item_roll(3)];
@@ -391,7 +392,7 @@ int main(void)
         }
         /* the same actor, only what hides it other: it is drawn again; nothing other, nothing drawn */
         const dgx_ge_item_t still = {.image = &big, .x = 12, .y = 12, .layer = 1, .color = 3};
-        cuts_given = 1, cuts_of[0] = (dgx_ge_cut_t){dgx_ge_rect(12, 6, 6, 4), 1, 1};
+        cuts_given = 1, cuts_of[0] = (dgx_ge_cut_t){dgx_ge_rect(12, 6, 6, 4), 1, 1, NULL};
         for (int k = 0; k < 3; ++k) {
             if (k == 2) cuts_of[0].run = 2;
             dgx_ge_scene_actors_begin(scene);
@@ -437,6 +438,21 @@ int main(void)
                 CHECK((frame->canvas.pixels[7 * W + 11] != 0) == !shown && frame->canvas.pixels[7 * W + 3] != 0);
             }
         }
+        /* only what lies over the upper half of it: asked for that half, a middle row in it, also for a child given later; the word itself is not of the tiles */
+        dgx_ge_scene_hides(scene, 1, some_cuts);
+        cuts_given = 0;
+        for (int k = 0; k < 2; ++k) {
+            const dgx_ge_item_t hand = {.image = &sq, .map = blue, .x = 12, .y = 22, .layer = 1};
+            dgx_ge_scene_actors_begin(scene);
+            dgx_ge_scene_actor(scene, &still);
+            CHECK(dgx_ge_scene_actor_behind(scene, 6) && dgx_ge_rect_equal(cuts_over, dgx_ge_rect(9, 4, 11, 9)));
+            CHECK(dgx_ge_scene_actor_behind(scene, 6 | DGX_GE_BEHIND_UPPER) && cuts_asked == 6 && dgx_ge_rect_equal(cuts_over, dgx_ge_rect(9, 4, 11, 5)));
+            const dgx_ge_rect_t all = dgx_ge_rect_union(dgx_ge_rect(9, 4, 11, 9), dgx_ge_image_box(&sq, 12, 22, 0));
+            CHECK(dgx_ge_scene_actor_child(scene, &hand, k ? 1 : -1) && cuts_asked == 6);
+            CHECK(dgx_ge_rect_equal(cuts_over, dgx_ge_rect(all.x, all.y, all.w, (all.h + 1) / 2)));
+        }
+        cuts_asked = 99;
+        CHECK(dgx_ge_scene_actor_behind(scene, DGX_GE_BEHIND_UPPER) && cuts_asked == 99); /* behind nothing */
         /* an actor the scene did not take (of a layer in pixels, one too many) is not the one given before it */
         dgx_ge_scene_hides(scene, 1, some_cuts);
         cuts_given = 1, cuts_of[0] = (dgx_ge_cut_t){.box = dgx_ge_rect(0, 0, W, H)};

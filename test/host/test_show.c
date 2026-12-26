@@ -116,6 +116,16 @@ static void answered(const dgx_ge_pack_t *pack, dgx_ge_kinds_t *kinds)
             }
 }
 
+/* what hides an actor, for the test: what it was asked for last, and how many times */
+static unsigned hides_asked;
+static int      hides_times;
+static int      hides_none(const void *space, dgx_ge_rect_t body, unsigned what, dgx_ge_cut_t *cuts, int max)
+{
+    (void)space, (void)body, (void)cuts, (void)max;
+    hides_asked = what, ++hides_times;
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     size_t   size = 0;
@@ -163,6 +173,13 @@ int main(int argc, char **argv)
     dgx_ge_scene_actors_begin(scene);
     dgx_ge_show_items(&show, &pack, NULL, scene, placed, &show);
     CHECK(scene->actor_count == 1 && places == 2);
+    /* one whose script says it is behind something: the scene is told */
+    for (int layer = 0; layer < 2; ++layer) CHECK(dgx_ge_scene_hides(scene, layer, hides_none));
+    show.cast[0].behind = 9;
+    dgx_ge_scene_actors_begin(scene);
+    dgx_ge_show_items(&show, &pack, NULL, scene, NULL, NULL);
+    CHECK(scene->actor_count == 2 && hides_asked == 9 && hides_times == 1);
+    show.cast[0].behind = 0;
 
     /* the end at 2000; a skip ends it too */
     CHECK(dgx_ge_show_play(&show, 2000, NULL, NULL) && show.over);

@@ -257,10 +257,13 @@ bool dgx_ge_scene_actor_behind(dgx_ge_scene_t *scene, unsigned what)
     const int   first = list->of[at][1] ? list->of[at][0] : list->count, room = DGX_GE_MAX_CUTS - first;
     int         n     = 0;
     scene->cuts->what = what;
+    const bool upper  = what & DGX_GE_BEHIND_UPPER;
+    what &= ~DGX_GE_BEHIND_UPPER;
     if (what) {
         /* all of the group: a child may reach out of its carrier */
         dgx_ge_rect_t body = item_place(&scene->actors[at]);
         for (int i = scene->group_start; i < scene->actor_count; ++i) body = dgx_ge_rect_union(body, item_place(&scene->actors[i]));
+        if (upper) body.h = (int16_t)((body.h + 1) / 2);
         if (!dgx_ge_rect_empty(body)) n = layer->hides_fn(layer->space, body, what, list->cuts + first, room);
     }
     const int kept = n < room ? n : room;

@@ -104,7 +104,8 @@ void dgx_ge_crowd_stop(dgx_ge_crowd_t *crowd);
 /* On to now: every actor moved on, born, gone, met; what it does not do itself, to say (NULL: nothing). */
 void dgx_ge_crowd_play(dgx_ge_crowd_t *crowd, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx);
 
-/* Its actors as they are, actors of this frame of a scene: their pictures of the pack, by the maps of their sets. False when the scene had no room for all. */
+/* Its actors as they are, actors of this frame of a scene: their pictures of the pack, by the maps of their sets, behind what their scripts say
+ * (dgx_ge_scene_actor_behind). False when the scene had no room for all. */
 bool dgx_ge_crowd_items(dgx_ge_crowd_t *crowd, const uint8_t *const *maps, dgx_ge_scene_t *scene);
 
 /* How many of a kind (a blob of the pack) live now; DGX_GE_CROWD_FREE: all of them. */

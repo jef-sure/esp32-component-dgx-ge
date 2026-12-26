@@ -145,6 +145,34 @@ oo::class create HITS {
     }
 }
 
+# what an actor is behind, by the names of this file: from a frame on, over a label too, until it is said again or the
+# script is over; a number that is none
+enum hider edge floor bars
+oo::class create BEHIND {
+    method climbs {} {
+        frame 1 100
+        behind edge bars
+        frame 2 100
+        behind -upper floor
+        frame 3 100
+        goto Hangs
+    }
+    method Hangs {} {
+        frame 4 100
+        behind
+        frame 5 100
+        behind 0 7
+        frame 6 100
+        behind -upper
+        frame 7 100
+        behind bars
+        frame 8 100
+    }
+    method stands {} {frame 9 100}
+    method past {} {behind 1; frame 1 100; behind 8; frame 2 100}
+    method below {} {behind -1; frame 1 100}
+}
+
 # shots of Tcl: their picture, fall, mask and hits; one that does nothing
 oo::class create DART {
     method flies {} {masks 2; accel 0 100; hit 2 -damage 3 -event hit 1; hit 2 -damage 7 -recoil poke 1 4; frame 8 100}

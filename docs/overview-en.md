@@ -589,11 +589,12 @@ dgx_ge_scene_show_actor(scene, &hero, LAYER_ACTORS, &pack, map_of, &hero_picture
 It reads the picture the actor shows from the pack, puts it where the actor
 stands with the picture's own offset (`image_dx` forward and `image_dy`
 down, of the actor's axes, so mirrored and turned as it faces), mirrors it
-by `flip` and turns it by `turn`, takes the table of the picture's set, and adds it as an actor of this
-frame. It returns `false` when the actor shows no picture or the scene has
-no room. Each actor shown in a frame needs a `dgx_image_t` of its own.
-`dgx_ge_item_actor` fills an item the same way without adding it, so the
-game can change something first (another set's colors, say), and
+by `flip` and turns it by `turn`, takes the table of the picture's set, and
+adds it as an actor of this frame, behind what its script says (`behind`,
+section 2.6). It returns `false` when the actor shows no picture or the
+scene has no room. Each actor shown in a frame needs a `dgx_image_t` of its
+own. `dgx_ge_item_actor` fills an item the same way without adding it, so
+the game can change something first (another set's colors, say), and
 `dgx_ge_item_picture` puts any picture of the pack into an item.
 
 #### The set and the actors
@@ -817,6 +818,12 @@ piece. The number given to `dgx_ge_scene_actor_behind` is a set of bits, and
 `"for": [0, 2]` makes a box hide only from an actor behind bit 0 or bit 2:
 so one floor can hide less of a hero whose hands still lie on it.
 
+An actor with a script says it there, `behind edge`, and the game has
+nothing to do ([animation-en.md, 9](animation-en.md#9-touching-and-hitting)).
+The number is in `hero.behind`, for a game that shows its actors itself. With
+`DGX_GE_BEHIND_UPPER` in it, only what lies over the upper half of the actor
+hides it: one who hangs by a floor is not cut by the floor under its feet.
+
 What hides need not be a box. A **piece** of a tile with `hides` hides by its
 points: where its picture has a color the actor is not seen, where it is
 transparent the actor is. So a person walks behind the bars of a gate, and
@@ -830,10 +837,10 @@ the gate:
 ```
 
 Nothing of the tile is drawn again for this: the hidden points of the actor
-are simply left out, its children's too. A game with a rule of its own gives `dgx_ge_scene_hides` its own
-function, which may call `dgx_ge_space_hides` and change what it is asked or
-what it answers. All the actors of a frame have 16 such boxes and
-pieces together.
+are simply left out, its children's too. A game with a rule of its own gives
+`dgx_ge_scene_hides` its own function, which may call `dgx_ge_space_hides`
+and change what it is asked or what it answers. All the actors of a frame
+have 16 such boxes and pieces together.
 
 ### 2.7. Actors and scripts
 
@@ -897,6 +904,7 @@ one is in [animation-en.md](animation-en.md), every command with its limits in
 | `velocity 40 0`, `accel 0 400` | speed and acceleration: flying, falling |
 | `signal 3`, `sound 1` | tell the game; play a sound |
 | `masks BODY TIP` | which masks are active now |
+| `behind edge` | what of the tiles covers him now: the edge he climbs over (2.6) |
 | `hit TIP -damage 3 -event hurt BODY` | what my mask `TIP` does when it meets another's `BODY` |
 | `set hp 3`, `incr hp -1` | change a param; a variable of the game: `incr ::game(score) 10` |
 | `if`, `while`, `for`, `foreach` | Tcl's own: choose, repeat |

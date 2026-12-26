@@ -62,5 +62,7 @@ bool dgx_ge_scene_show_actor(dgx_ge_scene_t *scene, const dgx_ge_actor_t *actor,
                              dgx_image_t *image)
 {
     dgx_ge_item_t item = {.layer = (uint8_t)layer};
-    return dgx_ge_item_actor(&item, actor, pack, maps, image) && dgx_ge_scene_actor(scene, &item);
+    if (!dgx_ge_item_actor(&item, actor, pack, maps, image) || !dgx_ge_scene_actor(scene, &item)) return false;
+    if (actor->behind) dgx_ge_scene_actor_behind(scene, actor->behind);
+    return true;
 }

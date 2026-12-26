@@ -127,6 +127,12 @@ static inline void dgx_ge_orient_back(unsigned o, int w, int h, int u, int v, in
     *row = dgx_ge_orient_y_back(o) ? h - 1 - v : v;
 }
 
+/*
+ * Besides what an actor is behind, for dgx_ge_scene_actor_behind: only what lies over the upper half of it hides it, the
+ * whole of that; a floor over its head, not the one its feet hang down to.
+ */
+#define DGX_GE_BEHIND_UPPER 0x100u
+
 #ifdef __cplusplus
 }
 #endif

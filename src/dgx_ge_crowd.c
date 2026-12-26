@@ -324,7 +324,8 @@ bool dgx_ge_crowd_items(dgx_ge_crowd_t *c, const uint8_t *const *maps, dgx_ge_sc
         item.map = m->image.format == 1 || !maps || set < 0 ? NULL : maps[set];
         /* one of 1 bit: in a color of its set, as the frame has it */
         if (m->image.format == 1 && item.color >= 1 && item.color <= 15 && maps && set >= 0 && maps[set]) item.color = maps[set][item.color - 1];
-        all &= dgx_ge_scene_actor(scene, &item);
+        if (!dgx_ge_scene_actor(scene, &item)) all = false;
+        else if (m->actor.behind) dgx_ge_scene_actor_behind(scene, m->actor.behind);
     }
     return all;
 }

@@ -209,6 +209,16 @@ static bool games_item(const dgx_ge_pack_t *pack, const uint8_t *const *map_of, 
     return true;
 }
 
+/* what hides an actor, for the test: what it was asked for last, and how many times */
+static unsigned hides_asked;
+static int      hides_times;
+static int      hides_none(const void *space, dgx_ge_rect_t body, unsigned what, dgx_ge_cut_t *cuts, int max)
+{
+    (void)space, (void)body, (void)cuts, (void)max;
+    hides_asked = what, ++hides_times;
+    return 0;
+}
+
 static void test_items(const dgx_ge_pack_t *pack)
 {
     dgx_screen_t    lcd   = display_of(320, 240);
@@ -282,6 +292,15 @@ static void test_items(const dgx_ge_pack_t *pack)
     dgx_image_t images[3];
     CHECK(dgx_ge_scene_show_actor(scene, &a, 0, pack, map_of, &images[0]) && dgx_ge_scene_show_actor(scene, &a, 0, pack, map_of, &images[1]));
     CHECK(!dgx_ge_scene_show_actor(scene, &a, 0, pack, map_of, &images[2]) && scene->actor_count == 2);
+    /* what its script says it is behind goes to the scene with it; shown all the same on a layer where nothing hides */
+    CHECK(dgx_ge_scene_hides(scene, 1, hides_none));
+    dgx_ge_scene_actors_begin(scene);
+    CHECK(dgx_ge_scene_show_actor(scene, &a, 1, pack, map_of, &images[0]) && hides_times == 0);
+    a.behind = 6 | DGX_GE_BEHIND_UPPER;
+    CHECK(dgx_ge_scene_show_actor(scene, &a, 1, pack, map_of, &images[1]) && hides_asked == 6 && hides_times == 1);
+    dgx_ge_scene_actors_begin(scene);
+    CHECK(dgx_ge_scene_show_actor(scene, &a, 0, pack, map_of, &images[0]) && hides_times == 1);
+    a.behind = 0;
     a.image = -1;
     dgx_ge_scene_actors_begin(scene);
     CHECK(!dgx_ge_scene_show_actor(scene, &a, 0, pack, map_of, &images[0]) && scene->actor_count == 0); /* nothing to show */

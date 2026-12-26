@@ -14,6 +14,12 @@ as `^0.13.1` need not change it: the registry gives the newer one.
   `dgx_ge_scene_actor_behind()` says in which frames the actor is behind them. A game
   with a rule of its own gives a function of its own. Chapter 2.6 of
   `docs/overview-en.md` has an example.
+- A command for scripts, `behind`: the script of a climb says from which frame the hero
+  is behind the edge (`behind edge`), and the game needs no table of frames for it. It
+  holds until the next `behind` or the end of the script. With `-upper` the floor under
+  the feet of a hero who hangs does not hide him. `dgx_ge_scene_show_actor()`, a crowd
+  and a show tell the scene; a game that gives its actors to the scene itself passes on
+  `actor.behind`. Chapter 9 of `docs/animation-en.md` has an example.
 - A piece of a tile hides by its points (`hides` of the piece): a person behind the bars
   of a gate is seen between them, and the bars that hide move with the gate.
 - `dgx_ge_item_draw_cut()` draws an item with such cuts left out.

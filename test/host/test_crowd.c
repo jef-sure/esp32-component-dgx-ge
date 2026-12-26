@@ -46,6 +46,17 @@ static void heard(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, 
     if (what == DGX_GE_ANIM_SOUND) ++sounds;
 }
 
+/* what hides an actor, for the test: all of it; what it was asked for last, and how many times */
+static unsigned hides_asked;
+static int      hides_times;
+static int      hides_all(const void *space, dgx_ge_rect_t body, unsigned what, dgx_ge_cut_t *cuts, int max)
+{
+    (void)space;
+    hides_asked = what, ++hides_times;
+    if (max > 0) cuts[0] = (dgx_ge_cut_t){.box = body};
+    return 1;
+}
+
 int main(int argc, char **argv)
 {
     size_t   size = 0;
@@ -137,6 +148,16 @@ int main(int argc, char **argv)
     CHECK(dgx_ge_crowd_items(&c, maps, scene) && scene->actor_count == dgx_ge_crowd_count(&c, DGX_GE_CROWD_FREE));
     for (int i = 0; i < scene->actor_count; ++i) CHECK(scene->actors[i].layer == 1 && scene->actors[i].map == hero_map);
     CHECK(scene->actors[0].key == scene->actors[0].y);
+    /* one whose script says it is behind something is hidden by it, the others are not */
+    CHECK(dgx_ge_scene_hides(scene, 1, hides_all));
+    dgx_ge_actor_t *behind = NULL;
+    for (int i = 0; i < c.places && !behind; ++i)
+        if (c.members[i].kind != DGX_GE_CROWD_FREE && c.members[i].actor.image >= 0) behind = &c.members[i].actor;
+    CHECK(behind);
+    behind->behind = 5 | DGX_GE_BEHIND_UPPER;
+    dgx_ge_scene_actors_begin(scene);
+    CHECK(dgx_ge_crowd_items(&c, maps, scene) && hides_asked == 5 && hides_times == 1);
+    behind->behind = 0;
     dgx_ge_scene_t *small = dgx_ge_scene_create(frame, 2, 0, 1);
     dgx_ge_scene_actors_begin(small);
     CHECK(!dgx_ge_crowd_items(&c, maps, small) && small->actor_count == 1); /* no room for all */

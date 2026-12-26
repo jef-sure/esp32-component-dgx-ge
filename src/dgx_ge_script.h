@@ -170,6 +170,9 @@ bool dgx_ge_actor_tcl_its(dgx_tcl_str_t name, dgx_tcl_number_t *v);
 /* The masks of collisions active from now, a bit each; the hits said before are no more. */
 void dgx_ge_actor_tcl_masks(dgx_ge_actor_t *a, uint16_t masks);
 
+/* What of the tiles it is behind from now, bits 0..7 and DGX_GE_BEHIND_UPPER; until the script ends. */
+void dgx_ge_actor_tcl_behind(dgx_ge_actor_t *a, uint16_t what);
+
 /* Contacts with the terrain looked for from now, or not; the event sent at one going in, 0xFF none. */
 void dgx_ge_actor_tcl_contact(dgx_ge_actor_t *a, bool on, uint8_t event);
 

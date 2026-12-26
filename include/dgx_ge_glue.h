@@ -52,7 +52,10 @@ bool dgx_ge_item_picture(dgx_ge_item_t *item, const dgx_ge_pack_t *pack, const u
  */
 bool dgx_ge_item_actor(dgx_ge_item_t *item, const dgx_ge_actor_t *actor, const dgx_ge_pack_t *pack, const uint8_t *const *maps, dgx_image_t *image);
 
-/* The same, as an actor of this frame of the scene on a layer (dgx_ge_scene_actor); false when it shows nothing or there is no room. */
+/*
+ * The same, as an actor of this frame of the scene on a layer (dgx_ge_scene_actor), behind what its script says
+ * (dgx_ge_scene_actor_behind); false when it shows nothing or there is no room.
+ */
 bool dgx_ge_scene_show_actor(dgx_ge_scene_t *scene, const dgx_ge_actor_t *actor, int layer, const dgx_ge_pack_t *pack, const uint8_t *const *maps,
                              dgx_image_t *image);
 

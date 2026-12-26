@@ -201,6 +201,7 @@ typedef struct dgx_ge_actor {
     struct dgx_ge_actor *items[DGX_GE_ANIM_CARRIED];
     struct dgx_ge_actor *holder;  /* a thing in a hand: whose, NULL free */
     uint8_t              held_at; /* at which of the holder's points */
+    uint16_t             behind;  /* what its script says it is behind (behind): bits 0..7, with them DGX_GE_BEHIND_UPPER; for dgx_ge_scene_actor_behind */
     int32_t              x, y;   /* in 1/256 of a pixel of the scene */
     int32_t              vx, vy; /* 1/256 of a pixel a second */
     int32_t              ax, ay; /* 1/256 of a pixel a second a second */

@@ -85,7 +85,8 @@ void dgx_ge_show_backdrop(dgx_ge_show_t *show, const dgx_ge_pack_t *pack, const 
  */
 typedef bool (*dgx_ge_show_place_fn)(const dgx_ge_actor_t *actor, int kind, dgx_ge_item_t *item, void *ctx);
 
-/* Its actors as they are, actors of this frame of a scene: as the game places them (place; NULL: their pictures of the pack, at their places). */
+/* Its actors as they are, actors of this frame of a scene: as the game places them (place; NULL: their pictures of the pack, at their places),
+ * behind what their scripts say (dgx_ge_scene_actor_behind). */
 void dgx_ge_show_items(dgx_ge_show_t *show, const dgx_ge_pack_t *pack, const uint8_t *const *maps, dgx_ge_scene_t *scene, dgx_ge_show_place_fn place,
                        void *ctx);
 

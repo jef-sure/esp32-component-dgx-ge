@@ -332,12 +332,12 @@ dgx_tcl_status_t dgx_ge_tcl_path(dgx_tcl_call_t *call, dgx_tcl_proc_t x, dgx_tcl
     return DGX_TCL_OK;
 }
 
-/* masks by their numbers, 0..15, as a bit each */
-DGX_GE_STEP static bool mask_bits(dgx_tcl_call_t *call, const char *name, dgx_tcl_ints_t list, uint16_t *bits)
+/* numbers 0..top, 15 at most, as a bit each */
+DGX_GE_STEP static bool bits_of(dgx_tcl_call_t *call, const char *name, dgx_tcl_ints_t list, int top, uint16_t *bits)
 {
     *bits = 0;
     for (uint32_t i = 0; i < list.count; ++i) {
-        if (!within(call, name, list.items[i], 0, 15)) return false;
+        if (!within(call, name, list.items[i], 0, top)) return false;
         *bits |= (uint16_t)(1u << list.items[i]);
     }
     return true;
@@ -348,8 +348,18 @@ DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_masks(dgx_tcl_call_t *call, dgx_tcl_ints
     uint16_t         bits;
     dgx_tcl_status_t end;
     if (!begins(call, "masks", &end)) return end;
-    if (!mask_bits(call, "masks: mask", list, &bits)) return DGX_TCL_ERROR;
+    if (!bits_of(call, "masks: mask", list, 15, &bits)) return DGX_TCL_ERROR;
     dgx_ge_actor_tcl_masks(call->owner, bits);
+    return DGX_TCL_OK;
+}
+
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_behind(dgx_tcl_call_t *call, bool upper, dgx_tcl_ints_t of)
+{
+    uint16_t         bits;
+    dgx_tcl_status_t end;
+    if (!begins(call, "behind", &end)) return end;
+    if (!bits_of(call, "behind: what hides it", of, 7, &bits)) return DGX_TCL_ERROR;
+    dgx_ge_actor_tcl_behind(call->owner, (uint16_t)(bits | (bits && upper ? DGX_GE_BEHIND_UPPER : 0)));
     return DGX_TCL_OK;
 }
 
@@ -505,7 +515,7 @@ DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_hit(dgx_tcl_call_t *call, int32_t m, int
     dgx_tcl_status_t end;
 
     if (!begins(call, "hit", &end)) return end;
-    if (!within(call, "hit: mask", m, 0, 15) || !mask_bits(call, "hit: mask", on, &bits) || !within(call, "hit: -damage", damage, INT16_MIN, INT16_MAX) ||
+    if (!within(call, "hit: mask", m, 0, 15) || !bits_of(call, "hit: mask", on, 15, &bits) || !within(call, "hit: -damage", damage, INT16_MIN, INT16_MAX) ||
         !named_event(call, "hit: -event", event, &sent) || !named_event(call, "hit: -recoil", recoil, &back))
         return DGX_TCL_ERROR;
     if (!bits) return dgx_tcl_errorf(call, "hit: mask %d on what?", (int)m);

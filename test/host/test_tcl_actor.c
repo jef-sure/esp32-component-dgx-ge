@@ -2036,6 +2036,40 @@ static void hits_of_step(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char 
     errors = 0;
 }
 
+/*
+ * What the actor is behind holds from the frame after the word, over a label too, until the script says it again, begins
+ * again or gives way to another; behind nothing there is no half to look over. A number past the 8 bits is an error, and
+ * what was said before it stays.
+ */
+static void behind_until_said(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *procs)
+{
+    static const char *const names[]  = {"climbs", "stands", "past", "below"};
+    static const uint16_t    behind[] = {0, 5, 2 | DGX_GE_BEHIND_UPPER, 2 | DGX_GE_BEHIND_UPPER, 0, 129, 0, 4};
+    static const uint8_t     rules[]  = {EV_HIT, 0, 1 + 1, DGX_GE_WHEN_NOW};
+    dgx_ge_anim_t            kind;
+    dgx_ge_actor_t           a;
+
+    kind_of(&kind, tcl, unit, procs, "BEHIND", names, 4, (test_kind_t){.rules = rules, .rule_count = 1, .events = EV_COUNT});
+    errors = 0;
+    dgx_ge_actor_start(&a, &kind, 0, 0, 0, 0);
+    for (uint32_t t = 0; t < 1600; t += 100) {
+        dgx_ge_actor_advance(&a, t, NULL, NULL);
+        CHECK(a.image == (int)(t / 100 % 8) + 1 && a.behind == behind[t / 100 % 8]);
+    }
+    /* led out by an event at once: before everything again */
+    CHECK(a.behind == 4);
+    dgx_ge_actor_event(&a, EV_HIT, 1510, NULL, NULL);
+    CHECK(a.script == 1 && a.image == 9 && a.behind == 0);
+    CHECK(errors == 0);
+    dgx_ge_actor_start(&a, &kind, 2, 0, 0, 0);
+    dgx_ge_actor_advance(&a, 100, NULL, NULL);
+    CHECK(errors == 1 && !strncmp(last_error, "behind: ", 8) && a.holding && a.image == 1 && a.behind == 2);
+    dgx_ge_actor_start(&a, &kind, 3, 0, 0, 0);
+    dgx_ge_actor_advance(&a, 0, NULL, NULL);
+    CHECK(errors == 2 && !strncmp(last_error, "behind: ", 8) && a.holding && a.behind == 0);
+    errors = 0;
+}
+
 /* the scripts of BITER and BITTEN: where an event of the pack leads is 1 past its number */
 enum { BITE_STAND, BITE_STOPPED, BITE_STRUCK, BITE_POKED, BITE_SCRIPTS };
 
@@ -3042,6 +3076,7 @@ static void link_and_load(const char *path, const char *procs, const char *big, 
     cell_lives();
     cell_lives_saved();
     hits_of_step(&tcl, &unit, procs);
+    behind_until_said(&tcl, &unit, procs);
     hit_event_of_another(&tcl, &unit, procs, pack);
     shot_of_tcl(&tcl, &unit, procs);
     game_vars(&tcl, &unit, procs);

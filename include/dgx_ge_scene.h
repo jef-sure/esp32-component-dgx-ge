@@ -186,9 +186,11 @@ bool dgx_ge_scene_actor_child(dgx_ge_scene_t *scene, const dgx_ge_item_t *item, 
 
 /*
  * The actor given last, its children too, is behind what hides it there: a person climbing over the edge of a floor,
- * or fallen off it, is seen only where the floor does not cover them. what: what they are behind, bits the game and its
- * tiles agree on (for of a tile's hides); 0: before all of it again. The game says so in the frames it is so, as an
- * actor on the floor stands before the same edge. Nothing else is drawn for it, and only the actor is cut.
+ * or fallen off it, is seen only where the floor does not cover them. what: what they are behind, bits 0..7 that the
+ * game and its tiles agree on (for of a tile's hides); 0: before all of it again. With DGX_GE_BEHIND_UPPER only what
+ * lies over the upper half of them hides them. The game says so in the frames it is so, as an actor on the floor stands
+ * before the same edge; or its script does (the command behind), and the game gives actor->behind here. Nothing else is
+ * drawn for it, and only the actor is cut.
  * False when there is no actor, its layer has nothing that hides, or it is hidden by more than there is room for,
  * DGX_GE_MAX_CUTS for all the actors of a frame: the first of them are cut then.
  */
