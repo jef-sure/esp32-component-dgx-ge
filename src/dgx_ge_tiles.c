@@ -129,7 +129,8 @@ bool dgx_ge_tileset_open(dgx_ge_tileset_t *set, const dgx_ge_pack_t *pack, const
         for (unsigned k = 0; ok && k < 5; ++k) ok = expr_whole(set, u16_at(set->body_table + i * BODY_BYTES + 8 + 2 * k));
     for (unsigned i = 0; ok && i < set->hides; ++i) {
         const uint8_t *r = set->hide_table + i * HIDE_BYTES;
-        ok               = u16_at(r) < set->tiles && expr_whole(set, u16_at(r + 12)) && (uint32_t)u16_at(r + 16) + r[18] <= set->conds;
+        ok               = u16_at(r) < set->tiles && expr_whole(set, u16_at(r + 12)) && (uint32_t)u16_at(r + 16) + r[18] <= set->conds &&
+             (u16_at(r + 6) || u16_at(r + 8) < set->pieces) && (!i || u16_at(r) >= u16_at(r - HIDE_BYTES));
     }
     for (unsigned i = 0; ok && i < set->conds; ++i) {
         const uint8_t *r = set->cond_table + i * COND_BYTES;
@@ -1138,23 +1139,40 @@ int dgx_ge_grid_hides(const dgx_ge_grid_t *g, dgx_ge_rect_t body, unsigned what,
     int left, top, right, bottom, n = 0;
     dgx_ge_grid_cell_at(g, body.x, body.y, &left, &top);
     dgx_ge_grid_cell_at(g, body.x + body.w - 1, body.y + body.h - 1, &right, &bottom);
-    for (int row = top; row <= bottom; ++row)
-        for (int col = left; col <= right; ++col) {
+    /* those of the cells around too: they may reach into the next one */
+    for (int row = top - 1; row <= bottom + 1; ++row)
+        for (int col = left - 1; col <= right + 1; ++col) {
             const cell_t cell = cell_of(g, col, row);
             if (!cell.tile) continue;
+            /* they lie by the number of their tile: the first of this one */
+            unsigned i = 0, end = set->hides;
+            while (i < end) {
+                const unsigned mid = (i + end) / 2;
+                if (u16_at(set->hide_table + mid * HIDE_BYTES) + 1 < cell.tile) i = mid + 1;
+                else end = mid;
+            }
             cell_expr_t e;
-            cell_expr(&e, cell);
-            /* they lie by the number of their tile */
-            for (unsigned i = 0; i < set->hides; ++i) {
+            for (bool first = true; i < set->hides; ++i) {
                 const uint8_t *r = set->hide_table + i * HIDE_BYTES;
-                if (u16_at(r) + 1 < cell.tile) continue;
-                if (u16_at(r) + 1 > cell.tile) break;
+                if (u16_at(r) + 1 != cell.tile) break;
                 if (r[14] && !(r[14] & what)) continue;
-                const int           w = u16_at(r + 6), h = u16_at(r + 8);
-                const dgx_ge_rect_t box = dgx_ge_rect(g->x + col * set->cell_w + (int16_t)u16_at(r + 2),
-                                                      g->y + (row + 1) * set->cell_h + (int16_t)u16_at(r + 4) - h, w, h);
-                if (!dgx_ge_rect_overlap(box, body) || (u16_at(r + 12) != NO_EXPR && !value_of(set, u16_at(r + 12), &e)) || !around_holds(g, col, row, r)) continue;
-                if (n < max) cuts[n] = (dgx_ge_cut_t){box, (int8_t)r[10], (int8_t)r[11]};
+                dgx_ge_cut_t cut = {.run = (int8_t)r[10], .rise = (int8_t)r[11]};
+                const int    w = u16_at(r + 6), h = u16_at(r + 8);
+                if (w) {
+                    cut.box = dgx_ge_rect(g->x + col * set->cell_w + (int16_t)u16_at(r + 2), g->y + (row + 1) * set->cell_h + (int16_t)u16_at(r + 4) - h, w, h);
+                    if (!dgx_ge_rect_overlap(cut.box, body)) continue;
+                    if (first) cell_expr(&e, cell), first = false;
+                    if ((u16_at(r + 12) != NO_EXPR && !value_of(set, u16_at(r + 12), &e)) || !around_holds(g, col, row, r)) continue;
+                } else {
+                    /* a piece, h its number: as it is laid now; a fill hides by the whole of its box */
+                    dgx_ge_item_t item;
+                    if (!piece_item(g, col, row, cell, (unsigned)h, g->now_ms, &item)) continue;
+                    if (item.flags & DGX_GE_ITEM_FILL) cut.box = item.clip;
+                    else cut.box = dgx_ge_image_box(item.image, item.x, item.y, 0);
+                    if (!(item.flags & DGX_GE_ITEM_FILL)) cut.image = item.image;
+                    if (!dgx_ge_rect_overlap(cut.box, body)) continue;
+                }
+                if (n < max) cuts[n] = cut;
                 ++n;
             }
         }

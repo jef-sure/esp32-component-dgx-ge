@@ -117,6 +117,37 @@ static inline bool dgx_ge_item_same(const dgx_ge_item_t *a, const dgx_ge_item_t 
 }
 
 /*
+ * What hides a part of an actor behind it: a box, whole or with one slanted side, the edge of a floor seen at an angle;
+ * or the points of a picture that are not 0, the bars of a gate.
+ * The slanted side begins at a corner of the box and goes run points across in rise rows, into the box: run over 0 it is
+ * the left side, under 0 the right one; rise over 0 it goes up from the bottom row, under 0 down from the top one. The
+ * k-th row from there, 0 the first, hides from k * |run| / |rise| points in, rounded down. run or rise 0: the whole box.
+ *
+ * image: a picture of 1, 4 or 8 bits as it is, not mirrored, not turned, its top left at that of the box, the box as
+ * large as it; there run and rise say nothing. The scene keeps the pointer until the next frame is drawn. NULL: the box.
+ */
+typedef struct {
+    dgx_ge_rect_t box;
+    int8_t        run, rise;
+    const dgx_image_t *image;
+} dgx_ge_cut_t;
+
+/* What a cut hides of row y: the points from *x0 up to *x1, not that one (of a picture, those among them that are not 0); false when nothing of it. */
+static inline bool dgx_ge_cut_row(const dgx_ge_cut_t *cut, int y, int *x0, int *x1)
+{
+    const int down = y - cut->box.y;
+    if (down < 0 || down >= cut->box.h) return false;
+    *x0 = cut->box.x, *x1 = cut->box.x + cut->box.w;
+    if (cut->run && cut->rise && !cut->image) {
+        const int row = cut->rise > 0 ? cut->box.h - 1 - down : down;
+        const int in  = row * (cut->run > 0 ? cut->run : -cut->run) / (cut->rise > 0 ? cut->rise : -cut->rise);
+        if (cut->run > 0) *x0 += in;
+        else *x1 -= in;
+    }
+    return *x0 < *x1;
+}
+
+/*
  * An item drawn into a screen of 8 bits (the frame's canvas, a strip of it): its origin at x, y of that screen, its
  * fill or card over box, all of it cut by clip (both in that screen's pixels); a repeated picture laid over the clip.
  */
@@ -124,7 +155,7 @@ void dgx_ge_item_draw(dgx_screen_t *into, const dgx_ge_item_t *item, int x, int 
 
 /*
  * The same item with what count cuts hide left out (at most DGX_GE_MAX_CUTS), the cuts in that screen's pixels moved by
- * dx, dy: rows alike are drawn at once, those along a slanted side one by one.
+ * dx, dy: rows alike are drawn at once (a wall, upright bars), others one by one.
  */
 #define DGX_GE_MAX_CUTS 16
 void dgx_ge_item_draw_cut(dgx_screen_t *into, const dgx_ge_item_t *item, int x, int y, dgx_ge_rect_t box, dgx_ge_rect_t clip, const dgx_ge_cut_t *cuts,

@@ -123,24 +123,47 @@ void dgx_ge_item_draw_colors(dgx_screen_t *into, const dgx_ge_item_t *item, int 
     item_draw(into, item, x, y, box, clip, lut, table);
 }
 
-/* What is seen of row y between left and right (not that one), cuts taken out: spans of x, from and to, in their order; how many. */
-static int seen_in_row(const dgx_ge_cut_t *cuts, int count, int dx, int y, int left, int right, int16_t spans[][2])
+/* The first run of points a cut hides in row y at left or after it, before end: from *from up to *to; false when none. */
+static bool next_hidden(const dgx_ge_cut_t *cut, int y, int left, int end, int *from, int *to)
 {
-    int n = 0;
-    while (left < right) {
+    int x0, x1;
+    if (!dgx_ge_cut_row(cut, y, &x0, &x1)) return false;
+    if (x0 < left) x0 = left;
+    const dgx_image_t *im = cut->image;
+    if (im) {
+        const int py = y - cut->box.y, x = cut->box.x;
+        if (x1 > end) x1 = end;
+        while (x0 < x1 && !pixel_of(im, x0 - x, py)) ++x0;
+        const int first = x0;
+        while (x0 < x1 && pixel_of(im, x0 - x, py)) ++x0;
+        x1 = x0, x0 = first;
+    }
+    *from = x0, *to = x1;
+    return x0 < x1 && x0 < end;
+}
+
+/* What is seen of a row: the spans of x, from and to, in their order, and where the look for them ended, there being no more room. */
+#define SPANS 12
+typedef struct {
+    int     count, end;
+    int16_t of[SPANS][2];
+} seen_t;
+
+/* What is seen of row y between left and right (not that one), what the cuts hide taken out. */
+static void seen_in_row(const dgx_ge_cut_t *cuts, int count, int dx, int y, int left, int right, seen_t *seen)
+{
+    seen->count = 0;
+    while (left < right && seen->count < SPANS) {
         /* where the next hidden point is; a run of them may be of several cuts */
         int from = right, to = right;
         for (int i = 0; i < count; ++i) {
             int x0, x1;
-            if (!dgx_ge_cut_row(&cuts[i], y, &x0, &x1)) continue;
-            x0 += dx, x1 += dx;
-            if (x1 <= left || x0 >= from) continue;
-            from = x0 > left ? x0 : left, to = x1;
+            if (next_hidden(&cuts[i], y, left - dx, from - dx, &x0, &x1)) from = x0 + dx, to = x1 + dx;
         }
-        if (from > left) spans[n][0] = (int16_t)left, spans[n][1] = (int16_t)from, ++n;
+        if (from > left) seen->of[seen->count][0] = (int16_t)left, seen->of[seen->count][1] = (int16_t)from, ++seen->count;
         left = to;
     }
-    return n;
+    seen->end = left;
 }
 
 void dgx_ge_item_draw_cut(dgx_screen_t *into, const dgx_ge_item_t *item, int x, int y, dgx_ge_rect_t box, dgx_ge_rect_t clip, const dgx_ge_cut_t *cuts,
@@ -152,14 +175,24 @@ void dgx_ge_item_draw_cut(dgx_screen_t *into, const dgx_ge_item_t *item, int x, 
         return;
     }
     const dgx_ge_rect_t r = dgx_ge_rect_intersect(box, clip);
-    int16_t             spans[2][DGX_GE_MAX_CUTS + 1][2]; /* of the rows gathered, and of the next one */
-    int                 of = 0, n = 0, top = r.y;
+    seen_t              rows[2]; /* of the rows gathered, and of the next one */
+    int                 of = 0, top = r.y;
+    rows[of].count = 0;
     for (int row = r.y; row <= r.y + r.h; ++row) {
-        const bool end  = row == r.y + r.h;
-        const int  next = end ? 0 : seen_in_row(cuts, count, dx, row - dy, r.x, r.x + r.w, spans[!of]);
-        if (!end && row > top && next == n && !memcmp(spans[0], spans[1], (size_t)n * sizeof(spans[0][0]))) continue;
-        for (int i = 0; i < n; ++i)
-            dgx_ge_item_draw(into, item, x, y, box, dgx_ge_rect(spans[of][i][0], top, spans[of][i][1] - spans[of][i][0], row - top));
-        of = !of, n = next, top = row;
+        seen_t *now = &rows[of], *next = &rows[!of];
+        next->count = 0;
+        if (row < r.y + r.h) {
+            seen_in_row(cuts, count, dx, row - dy, r.x, r.x + r.w, next);
+            /* a row of more spans than there is room for: drawn by itself, but the last of them */
+            while (next->end < r.x + r.w) {
+                for (int i = 0; i < next->count; ++i)
+                    dgx_ge_item_draw(into, item, x, y, box, dgx_ge_rect(next->of[i][0], row, next->of[i][1] - next->of[i][0], 1));
+                seen_in_row(cuts, count, dx, row - dy, next->end, r.x + r.w, next);
+            }
+            if (row > top && next->count == now->count && !memcmp(next->of, now->of, (size_t)now->count * sizeof(now->of[0]))) continue;
+        }
+        for (int i = 0; i < now->count; ++i)
+            dgx_ge_item_draw(into, item, x, y, box, dgx_ge_rect(now->of[i][0], top, now->of[i][1] - now->of[i][0], row - top));
+        of = !of, top = row;
     }
 }

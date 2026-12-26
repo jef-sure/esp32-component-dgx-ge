@@ -44,6 +44,11 @@ static int          some_cuts(const void *space, dgx_ge_rect_t body, unsigned wh
 static bool hidden_by(const dgx_ge_cut_t *c, int x, int y)
 {
     if (x < c->box.x || y < c->box.y || x >= c->box.x + c->box.w || y >= c->box.y + c->box.h) return false;
+    if (c->image) {
+        const int at = x - c->box.x, bits = c->image->format, row = (c->image->width * bits + 7) / 8;
+        const int byte = c->image->data[(y - c->box.y) * row + at * bits / 8];
+        return bits == 8 ? byte != 0 : bits == 4 ? (at % 2 ? byte & 15 : byte >> 4) != 0 : (byte >> (7 - at % 8) & 1) != 0;
+    }
     if (!c->rise || !c->run) return true;
     const int row = c->rise > 0 ? c->box.y + c->box.h - 1 - y : y - c->box.y;
     const int in  = c->run > 0 ? x - c->box.x : c->box.x + c->box.w - 1 - x;
@@ -324,20 +329,33 @@ int main(void)
      * changed, and comes out as one drawn anew.
      */
     {
-        static uint8_t full_px[6 * 9];
+        static uint8_t full_px[6 * 9], comb_px[4 * 7], bars_px[5 * 6], spots_px[7 * 5];
         memset(full_px, 0xFF, sizeof full_px);
         const dgx_image_t big = {.width = 11, .height = 9, .origin_x = 3, .origin_y = 8, .format = DGX_IMAGE_1BPP, .data = full_px};
+        const dgx_image_t broad = {.width = 31, .height = 9, .origin_x = 15, .origin_y = 8, .format = DGX_IMAGE_1BPP, .data = full_px};
+        /* pictures that hide by their points: every other one of a row, bars alike in every row, spots of 0 and 1..3 */
+        for (size_t i = 0; i < sizeof comb_px; ++i) comb_px[i] = i / 4 % 2 ? 0xAA : 0x55;
+        for (size_t i = 0; i < sizeof bars_px; ++i) bars_px[i] = i % 5 == 1 ? 0x12 : i % 5 == 4 ? 0x30 : 0;
+        for (size_t i = 0; i < sizeof spots_px; ++i) spots_px[i] = (uint8_t)item_roll(4);
+        const dgx_image_t masks[3] = {{.width = 29, .height = 7, .format = DGX_IMAGE_1BPP, .data = comb_px},
+                                      {.width = 9, .height = 6, .format = DGX_IMAGE_4BPP, .data = bars_px},
+                                      {.width = 7, .height = 5, .format = DGX_IMAGE_8BPP, .data = spots_px}};
         dgx_ge_scene_reset(scene, 0);
         CHECK(!dgx_ge_scene_actor_behind(scene, 1)); /* no actor yet */
         CHECK(dgx_ge_scene_hides(scene, 1, some_cuts));
         for (int round = 0; round < 400; ++round) {
             const int      n = item_roll(5);
-            dgx_ge_item_t  who = {.image = &big, .x = (int16_t)(8 + item_roll(16)), .y = (int16_t)(8 + item_roll(8)), .layer = 1, .color = 3,
+            dgx_ge_item_t  who = {.image = item_roll(4) ? &big : &broad, .x = (int16_t)(8 + item_roll(16)), .y = (int16_t)(8 + item_roll(8)), .layer = 1, .color = 3,
                                   .flags = item_roll(2) ? DGX_GE_BLIT_FLIP_X : 0, .turn = (uint8_t)item_roll(4)};
             cuts_given = n;
             for (int i = 0; i < n; ++i)
                 cuts_of[i] = (dgx_ge_cut_t){dgx_ge_rect(item_roll(28), item_roll(14), 1 + item_roll(14), 1 + item_roll(8)), (int8_t)(item_roll(7) - 3),
                                             (int8_t)(item_roll(5) - 2)};
+            for (int i = 0; i < n; ++i) {
+                if (item_roll(2)) continue;
+                const dgx_image_t *by = &masks[item_roll(3)];
+                cuts_of[i]            = (dgx_ge_cut_t){.box = dgx_ge_rect(item_roll(28) - 4, item_roll(14) - 2, by->width, by->height), .image = by};
+            }
             if (round % 3 == 2) who.clip = dgx_ge_rect(item_roll(20), item_roll(10), 12, 6);
             dgx_ge_item_t child = dgx_ge_item_child(&who, &sq, blue, 5, -3);
             const bool    behind = round % 5 != 4, early = item_roll(2);
@@ -374,10 +392,20 @@ int main(void)
             dgx_ge_scene_draw(scene);
             CHECK((frame->dirty_count != 0) == (k != 1));
         }
+        /* as much hidden by another picture: drawn again */
+        for (int k = 0; k < 3; ++k) {
+            cuts_of[0] = (dgx_ge_cut_t){.box = dgx_ge_rect(12, 6, 6, 4), .image = k ? &masks[1] : &masks[2]};
+            dgx_ge_scene_actors_begin(scene);
+            dgx_ge_scene_actor(scene, &still);
+            dgx_ge_scene_actor_behind(scene, 1);
+            frame->dirty_count = 0;
+            dgx_ge_scene_draw(scene);
+            CHECK((frame->dirty_count != 0) == (k != 2));
+        }
         /* the origin moved: the cuts go with it, nothing is drawn */
         frame->dirty_count = 0;
         CHECK(dgx_ge_scene_shift(scene, 256, 256));
-        cuts_of[0].box = dgx_ge_rect(12 - 256, 6 - 256, 6, 4);
+        cuts_of[0].box = dgx_ge_rect(12 - 256, 6 - 256, 6, 4); /* the picture too */
         dgx_ge_scene_actors_begin(scene);
         dgx_ge_scene_actor(scene, &(dgx_ge_item_t){.image = &big, .x = 12 - 256, .y = 12 - 256, .layer = 1, .color = 3});
         dgx_ge_scene_actor_behind(scene, 1);

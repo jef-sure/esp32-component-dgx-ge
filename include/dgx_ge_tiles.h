@@ -55,7 +55,9 @@ extern "C" {
  *
  * What of a tile hides an actor behind it (hides) is told apart from its pieces: boxes, a side of one slanted as the
  * edge of a floor is drawn, there where the neighbours of the cell are so (around) or an expression says (when). They
- * draw nothing: an actor the game says is behind them (dgx_ge_scene_actor_behind) is cut by them.
+ * draw nothing: an actor the game says is behind them (dgx_ge_scene_actor_behind) is cut by them. A piece may hide so
+ * too, by its points that are not 0, wherever its rules lay it: the bars of a gate let down by its modifier (one on a card too: its card
+ * hides nothing); a fill hides by the whole of it.
  *
  * A cell is laid in steps. A piece has its step, and may be laid with
  * another cell than its own: the right edge of a floor, laid when the grid
@@ -96,7 +98,8 @@ extern "C" {
  *             masks it holds, a bit a mask number; 0: every one); an opening is one of them (for 0)
  *   hides     20 bytes each, in version 11 alone, whose header has 2 bytes more, how many of them: the tile (from 0),
  *             dx, dy, w, h (as those of a body, numbers), its slant (run, rise: dgx_ge_cut_t), the expression of when,
- *             for (what it hides from, a bit each; 0: every one), its conditions (first, how many) as a piece has them
+ *             for (what it hides from, a bit each; 0: every one), its conditions (first, how many) as a piece has them;
+ *             w 0: a piece that hides, h its number among those of the set, and only for besides. By the number of their tile
  */
 #define DGX_GE_TILES_MAGIC   0x53544744u /* "DGTS" */
 #define DGX_GE_TILES_VERSION 11u /* and 10, a set none of whose tiles hides an actor */
@@ -424,8 +427,8 @@ typedef struct {
 dgx_ge_rect_t dgx_ge_space_clip(const void *space, dgx_ge_rect_t body, int feet_x, int feet_y, bool inside);
 
 /*
- * What of the tiles hides a body behind it: the hides of the cells its box touches, those that lie over it, in points
- * of the scene; those beyond the grid too, as outside gives them. what: what the body is behind, bits (for of the
+ * What of the tiles hides a body behind it: the hides of the cells its box touches and of those around them, that lie
+ * over it, in points of the scene; those beyond the grid too, as outside gives them. what: what the body is behind, bits (for of the
  * hides; one of no for hides from all). Writes max of them, gives how many there are.
  */
 int dgx_ge_grid_hides(const dgx_ge_grid_t *g, dgx_ge_rect_t body, unsigned what, dgx_ge_cut_t *cuts, int max);

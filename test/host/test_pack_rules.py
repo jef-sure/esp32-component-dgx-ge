@@ -738,7 +738,7 @@ def hiding(*hides, **more):
     pack = Pack("T")
     hero = pack.add_set("hero", [(255, 255, 255)])
     pack.add_image("one", hero, 1, 1, [1], 1)
-    pack.add_tileset("TILES", 8, 8, [{"name": "plain", "pieces": []}, {"name": "tile", "pieces": [], "hides": list(hides), **more}], ["back"], TILE_FIELDS)
+    pack.add_tileset("TILES", 8, 8, [{"name": "plain", "pieces": []}, {"name": "tile", "hides": list(hides), **{"pieces": [], **more}}], ["back"], TILE_FIELDS)
     return dict(pack.blobs)["TILES"]
 
 
@@ -758,6 +758,14 @@ for what, one, said_words in (
         ("never", {"w": 4, "h": 3, "when": "$lo > 15"}, ("tile tile", "never")),
         ("a word there is not", {"w": 4, "h": 3, "slope": [2, 1]}, ("tile tile", "slope"))):
     refused(f"tiles that hide, {what}", lambda: hiding(one), said_words)
+# a piece that hides by its points: a record of its number, of no width, after the boxes of its tile
+bars = hiding({"w": 8, "h": 3}, pieces=[{"image": 0, "slot": 0}, {"image": 0, "slot": 0, "hides": [1, 2]}, {"image": 0, "slot": 0, "hides": True}])
+check(struct.unpack_from("<HH", bars, 4)[0] == 11 and struct.unpack_from("<H", bars, 28)[0] == 3 and
+      [struct.unpack("<HhhHHbbHBBHBB", bars[at:len(bars) + at + 20]) for at in (-40,)] == [(1, 0, 0, 0, 1, 0, 0, 0xFFFF, 6, 0, 0, 0, 0)] and
+      struct.unpack("<HhhHHbbHBBHBB", bars[-20:]) == (1, 0, 0, 0, 2, 0, 0, 0xFFFF, 0, 0, 0, 0, 0), "pieces that hide")
+check(hiding(pieces=[{"image": 0, "slot": 0, "hides": False}]) == hiding(pieces=[{"image": 0, "slot": 0}]), "a piece that says it hides nothing")
+refused("a piece that hides from a kind there is not", lambda: hiding(pieces=[{"image": 0, "slot": 0, "hides": [8]}]), ("tile tile", "hides", "0..7"))
+refused("a piece that hides from what is no list", lambda: hiding(pieces=[{"image": 0, "slot": 0, "hides": "bars"}]), ("tile tile", "hides", "bars"))
 
 refused("tiles, a body never there", lambda: tiles_of(bodies=[{"w": 8, "h": "$lo", "when": "$lo > 15"}]), ("a body", "never"))
 

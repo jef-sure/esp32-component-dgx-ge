@@ -290,11 +290,11 @@ int main(void)
     const uint8_t    *blob = dgx_ge_pack_blob(&pack, TEST_BLOB_TILES, &n);
     dgx_ge_tileset_t  tiles;
     CHECK(blob && dgx_ge_tileset_open(&tiles, &pack, blob, n));
-    CHECK(tiles.cell_w == 8 && tiles.cell_h == 8 && tiles.tiles == 15 && tiles.slots == 2 && tiles.bodies == 6 && tiles.pieces == 13);
+    CHECK(tiles.cell_w == 8 && tiles.cell_h == 8 && tiles.tiles == 16 && tiles.slots == 2 && tiles.bodies == 6 && tiles.pieces == 17);
     uint16_t kind;
     uint8_t  solid;
     CHECK(dgx_ge_tile_info(&tiles, TEST_TILES_TILE_FLOOR, &kind, &solid) && kind == 6 && solid == DGX_GE_SOLID_TOP);
-    CHECK(!dgx_ge_tile_info(&tiles, 0, &kind, &solid) && !dgx_ge_tile_info(&tiles, 16, &kind, &solid)
+    CHECK(!dgx_ge_tile_info(&tiles, 0, &kind, &solid) && !dgx_ge_tile_info(&tiles, 17, &kind, &solid)
 );
     /* the tiles draw with pictures of both sets, and there are no others */
     CHECK(dgx_ge_tileset_uses_set(&tiles, TEST_SET_HERO) && dgx_ge_tileset_uses_set(&tiles, TEST_SET_WIDE));
@@ -746,6 +746,19 @@ int main(void)
         cells[4] = 0;
         const dgx_ge_space_t of = {&g, 6, 0};
         CHECK(dgx_ge_space_hides(&of, body, 1, cuts, 4) == 2);
+        /* bars, by their pieces: where a piece is now, by its points, one on a card too; a fill, its whole box; a piece may lie in the next cell */
+        const dgx_ge_rect_t wide = dgx_ge_rect(100, 50, 32, 24);
+        cells[5]                 = TEST_TILES_TILE_BARS;
+        CHECK(dgx_ge_grid_hides(&g, wide, 1u << 2, cuts, 4) == 3);
+        CHECK(cuts[0].image && cuts[0].image->width == 3);
+        CHECK(dgx_ge_rect_equal(cuts[0].box, dgx_ge_rect(109, 64, 3, 2)) && !cuts[0].rise);
+        CHECK(cuts[1].image && cuts[1].image->width == 9 && dgx_ge_rect_equal(cuts[1].box, dgx_ge_rect(112, 64, 9, 2)));
+        CHECK(!cuts[2].image && dgx_ge_rect_equal(cuts[2].box, dgx_ge_rect(108, 58, 3, 2)));
+        CHECK(dgx_ge_grid_hides(&g, wide, 1u << 0, cuts, 4) == 1 && cuts[0].box.w == 9);     /* the one that hides from all */
+        CHECK(dgx_ge_grid_hides(&g, dgx_ge_rect(117, 60, 3, 8), 1, cuts, 4) == 1);           /* in the next cell alone */
+        CHECK(dgx_ge_grid_hides(&g, dgx_ge_rect(121, 60, 3, 8), 1, cuts, 4) == 0);
+        mods[5] = 3;
+        CHECK(dgx_ge_grid_hides(&g, wide, 1u << 2, cuts, 4) == 2 && cuts[0].box.y == 61);    /* raised; the fill is not there */
     }
 
     /*

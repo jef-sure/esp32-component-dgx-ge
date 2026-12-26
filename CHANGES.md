@@ -11,12 +11,14 @@
   `dgx_ge_scene_actor_behind()` says in which frames the actor is behind them. A game
   with a rule of its own gives a function of its own. Chapter 2.6 of
   `docs/overview-en.md` has an example.
+- A piece of a tile hides by its points (`hides` of the piece): a person behind the bars
+  of a gate is seen between them, and the bars that hide move with the gate.
 - `dgx_ge_item_draw_cut()` draws an item with such cuts left out.
 
 A tileset that hides nothing is packed byte for byte as before. One that does has a new
-version of its format, which 0.9.0 does not read. On an
-ESP32 a scene takes 36 bytes of RAM more and a tileset 4; the first
-`dgx_ge_scene_hides()` of a scene takes 340 bytes and 4 for each actor it has room for.
+version of its format, which 0.9.0 does not read. On an ESP32 a scene takes 36 bytes of
+RAM more and a tileset 4; the first `dgx_ge_scene_hides()` of a scene takes 532 bytes and
+4 for each actor it has room for.
 
 ## 0.9.0 - 2026-12-26
 

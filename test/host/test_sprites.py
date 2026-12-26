@@ -128,12 +128,14 @@ sp.add_tileset = lambda name, w, h, tiles, *rest, **more: given.append(tiles) or
 sp.add_sprites(os.path.join(out, "seen.json"))
 hidden = copy.deepcopy(seen)
 hidden["tilesets"][0]["tiles"][0]["hides"] = [{"dx": 0, "dy": -3, "w": 16, "h": 13, "slant": [2, 1], "around": {"left": "empty"}, "for": [1]}]
+hidden["tilesets"][0]["tiles"][0]["pieces"][0]["hides"] = [2]
 with open(os.path.join(out, "hides.json"), "w") as f:
     json.dump(hidden, f)
 hp = Pack("H")
 hp.add_sprites(os.path.join(out, "hides.json"))
 hides = dict(hp.blobs)["SEEN"]
-check(struct.unpack_from("<H", hides, 4)[0] == 11 and struct.unpack("<HhhHHbb", hides[-20:-8]) == (0, 0, -3, 16, 13, 2, 1), "what hides, as the editor's file says")
+check(struct.unpack_from("<H", hides, 4)[0] == 11 and struct.unpack("<HhhHHbb", hides[-40:-28]) == (0, 0, -3, 16, 13, 2, 1) and
+      struct.unpack("<HhhHHbbHB", hides[-20:-5]) == (0, 0, 0, 0, 0, 0, 0, 0xFFFF, 4), "what hides, as the editor's file says")
 check(given and [t.get("seen_as") for t in given[0]] == [None, "floor"], f"seen_as from the editor {given and [t.get('seen_as') for t in given[0]]}")
 # a frame named in the pack by the editor (packName): the picture, and the pieces that name its file, take that name
 named = copy.deepcopy(seen)

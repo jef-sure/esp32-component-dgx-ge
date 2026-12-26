@@ -121,7 +121,7 @@ void dgx_ge_scene_space(dgx_ge_scene_t *scene, int layer, dgx_ge_space_fn fn, co
 
 /*
  * What hides the actors of a layer that are behind it (dgx_ge_scene_actor_behind), looked for in the space given to
- * dgx_ge_scene_space; NULL none. The first of a scene takes a little RAM: 340 bytes and 4 for each actor it holds.
+ * dgx_ge_scene_space; NULL none. The first of a scene takes a little RAM: 532 bytes and 4 for each actor it holds.
  * False without it.
  */
 bool dgx_ge_scene_hides(dgx_ge_scene_t *scene, int layer, dgx_ge_hides_fn fn);

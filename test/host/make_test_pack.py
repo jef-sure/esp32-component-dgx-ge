@@ -98,6 +98,14 @@ pack.add_tileset("TILES", 8, 8, [
         {"dx": 0, "dy": 0, "w": 8, "h": 2, "around": {"left": "empty"}},
         {"dx": 4, "dy": -4, "w": 4, "h": 4, "slant": [-1, -1], "for": [1], "when": "$mod < 4"},
     ]},
+    # bars: a piece raised by its modifier that hides by its points who is behind 2; one on a card, laid with the cell on
+    # the right, that hides from all; a fill, there while the modifier is under 2, behind 2; and one that hides nothing
+    {"name": "bars", "kind": 18, "pieces": [
+        {"image": four, "dx": 1, "dy": "-$mod", "slot": 1, "hides": [2]},
+        {"image": one, "dx": 8, "dy": 0, "slot": 1, "draw": "card", "with": "right", "hides": True},
+        {"draw": "fill", "size": [3, 2], "dx": 0, "dy": -6, "slot": 1, "when": "$mod < 2", "hides": [2]},
+        {"image": four, "dx": 4, "dy": 0, "slot": 0},
+    ]},
 ], ["back", "front"], fields={"shift": ("variant", 0, 4), "mark": ("variant", 4, 2)})
 # expressions of the bits of a cell, a tile each: test_tiles.c works each out by itself in every cell
 pack.add_tileset("ANSWERS", 8, 8, [

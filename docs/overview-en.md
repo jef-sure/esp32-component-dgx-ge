@@ -817,10 +817,23 @@ piece. The number given to `dgx_ge_scene_actor_behind` is a set of bits, and
 `"for": [0, 2]` makes a box hide only from an actor behind bit 0 or bit 2:
 so one floor can hide less of a hero whose hands still lie on it.
 
+What hides need not be a box. A **piece** of a tile with `hides` hides by its
+points: where its picture has a color the actor is not seen, where it is
+transparent the actor is. So a person walks behind the bars of a gate, and
+as the piece says where it is by its modifier, the bars that hide go up with
+the gate:
+
+```python
+{"name": "gate", "pieces": [
+    {"image": bars, "dx": 0, "dy": "-$mod", "slot": 0, "hides": [1]},   # hides an actor behind bit 1; True: behind anything
+]}
+```
+
 Nothing more is drawn for this: the hidden points of the actor are simply
 left out. A game with a rule of its own gives `dgx_ge_scene_hides` its own
 function, which may call `dgx_ge_space_hides` and change what it is asked or
-what it answers. All the actors of a frame have 16 such boxes together.
+what it answers. All the actors of a frame have 16 such boxes and
+pieces together.
 
 ### 2.7. Actors and scripts
 

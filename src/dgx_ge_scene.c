@@ -325,7 +325,7 @@ static bool same_cuts(const struct dgx_ge_scene_cuts *cuts, int i)
     if (was[1] != is[1]) return false;
     for (int k = 0; k < is[1]; ++k) {
         const dgx_ge_cut_t *a = &cuts->shown.cuts[was[0] + k], *b = &cuts->now.cuts[is[0] + k];
-        if (!dgx_ge_rect_equal(a->box, b->box) || a->run != b->run || a->rise != b->rise) return false;
+        if (!dgx_ge_rect_equal(a->box, b->box) || a->run != b->run || a->rise != b->rise || a->image != b->image) return false;
     }
     return true;
 }
