@@ -826,15 +826,24 @@ hides it: one who hangs by a floor is not cut by the floor under its feet.
 
 What hides need not be a box. A **piece** of a tile with `hides` hides by its
 points: where its picture has a color the actor is not seen, where it is
-transparent the actor is. So a person walks behind the bars of a gate, and
+transparent the actor is. So a person is seen between the bars of a gate, and
 as the piece says where it is by its modifier, the bars that hide go up with
 the gate:
 
 ```python
 {"name": "gate", "pieces": [
-    {"image": bars, "dx": 0, "dy": "-$mod", "slot": 0, "hides": [1]},   # hides an actor behind bit 1; True: behind anything
+    {"image": bars, "dx": 0, "dy": "-$mod", "slot": 0, "hides": ["here"]},   # hides who stands in this cell
 ]}
 ```
+
+`"here"` is for whoever has their feet in the cell of the tile. Neither a
+script nor the game says anything for it; `dgx_ge_scene_hides`, called once,
+is enough. One who stands in the next cell is before the bars, even where
+they touch. The feet are the middle of the bottom of the picture, or of the
+body (`clip` of an actor with `DGX_GE_ITEM_OPEN_SPACE`), moved by `feet_dx`.
+Numbers may stand in place of `"here"` or beside it: `"hides": [1]` hides an
+actor behind bit 1, and `"hides": True` one behind anything at all. The `for`
+of a box takes the same.
 
 Nothing of the tile is drawn again for this: the hidden points of the actor
 are simply left out, its children's too. A game with a rule of its own gives

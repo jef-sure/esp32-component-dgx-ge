@@ -1067,11 +1067,13 @@ class Pack:
         as drawn for the rest; opening: a box as a body is ({dx, dy, w, h, when}), what an actor gone into it (up the
         stairs behind a door, DGX_GE_ITEM_INSIDE) is seen through;
         numbers or expressions of mod, variant and fields, as dx, dy of a piece;
-        hides: what of the tile hides an actor behind it, once the game says it is behind (dgx_ge_scene_actor_behind): a list
+        hides: what of the tile hides an actor behind it, once the game says it is behind (dgx_ge_scene_actor_behind), or
+        one who stands in its cell: a list
         of {dx, dy, w, h, slant, for, when, around}: a box as a body is, of numbers; slant: [run, rise], one side of it
         slanted, run points across in rise rows, into the box: run over 0 the left side, under 0 the right one, rise over 0
         up from the bottom, under 0 down from the top ([2, 1]: the left edge of a floor that goes two right a row up); for:
-        what the actor is behind (numbers 0..7 the game gives as bits; none: anything); when: an expression; around: as of a
+        what the actor is behind (numbers 0..7 the game gives as bits; none: anything), and "here": who has their feet in
+        the cell of the tile, whatever the game says; when: an expression; around: as of a
         piece, there only where the neighbours are so; a piece of the tile may hide by itself too, see hides below; a piece stands
         by its origin at the bottom-left point of the cell moved by dx, dy, in a
         slot: a layer the scene says which of its own. A piece is a tuple
@@ -1096,7 +1098,8 @@ class Pack:
                                  color, or a rectangle of its color alone (size: [w, h], its bottom-left at dx, dy; no picture)
           color: n | (set, n)    of a card, a silhouette or a fill: 0 the paper of the frame, n the color n of its own
                                  set or of another; n may be an expression
-          hides: [n..] | True    an actor that is behind n (as for of the tile's hides; True: behind anything) is hidden by
+          hides: [n..] | True    an actor that is behind n (as for of the tile's hides, "here" too: ["here"] for the bars
+                                 of a gate one stands in; True: behind anything) is hidden by
                                  the points of this picture that are not 0, where the grid lays the piece now; by all of a
                                  fill. A piece the grid leaves out hides nothing
 
@@ -1283,13 +1286,14 @@ class Pack:
                                       with_side, pc.get("step", 0), draw, color_set, color, pick_e, color_e, fill_w, fill_h, when_e)
                 count += 1
 
-        def behind_of(numbers, where):
-            if not isinstance(numbers, (list, tuple)):
-                raise ValueError(f"{where}: {numbers}: a list of numbers 0..7")
-            for m in numbers:
-                if not isinstance(m, int) or m not in range(8):
-                    raise ValueError(f"{where}: for {m}, 0..7")
-            return sum({1 << m for m in numbers})
+        def behind_of(those, where):
+            """What it hides from: the bits of the numbers, and 1 when who stands in the cell is among them ("here")."""
+            if not isinstance(those, (list, tuple)):
+                raise ValueError(f"{where}: {those}: a list of numbers 0..7 and \"here\"")
+            for m in those:
+                if m != "here" and (not isinstance(m, int) or m not in range(8)):
+                    raise ValueError(f"{where}: for {m}, 0..7 or \"here\"")
+            return sum({1 << m for m in those if m != "here"}), int("here" in those)
 
         hides, at = bytearray(), 0
         for number, t in enumerate(tiles):
@@ -1309,7 +1313,7 @@ class Pack:
                 slant = one.get("slant") or (0, 0)
                 if one.get("slant") and not (isinstance(slant, (list, tuple)) and len(slant) == 2 and all(isinstance(v, int) and 0 < abs(v) <= 127 for v in slant)):
                     raise ValueError(f"{where}: slant {slant}: [run, rise], points across in so many rows, 1..127 or -1..-127 each")
-                held = behind_of(one["for"] if one.get("for") is not None else [], where)
+                held, here = behind_of(one["for"] if one.get("for") is not None else [], where)
                 when_e = 0xFFFF
                 if one.get("when") is not None:
                     always, when_e = offset_of(one["when"], where)
@@ -1320,13 +1324,13 @@ class Pack:
                     if side not in sides:
                         raise ValueError(f"{where}: no side {side}")
                     conds += condition(side, what, where)
-                hides += struct.pack("<HhhHHbbHBBHBB", number, dx, dy, w, h, *slant, when_e, held, 0, cond_first, len(conds) // 6 - cond_first, 0)
+                hides += struct.pack("<HhhHHbbHBBHBB", number, dx, dy, w, h, *slant, when_e, held, here, cond_first, len(conds) // 6 - cond_first, 0)
             for i, pc in enumerate(t["pieces"]):
                 # a piece that hides by its points: True from all, or the numbers of what
                 what = pc.get("hides") if isinstance(pc, dict) else None
                 if what:
-                    held = 0 if what is True else behind_of(what, f"tileset {name}: tile {t['name']}: a piece that hides")
-                    hides += struct.pack("<HhhHHbbHBBHBB", number, 0, 0, 0, at + i, 0, 0, 0xFFFF, held, 0, 0, 0, 0)
+                    held, here = (0, 0) if what is True else behind_of(what, f"tileset {name}: tile {t['name']}: a piece that hides")
+                    hides += struct.pack("<HhhHHbbHBBHBB", number, 0, 0, 0, at + i, 0, 0, 0xFFFF, held, here, 0, 0, 0)
             at += len(t["pieces"])
         if len(exprs) > 0x7FFF:
             raise ValueError(f"tileset {name}: its expressions take {len(exprs)} bytes, 32767 at most: read fewer bits in them")

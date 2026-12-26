@@ -103,6 +103,7 @@ static void find_hide_reach(dgx_ge_tileset_t *set)
             x0 = dx + from_x + all.x, x1 = dx + to_x + all.x + all.w;
             y0 = dy + from_y + all.y, y1 = dy + to_y + all.y + all.h;
         }
+        set->hides_here |= r[15] & 1u;
         at_most(&set->hide_left, -x0, set->cell_w), at_most(&set->hide_right, x1 - set->cell_w, set->cell_w);
         at_most(&set->hide_up, -y0 - set->cell_h, set->cell_h), at_most(&set->hide_down, y1, set->cell_h);
     }
@@ -1181,11 +1182,15 @@ dgx_ge_rect_t dgx_ge_space_clip(const void *space, dgx_ge_rect_t body, int feet_
     return dgx_ge_grid_open_space(s->grid, body, feet_x, feet_y, s->depth, s->sides | (inside ? DGX_GE_SPACE_INSIDE : 0u));
 }
 
-int dgx_ge_grid_hides(const dgx_ge_grid_t *g, dgx_ge_rect_t body, unsigned what, dgx_ge_cut_t *cuts, int max)
+int dgx_ge_grid_hides(const dgx_ge_grid_t *g, dgx_ge_rect_t body, int feet_x, int feet_y, unsigned what, dgx_ge_cut_t *cuts, int max)
 {
     const dgx_ge_tileset_t *set = g->tileset;
-    if (!set || !set->hides || !what || dgx_ge_rect_empty(body)) return 0;
-    int left, top, right, bottom, n = 0;
+    dgx_ge_rect_t           half = body; /* what hides by what it is behind lies over this */
+    if (what & DGX_GE_BEHIND_UPPER) half.h = (int16_t)((body.h + 1) / 2);
+    what &= ~DGX_GE_BEHIND_UPPER;
+    if (!set || !set->hides || (!what && !set->hides_here) || dgx_ge_rect_empty(body)) return 0;
+    int left, top, right, bottom, feet_col, feet_row, n = 0;
+    dgx_ge_grid_cell_at(g, feet_x, feet_y, &feet_col, &feet_row);
     dgx_ge_grid_cell_at(g, body.x, body.y, &left, &top);
     dgx_ge_grid_cell_at(g, body.x + body.w - 1, body.y + body.h - 1, &right, &bottom);
     /* those of the cells around too, as far as they reach out of their own */
@@ -1204,12 +1209,14 @@ int dgx_ge_grid_hides(const dgx_ge_grid_t *g, dgx_ge_rect_t body, unsigned what,
             for (bool first = true; i < set->hides; ++i) {
                 const uint8_t *r = set->hide_table + i * HIDE_BYTES;
                 if (u16_at(r) + 1 != cell.tile) break;
-                if (r[14] && !(r[14] & what)) continue;
+                const bool here = (r[15] & 1u) && col == feet_col && row == feet_row;
+                if (!here && !(r[14] || (r[15] & 1u) ? r[14] & what : what)) continue;
+                const dgx_ge_rect_t over = here ? body : half;
                 dgx_ge_cut_t cut = {.run = (int8_t)r[10], .rise = (int8_t)r[11]};
                 const int    w = u16_at(r + 6), h = u16_at(r + 8);
                 if (w) {
                     cut.box = dgx_ge_rect(g->x + col * set->cell_w + (int16_t)u16_at(r + 2), g->y + (row + 1) * set->cell_h + (int16_t)u16_at(r + 4) - h, w, h);
-                    if (!dgx_ge_rect_overlap(cut.box, body)) continue;
+                    if (!dgx_ge_rect_overlap(cut.box, over)) continue;
                     if (first) cell_expr(&e, cell), first = false;
                     if ((u16_at(r + 12) != NO_EXPR && !value_of(set, u16_at(r + 12), &e)) || !around_holds(g, col, row, r)) continue;
                 } else {
@@ -1222,7 +1229,7 @@ int dgx_ge_grid_hides(const dgx_ge_grid_t *g, dgx_ge_rect_t body, unsigned what,
                     if (item.flags & DGX_GE_ITEM_FILL) cut.box = item.clip;
                     else cut.box = dgx_ge_image_box(item.image, item.x, item.y, 0);
                     if (!(item.flags & DGX_GE_ITEM_FILL)) cut.image = item.image;
-                    if (!dgx_ge_rect_overlap(cut.box, body)) continue;
+                    if (!dgx_ge_rect_overlap(cut.box, over)) continue;
                 }
                 if (n < max) cuts[n] = cut;
                 ++n;
@@ -1231,9 +1238,9 @@ int dgx_ge_grid_hides(const dgx_ge_grid_t *g, dgx_ge_rect_t body, unsigned what,
     return n;
 }
 
-int dgx_ge_space_hides(const void *space, dgx_ge_rect_t body, unsigned what, dgx_ge_cut_t *cuts, int max)
+int dgx_ge_space_hides(const void *space, dgx_ge_rect_t body, int feet_x, int feet_y, unsigned what, dgx_ge_cut_t *cuts, int max)
 {
-    return space ? dgx_ge_grid_hides(((const dgx_ge_space_t *)space)->grid, body, what, cuts, max) : 0;
+    return space ? dgx_ge_grid_hides(((const dgx_ge_space_t *)space)->grid, body, feet_x, feet_y, what, cuts, max) : 0;
 }
 
 bool dgx_ge_grid_nearest(const dgx_ge_grid_t *g, int x, int y, int radius, dgx_ge_cell_fn fn, void *ctx, int *col, int *row, int *dx, int *dy)

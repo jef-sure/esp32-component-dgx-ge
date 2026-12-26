@@ -57,7 +57,8 @@ extern "C" {
  * edge of a floor is drawn, there where the neighbours of the cell are so (around) or an expression says (when). They
  * draw nothing: an actor the game says is behind them (dgx_ge_scene_actor_behind) is cut by them. A piece may hide so
  * too, by its points that are not 0, wherever its rules lay it: the bars of a gate let down by its modifier (one on a card too: its card
- * hides nothing); a fill hides by the whole of it.
+ * hides nothing); a fill hides by the whole of it. What hides may also ask where the actor stands and nothing else
+ * (here): the bars of a gate hide whoever has their feet in its cell, and the game says nothing.
  *
  * A cell is laid in steps. A piece has its step, and may be laid with
  * another cell than its own: the right edge of a floor, laid when the grid
@@ -98,7 +99,8 @@ extern "C" {
  *             masks it holds, a bit a mask number; 0: every one); an opening is one of them (for 0)
  *   hides     20 bytes each, in version 11 alone, whose header has 2 bytes more, how many of them: the tile (from 0),
  *             dx, dy, w, h (as those of a body, numbers), its slant (run, rise: dgx_ge_cut_t), the expression of when,
- *             for (what it hides from, a bit each; 0: every one), its conditions (first, how many) as a piece has them;
+ *             for (what it hides from, a bit each), 1 when it hides who stands in its cell too (this 0 and no bits: who is
+ *             behind anything), its conditions (first, how many) as a piece has them;
  *             w 0: a piece that hides, h its number among those of the set, and only for besides. By the number of their tile
  */
 #define DGX_GE_TILES_MAGIC   0x53544744u /* "DGTS" */
@@ -120,8 +122,9 @@ typedef struct {
     uint16_t             cell_w, cell_h, tiles, slots, pieces, conds, pictures, listed, expr_bytes, distinct, bodies, hides;
     const uint8_t       *table, *laid_table, *piece_table, *image_table, *picture_table, *cond_table, *list_table, *exprs, *body_table, *hide_table;
     dgx_image_t         *images; /* the distinct pictures, taken out of the pack when opened: the RAM of the set, a dgx_image_t each */
-    /* How far a change of the tile of a cell reaches, cells across and down: the sides its pieces are laid with and the rules of its neighbours (dgx_ge_grid_relay); found when opened. */
     uint8_t hide_left, hide_right, hide_up, hide_down; /* how many cells out of its own what hides may reach, to each side */
+    bool    hides_here; /* some of it hides who stands in its cell */
+    /* How far a change of the tile of a cell reaches, cells across and down: the sides its pieces are laid with and the rules of its neighbours (dgx_ge_grid_relay); found when opened. */
     uint8_t reach_x, reach_y;
 } dgx_ge_tileset_t;
 
@@ -429,13 +432,16 @@ dgx_ge_rect_t dgx_ge_space_clip(const void *space, dgx_ge_rect_t body, int feet_
 
 /*
  * What of the tiles hides a body behind it: the hides of the cells around it that lie over it, however far they reach, in
- * points of the scene; those beyond the grid too, as outside gives them. A piece hides only where the grid lays it (skip, steps, the cell it is laid with). what: what the body is behind, bits (for of the
- * hides; one of no for hides from all). Writes max of them, gives how many there are.
+ * points of the scene; those beyond the grid too, as outside gives them. A piece hides only where the grid lays it
+ * (skip, steps, the cell it is laid with). what: what the body is behind, bits (for of the hides; one of no for hides
+ * from any), with them DGX_GE_BEHIND_UPPER: these hide only when they lie over its upper half; 0 nothing. feet: the point
+ * it stands at: the hides of the cell of that point that are for who stands here (here) hide it whatever what says, all of
+ * the body asked about. Writes max of them, gives how many there are.
  */
-int dgx_ge_grid_hides(const dgx_ge_grid_t *g, dgx_ge_rect_t body, unsigned what, dgx_ge_cut_t *cuts, int max);
+int dgx_ge_grid_hides(const dgx_ge_grid_t *g, dgx_ge_rect_t body, int feet_x, int feet_y, unsigned what, dgx_ge_cut_t *cuts, int max);
 
 /* dgx_ge_grid_hides of a dgx_ge_space_t, as a scene asks it (dgx_ge_scene_hides). */
-int dgx_ge_space_hides(const void *space, dgx_ge_rect_t body, unsigned what, dgx_ge_cut_t *cuts, int max);
+int dgx_ge_space_hides(const void *space, dgx_ge_rect_t body, int feet_x, int feet_y, unsigned what, dgx_ge_cut_t *cuts, int max);
 
 /*
  * The terrain of a grid for points: an actor is taken as its origin. A game

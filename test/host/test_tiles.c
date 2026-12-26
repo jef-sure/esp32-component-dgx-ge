@@ -39,6 +39,8 @@ static void draw_cell(const dgx_ge_grid_t *g, int col, int row, int step, dgx_ge
     dgx_ge_scene_add(scene, &(dgx_ge_item_t){.image = &g->tileset->images[0], .x = 0, .y = 0, .layer = 1});
 }
 
+#define AWAY (-1000) /* the feet of one who stands in no cell of the grid */
+
 /* left of the grid: bars */
 static uint16_t bars_around(const dgx_ge_grid_t *g, int col, int row, uint8_t *mod, uint32_t *variant, void *ctx)
 {
@@ -297,11 +299,11 @@ int main(void)
     const uint8_t    *blob = dgx_ge_pack_blob(&pack, TEST_BLOB_TILES, &n);
     dgx_ge_tileset_t  tiles;
     CHECK(blob && dgx_ge_tileset_open(&tiles, &pack, blob, n));
-    CHECK(tiles.cell_w == 8 && tiles.cell_h == 8 && tiles.tiles == 17 && tiles.slots == 2 && tiles.bodies == 6 && tiles.pieces == 18);
+    CHECK(tiles.cell_w == 8 && tiles.cell_h == 8 && tiles.tiles == 18 && tiles.slots == 2 && tiles.bodies == 6 && tiles.pieces == 19);
     uint16_t kind;
     uint8_t  solid;
     CHECK(dgx_ge_tile_info(&tiles, TEST_TILES_TILE_FLOOR, &kind, &solid) && kind == 6 && solid == DGX_GE_SOLID_TOP);
-    CHECK(!dgx_ge_tile_info(&tiles, 0, &kind, &solid) && !dgx_ge_tile_info(&tiles, 18, &kind, &solid)
+    CHECK(!dgx_ge_tile_info(&tiles, 0, &kind, &solid) && !dgx_ge_tile_info(&tiles, 19, &kind, &solid)
 );
     /* the tiles draw with pictures of both sets, and there are no others */
     CHECK(dgx_ge_tileset_uses_set(&tiles, TEST_SET_HERO) && dgx_ge_tileset_uses_set(&tiles, TEST_SET_WIDE));
@@ -736,53 +738,74 @@ int main(void)
         dgx_ge_cut_t   cuts[4];
         const dgx_ge_rect_t body = dgx_ge_rect(104, 52, 8, 14); /* cells 0 and 1 of rows 0 and 1 */
         cells[5] = TEST_TILES_TILE_LEDGE;
-        CHECK(dgx_ge_grid_hides(&g, body, 1u << 0, cuts, 4) == 2);
+        CHECK(dgx_ge_grid_hides(&g, body, AWAY, AWAY, 1u << 0, cuts, 4) == 2);
         CHECK(dgx_ge_rect_equal(cuts[0].box, dgx_ge_rect(108, 60, 8, 4)) && cuts[0].run == 2 && cuts[0].rise == 1);
         CHECK(dgx_ge_rect_equal(cuts[1].box, dgx_ge_rect(108, 64, 8, 2)) && cuts[1].rise == 0);
-        CHECK(dgx_ge_grid_hides(&g, body, 0, cuts, 4) == 0);                                 /* behind nothing */
-        CHECK(dgx_ge_grid_hides(&g, dgx_ge_rect(104, 52, 4, 14), 1, cuts, 4) == 0);          /* not as far as its cell */
-        CHECK(dgx_ge_grid_hides(&g, dgx_ge_rect(104, 52, 8, 12), 1, cuts, 4) == 1);          /* over the lip */
-        CHECK(dgx_ge_grid_hides(&g, dgx_ge_rect(104, 52, 12, 14), 1u << 1, cuts, 4) == 3);   /* kind 1 has the strip too */
+        CHECK(dgx_ge_grid_hides(&g, body, AWAY, AWAY, 0, cuts, 4) == 0);                                 /* behind nothing */
+        CHECK(dgx_ge_grid_hides(&g, dgx_ge_rect(104, 52, 4, 14), AWAY, AWAY, 1, cuts, 4) == 0);          /* not as far as its cell */
+        CHECK(dgx_ge_grid_hides(&g, dgx_ge_rect(104, 52, 8, 12), AWAY, AWAY, 1, cuts, 4) == 1);          /* over the lip */
+        CHECK(dgx_ge_grid_hides(&g, dgx_ge_rect(104, 52, 12, 14), AWAY, AWAY, 1u << 1, cuts, 4) == 3);   /* kind 1 has the strip too */
         CHECK(dgx_ge_rect_equal(cuts[2].box, dgx_ge_rect(112, 58, 4, 4)) && cuts[2].run == -1 && cuts[2].rise == -1);
         mods[5] = 4;
-        CHECK(dgx_ge_grid_hides(&g, dgx_ge_rect(104, 52, 12, 14), 1u << 1, cuts, 4) == 2);
+        CHECK(dgx_ge_grid_hides(&g, dgx_ge_rect(104, 52, 12, 14), AWAY, AWAY, 1u << 1, cuts, 4) == 2);
         mods[5] = 0;
-        CHECK(dgx_ge_grid_hides(&g, dgx_ge_rect(104, 52, 12, 14), 1u << 1, cuts, 1) == 3);   /* how many there are, written as many as there is room for */
+        CHECK(dgx_ge_grid_hides(&g, dgx_ge_rect(104, 52, 12, 14), AWAY, AWAY, 1u << 1, cuts, 1) == 3);   /* how many there are, written as many as there is room for */
         cells[4] = TEST_TILES_TILE_BLOCK;
-        CHECK(dgx_ge_grid_hides(&g, body, 1, cuts, 4) == 0);                                 /* its left not empty */
+        CHECK(dgx_ge_grid_hides(&g, body, AWAY, AWAY, 1, cuts, 4) == 0);                                 /* its left not empty */
         cells[4] = 0;
         const dgx_ge_space_t of = {&g, 6, 0};
-        CHECK(dgx_ge_space_hides(&of, body, 1, cuts, 4) == 2);
+        CHECK(dgx_ge_space_hides(&of, body, AWAY, AWAY, 1, cuts, 4) == 2);
         /* bars, by their pieces: where a piece is now, by its points, one on a card too; a fill, its whole box; a piece may lie in the next cell */
         const dgx_ge_rect_t wide = dgx_ge_rect(100, 50, 32, 24);
         cells[5]                 = TEST_TILES_TILE_BARS;
-        CHECK(dgx_ge_grid_hides(&g, wide, 1u << 2, cuts, 4) == 3);
+        CHECK(dgx_ge_grid_hides(&g, wide, AWAY, AWAY, 1u << 2, cuts, 4) == 3);
         CHECK(cuts[0].image && cuts[0].image->width == 3);
         CHECK(dgx_ge_rect_equal(cuts[0].box, dgx_ge_rect(109, 64, 3, 2)) && !cuts[0].rise);
         CHECK(cuts[1].image && cuts[1].image->width == 9 && dgx_ge_rect_equal(cuts[1].box, dgx_ge_rect(112, 64, 9, 2)));
         CHECK(!cuts[2].image && dgx_ge_rect_equal(cuts[2].box, dgx_ge_rect(108, 58, 3, 2)));
-        CHECK(dgx_ge_grid_hides(&g, wide, 1u << 0, cuts, 4) == 1 && cuts[0].box.w == 9);     /* the one that hides from all */
-        CHECK(dgx_ge_grid_hides(&g, dgx_ge_rect(117, 60, 3, 8), 1, cuts, 4) == 1);           /* in the next cell alone */
-        CHECK(dgx_ge_grid_hides(&g, dgx_ge_rect(121, 60, 3, 8), 1, cuts, 4) == 0);
+        CHECK(dgx_ge_grid_hides(&g, wide, AWAY, AWAY, 1u << 0, cuts, 4) == 1 && cuts[0].box.w == 9);     /* the one that hides from all */
+        CHECK(dgx_ge_grid_hides(&g, dgx_ge_rect(117, 60, 3, 8), AWAY, AWAY, 1, cuts, 4) == 1);           /* in the next cell alone */
+        CHECK(dgx_ge_grid_hides(&g, dgx_ge_rect(121, 60, 3, 8), AWAY, AWAY, 1, cuts, 4) == 0);
         mods[5] = 3;
-        CHECK(dgx_ge_grid_hides(&g, wide, 1u << 2, cuts, 4) == 2 && cuts[0].box.y == 61);    /* raised; the fill is not there */
+        CHECK(dgx_ge_grid_hides(&g, wide, AWAY, AWAY, 1u << 2, cuts, 4) == 2 && cuts[0].box.y == 61);    /* raised; the fill is not there */
         /* a piece hides only where the grid lays it: not at a step left out, not laid with a cell beyond the grid, nor one of a cell there */
         g.skip = 1u << 0;
-        CHECK(dgx_ge_grid_hides(&g, wide, 1u << 2, cuts, 4) == 0);
+        CHECK(dgx_ge_grid_hides(&g, wide, AWAY, AWAY, 1u << 2, cuts, 4) == 0);
         g.skip = 0, cells[5] = 0, cells[7] = TEST_TILES_TILE_BARS;
-        CHECK(dgx_ge_grid_hides(&g, dgx_ge_rect(124, 50, 24, 24), 1u << 0, cuts, 4) == 0);
+        CHECK(dgx_ge_grid_hides(&g, dgx_ge_rect(124, 50, 24, 24), AWAY, AWAY, 1u << 0, cuts, 4) == 0);
         cells[7] = 0, g.outside = bars_around;
-        CHECK(dgx_ge_grid_hides(&g, dgx_ge_rect(90, 50, 30, 10), 1u << 2, cuts, 4) == 1 && cuts[0].box.x == 96); /* the card, laid with cell 0 */
+        CHECK(dgx_ge_grid_hides(&g, dgx_ge_rect(90, 50, 30, 10), AWAY, AWAY, 1u << 2, cuts, 4) == 1 && cuts[0].box.x == 96); /* the card, laid with cell 0 */
         g.outside = NULL;
         /* what reaches over several cells hides in each of them, wherever its expressions put it */
         dgx_ge_grid_t far = {.tileset = &tiles, .cells = cells, .mods = mods, .cols = 4, .rows = 3, .x = 100, .y = 50, .steps = 2};
         cells[10] = TEST_TILES_TILE_TREE;
-        CHECK(dgx_ge_grid_hides(&far, dgx_ge_rect(105, 48, 2, 2), 1u << 3, cuts, 4) == 1 && dgx_ge_rect_equal(cuts[0].box, dgx_ge_rect(104, 47, 20, 27)));
-        CHECK(dgx_ge_grid_hides(&far, dgx_ge_rect(124, 48, 2, 26), 1u << 3, cuts, 4) == 0);
+        CHECK(dgx_ge_grid_hides(&far, dgx_ge_rect(105, 48, 2, 2), AWAY, AWAY, 1u << 3, cuts, 4) == 1 && dgx_ge_rect_equal(cuts[0].box, dgx_ge_rect(104, 47, 20, 27)));
+        CHECK(dgx_ge_grid_hides(&far, dgx_ge_rect(124, 48, 2, 26), AWAY, AWAY, 1u << 3, cuts, 4) == 0);
         mods[10] = 15;
-        CHECK(dgx_ge_grid_hides(&far, dgx_ge_rect(116, 42, 3, 2), 1u << 3, cuts, 4) == 1 && cuts[0].image && cuts[0].box.y == 42);
+        CHECK(dgx_ge_grid_hides(&far, dgx_ge_rect(116, 42, 3, 2), AWAY, AWAY, 1u << 3, cuts, 4) == 1 && cuts[0].image && cuts[0].box.y == 42);
         mods[10] = 0, cells[10] = 0;
-        CHECK(dgx_ge_space_hides(NULL, wide, 1, cuts, 4) == 0); /* a layer of no space */
+        CHECK(dgx_ge_space_hides(NULL, wide, AWAY, AWAY, 1, cuts, 4) == 0); /* a layer of no space */
+        /*
+         * A gate hides who stands in its own cell, 108..115 x 58..65, whatever they are behind: by its bars alone, not
+         * who is in the next cell though the bars are over them too; its post, 2 wide, hides who is behind 1 as well,
+         * and is there once for one who is both.
+         */
+        cells[5] = TEST_TILES_TILE_GRATING;
+        CHECK(dgx_ge_grid_hides(&g, wide, 108, 58, 0, cuts, 4) == 2 && dgx_ge_grid_hides(&g, wide, 115, 65, 0, cuts, 4) == 2);
+        CHECK(dgx_ge_rect_equal(cuts[0].box, dgx_ge_rect(108, 58, 2, 8)) && !cuts[0].image && cuts[1].image && cuts[1].box.x == 108);
+        CHECK(dgx_ge_grid_hides(&g, wide, 107, 65, 0, cuts, 4) == 0 && dgx_ge_grid_hides(&g, wide, 116, 65, 0, cuts, 4) == 0);
+        CHECK(dgx_ge_grid_hides(&g, wide, 110, 57, 0, cuts, 4) == 0 && dgx_ge_grid_hides(&g, wide, 110, 66, 0, cuts, 4) == 0);
+        CHECK(dgx_ge_grid_hides(&g, wide, 116, 65, 1u << 1, cuts, 4) == 1 && dgx_ge_grid_hides(&g, wide, 110, 65, 1u << 1, cuts, 4) == 2);
+        CHECK(dgx_ge_grid_hides(&g, wide, 116, 65, 1u << 2, cuts, 4) == 0);
+        CHECK(dgx_ge_grid_hides(&g, dgx_ge_rect(111, 50, 4, 14), 110, 63, 0, cuts, 4) == 0); /* its bars are not over it */
+        /* only what lies over the upper half of a body hides it, the middle row in it; what hides who stands there, all of it */
+        const unsigned upper = DGX_GE_BEHIND_UPPER;
+        CHECK(dgx_ge_grid_hides(&g, dgx_ge_rect(104, 44, 8, 28), 104, 71, 1u << 1 | upper, cuts, 4) == 0);
+        CHECK(dgx_ge_grid_hides(&g, dgx_ge_rect(104, 44, 8, 29), 104, 72, 1u << 1 | upper, cuts, 4) == 1);
+        CHECK(dgx_ge_grid_hides(&g, dgx_ge_rect(104, 38, 8, 28), 108, 65, 1u << 1 | upper, cuts, 4) == 2);
+        cells[5] = TEST_TILES_TILE_BARS;
+        CHECK(dgx_ge_grid_hides(&g, wide, 110, 65, 0, cuts, 4) == 0 && dgx_ge_grid_hides(&g, wide, 110, 65, upper, cuts, 4) == 0); /* what hides from all does so from who is behind something */
+        cells[5] = 0;
     }
 
     /*

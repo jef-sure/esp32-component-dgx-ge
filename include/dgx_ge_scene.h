@@ -56,9 +56,11 @@ typedef dgx_ge_rect_t (*dgx_ge_space_fn)(const void *space, dgx_ge_rect_t body, 
 /*
  * What hides an actor that is behind something there (dgx_ge_space_hides of a grid of tiles, or the game's own): cuts
  * in points of the scene, max of them written, and how many there are. body: the box of its picture, its children with it;
- * what: what it is behind, bits of the game's, never 0.
+ * feet: the point it stands at, as for its open space; what: what it is behind, bits of the game's, with them
+ * DGX_GE_BEHIND_UPPER (only what lies over the upper half of body then, (h + 1) / 2 rows), or 0: asked for every actor of
+ * the layer, for what hides there without a word (here of a tile's hides).
  */
-typedef int (*dgx_ge_hides_fn)(const void *space, dgx_ge_rect_t body, unsigned what, dgx_ge_cut_t *cuts, int max);
+typedef int (*dgx_ge_hides_fn)(const void *space, dgx_ge_rect_t body, int feet_x, int feet_y, unsigned what, dgx_ge_cut_t *cuts, int max);
 
 typedef struct {
     int16_t         factor;   /* of the window, 256 = 1 */
@@ -121,8 +123,9 @@ static inline void dgx_ge_scene_layer_pixels(dgx_ge_scene_t *scene, int layer, b
 void dgx_ge_scene_space(dgx_ge_scene_t *scene, int layer, dgx_ge_space_fn fn, const void *space);
 
 /*
- * What hides the actors of a layer that are behind it (dgx_ge_scene_actor_behind), looked for in the space given to
- * dgx_ge_scene_space; NULL none. The first of a scene takes a little RAM: 540 bytes and 4 for each actor it holds.
+ * What hides the actors of a layer that are behind it (dgx_ge_scene_actor_behind) or stand in its cell, looked for in
+ * the space given to dgx_ge_scene_space; NULL none. The first of a scene takes a little RAM: 544 bytes and 4 for each
+ * actor it holds.
  * False without it.
  */
 bool dgx_ge_scene_hides(dgx_ge_scene_t *scene, int layer, dgx_ge_hides_fn fn);
@@ -188,7 +191,8 @@ bool dgx_ge_scene_actor_child(dgx_ge_scene_t *scene, const dgx_ge_item_t *item, 
  * The actor given last, its children too, is behind what hides it there: a person climbing over the edge of a floor,
  * or fallen off it, is seen only where the floor does not cover them. what: what they are behind, bits 0..7 that the
  * game and its tiles agree on (for of a tile's hides); 0: before all of it again. With DGX_GE_BEHIND_UPPER only what
- * lies over the upper half of them hides them. The game says so in the frames it is so, as an actor on the floor stands
+ * lies over the upper half of them hides them. What hides whoever stands in its cell (here) does so without a word of
+ * the game's, from dgx_ge_scene_actor on. The game says so in the frames it is so, as an actor on the floor stands
  * before the same edge; or its script does (the command behind), and the game gives actor->behind here. Nothing else is
  * drawn for it, and only the actor is cut.
  * False when there is no actor, its layer has nothing that hides, or it is hidden by more than there is room for,

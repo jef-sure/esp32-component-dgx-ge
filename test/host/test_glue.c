@@ -212,10 +212,10 @@ static bool games_item(const dgx_ge_pack_t *pack, const uint8_t *const *map_of, 
 /* what hides an actor, for the test: what it was asked for last, and how many times */
 static unsigned hides_asked;
 static int      hides_times;
-static int      hides_none(const void *space, dgx_ge_rect_t body, unsigned what, dgx_ge_cut_t *cuts, int max)
+static int      hides_none(const void *space, dgx_ge_rect_t body, int feet_x, int feet_y, unsigned what, dgx_ge_cut_t *cuts, int max)
 {
-    (void)space, (void)body, (void)cuts, (void)max;
-    hides_asked = what, ++hides_times;
+    (void)space, (void)body, (void)feet_x, (void)feet_y, (void)cuts, (void)max;
+    if (what) hides_asked = what, ++hides_times;
     return 0;
 }
 
@@ -297,7 +297,7 @@ static void test_items(const dgx_ge_pack_t *pack)
     dgx_ge_scene_actors_begin(scene);
     CHECK(dgx_ge_scene_show_actor(scene, &a, 1, pack, map_of, &images[0]) && hides_times == 0);
     a.behind = 6 | DGX_GE_BEHIND_UPPER;
-    CHECK(dgx_ge_scene_show_actor(scene, &a, 1, pack, map_of, &images[1]) && hides_asked == 6 && hides_times == 1);
+    CHECK(dgx_ge_scene_show_actor(scene, &a, 1, pack, map_of, &images[1]) && hides_asked == (6 | DGX_GE_BEHIND_UPPER) && hides_times == 1);
     dgx_ge_scene_actors_begin(scene);
     CHECK(dgx_ge_scene_show_actor(scene, &a, 0, pack, map_of, &images[0]) && hides_times == 1);
     a.behind = 0;

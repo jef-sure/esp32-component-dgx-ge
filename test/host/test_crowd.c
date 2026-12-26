@@ -49,9 +49,10 @@ static void heard(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, 
 /* what hides an actor, for the test: all of it; what it was asked for last, and how many times */
 static unsigned hides_asked;
 static int      hides_times;
-static int      hides_all(const void *space, dgx_ge_rect_t body, unsigned what, dgx_ge_cut_t *cuts, int max)
+static int      hides_all(const void *space, dgx_ge_rect_t body, int feet_x, int feet_y, unsigned what, dgx_ge_cut_t *cuts, int max)
 {
-    (void)space;
+    (void)space, (void)feet_x, (void)feet_y;
+    if (!what) return 0;
     hides_asked = what, ++hides_times;
     if (max > 0) cuts[0] = (dgx_ge_cut_t){.box = body};
     return 1;
@@ -156,7 +157,7 @@ int main(int argc, char **argv)
     CHECK(behind);
     behind->behind = 5 | DGX_GE_BEHIND_UPPER;
     dgx_ge_scene_actors_begin(scene);
-    CHECK(dgx_ge_crowd_items(&c, maps, scene) && hides_asked == 5 && hides_times == 1);
+    CHECK(dgx_ge_crowd_items(&c, maps, scene) && hides_asked == (5 | DGX_GE_BEHIND_UPPER) && hides_times == 1);
     behind->behind = 0;
     dgx_ge_scene_t *small = dgx_ge_scene_create(frame, 2, 0, 1);
     dgx_ge_scene_actors_begin(small);

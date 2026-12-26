@@ -111,6 +111,9 @@ pack.add_tileset("TILES", 8, 8, [
     {"name": "tree", "kind": 19, "pieces": [
         {"image": four, "dx": 0, "dy": "-2 * min($mod, 15)", "slot": 1, "step": 1, "hides": [3]},
     ], "hides": [{"dx": -12, "dy": 0, "w": 20, "h": 27, "for": [3]}]},
+    # a grating: its bars hide who stands in its cell; its post does too, and who is behind 1
+    {"name": "grating", "kind": 20, "pieces": [{"image": four, "dx": 0, "dy": 0, "slot": 1, "hides": ["here"]}],
+     "hides": [{"w": 2, "h": 8, "for": ["here", 1]}]},
 ], ["back", "front"], fields={"shift": ("variant", 0, 4), "mark": ("variant", 4, 2)})
 # expressions of the bits of a cell, a tile each: test_tiles.c works each out by itself in every cell
 pack.add_tileset("ANSWERS", 8, 8, [

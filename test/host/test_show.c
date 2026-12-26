@@ -119,10 +119,10 @@ static void answered(const dgx_ge_pack_t *pack, dgx_ge_kinds_t *kinds)
 /* what hides an actor, for the test: what it was asked for last, and how many times */
 static unsigned hides_asked;
 static int      hides_times;
-static int      hides_none(const void *space, dgx_ge_rect_t body, unsigned what, dgx_ge_cut_t *cuts, int max)
+static int      hides_none(const void *space, dgx_ge_rect_t body, int feet_x, int feet_y, unsigned what, dgx_ge_cut_t *cuts, int max)
 {
-    (void)space, (void)body, (void)cuts, (void)max;
-    hides_asked = what, ++hides_times;
+    (void)space, (void)body, (void)feet_x, (void)feet_y, (void)cuts, (void)max;
+    if (what) hides_asked = what, ++hides_times;
     return 0;
 }
 

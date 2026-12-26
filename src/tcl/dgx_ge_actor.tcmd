@@ -119,7 +119,7 @@ enum exit
 # enum game depth, its questions to the game.
 enum event file
 enum game file
-# what of the tiles an actor may be behind, for behind, by the numbers their hides have in for: enum hider edge floor bars
+# what of the tiles an actor may be behind, for behind, by the numbers their hides have in for: enum hider edge floor
 enum hider file
 
 # The buttons of a pad, by the numbers of their bits (DGX_GE_KEY_* of dgx_ge_input.h). Those after r3 are no buttons
@@ -215,9 +215,10 @@ command hit {m mask} {-damage int 0} {-event event -1} {-recoil event -1} {on ar
 
 # --- behind the tiles ------------------------------------------------------------------------------------------------
 
-# What of the tiles the actor is behind from now, and nothing else: the edge of a floor it climbs over, the bars of a
-# gate. Their hides say by the same numbers, 0..7, whom they hide (for), and the scene leaves out of its picture, and of
-# what it holds, what they cover. With none, it is before all of it. It holds through frames and labels until the next
+# What of the tiles the actor is behind from now, and nothing else: the edge of a floor it climbs over. Their hides say
+# by the same numbers, 0..7, whom they hide (for), and the scene leaves out of its picture, and of what it holds, what
+# they cover. With none, it is before all of it, but for what hides whoever stands in its cell ("here" in the hides of
+# the bars of a gate), which no command says. It holds through frames and labels until the next
 # behind, or until the script ends, as an actor led elsewhere out of a climb is not behind the edge any more. With
 # -upper only what lies over the upper half of it hides it, the whole of that: one who hangs by a floor is behind it, and
 # not behind the one its feet hang down to.

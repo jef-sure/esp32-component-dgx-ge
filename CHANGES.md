@@ -22,11 +22,13 @@ as `^0.13.1` need not change it: the registry gives the newer one.
   `actor.behind`. Chapter 9 of `docs/animation-en.md` has an example.
 - A piece of a tile hides by its points (`hides` of the piece): a person behind the bars
   of a gate is seen between them, and the bars that hide move with the gate.
+- With `"here"` in its `hides` a tile hides whoever stands in its cell, and neither the
+  script nor the game says anything for it: so do the bars of a gate.
 - `dgx_ge_item_draw_cut()` draws an item with such cuts left out.
 
 A tileset that hides nothing is packed byte for byte as before. One that does has a new
 version of its format, which 0.9.0 does not read. On an ESP32 a scene takes 36 bytes of
-RAM more and a tileset 8; the first `dgx_ge_scene_hides()` of a scene takes 540 bytes and
+RAM more and a tileset 8; the first `dgx_ge_scene_hides()` of a scene takes 544 bytes and
 4 for each actor it has room for.
 
 ## 0.9.0 - 2026-12-26

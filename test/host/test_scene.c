@@ -33,19 +33,22 @@ static dgx_ge_cut_t cuts_of[5];
 static int          cuts_given;
 static unsigned     cuts_asked;
 static dgx_ge_rect_t cuts_over;
-static int          some_cuts(const void *space, dgx_ge_rect_t body, unsigned what, dgx_ge_cut_t *cuts, int max)
+static int          cuts_feet_x, cuts_feet_y;
+static bool         cuts_here; /* they hide who is behind nothing too, as those of the cell one stands in */
+static int          some_cuts(const void *space, dgx_ge_rect_t body, int feet_x, int feet_y, unsigned what, dgx_ge_cut_t *cuts, int max)
 {
     (void)space;
-    cuts_asked = what, cuts_over = body;
+    cuts_asked = what, cuts_over = body, cuts_feet_x = feet_x, cuts_feet_y = feet_y;
+    if (!what && !cuts_here) return 0;
     for (int i = 0; i < cuts_given && i < max; ++i) cuts[i] = cuts_of[i % 5];
     return cuts_given;
 }
 
 /* a wall from x 10 on, there for a body that reaches it */
-static int wall_at_10(const void *space, dgx_ge_rect_t body, unsigned what, dgx_ge_cut_t *cuts, int max)
+static int wall_at_10(const void *space, dgx_ge_rect_t body, int feet_x, int feet_y, unsigned what, dgx_ge_cut_t *cuts, int max)
 {
-    (void)space, (void)what;
-    if (body.x + body.w <= 10 || max < 1) return 0;
+    (void)space, (void)feet_x, (void)feet_y;
+    if (!what || body.x + body.w <= 10 || max < 1) return 0;
     cuts[0] = (dgx_ge_cut_t){.box = dgx_ge_rect(10, 0, 40, 40)};
     return 1;
 }
@@ -438,7 +441,7 @@ int main(void)
                 CHECK((frame->canvas.pixels[7 * W + 11] != 0) == !shown && frame->canvas.pixels[7 * W + 3] != 0);
             }
         }
-        /* only what lies over the upper half of it: asked for that half, a middle row in it, also for a child given later; the word itself is not of the tiles */
+        /* only what lies over the upper half of it: the word goes to what hides, with all of the body, also for a child given later */
         dgx_ge_scene_hides(scene, 1, some_cuts);
         cuts_given = 0;
         for (int k = 0; k < 2; ++k) {
@@ -446,13 +449,31 @@ int main(void)
             dgx_ge_scene_actors_begin(scene);
             dgx_ge_scene_actor(scene, &still);
             CHECK(dgx_ge_scene_actor_behind(scene, 6) && dgx_ge_rect_equal(cuts_over, dgx_ge_rect(9, 4, 11, 9)));
-            CHECK(dgx_ge_scene_actor_behind(scene, 6 | DGX_GE_BEHIND_UPPER) && cuts_asked == 6 && dgx_ge_rect_equal(cuts_over, dgx_ge_rect(9, 4, 11, 5)));
+            CHECK(dgx_ge_scene_actor_behind(scene, 6 | DGX_GE_BEHIND_UPPER) && cuts_asked == (6 | DGX_GE_BEHIND_UPPER) && dgx_ge_rect_equal(cuts_over, dgx_ge_rect(9, 4, 11, 9)));
             const dgx_ge_rect_t all = dgx_ge_rect_union(dgx_ge_rect(9, 4, 11, 9), dgx_ge_image_box(&sq, 12, 22, 0));
-            CHECK(dgx_ge_scene_actor_child(scene, &hand, k ? 1 : -1) && cuts_asked == 6);
-            CHECK(dgx_ge_rect_equal(cuts_over, dgx_ge_rect(all.x, all.y, all.w, (all.h + 1) / 2)));
+            CHECK(dgx_ge_scene_actor_child(scene, &hand, k ? 1 : -1) && cuts_asked == (6 | DGX_GE_BEHIND_UPPER) && dgx_ge_rect_equal(cuts_over, all));
         }
-        cuts_asked = 99;
-        CHECK(dgx_ge_scene_actor_behind(scene, DGX_GE_BEHIND_UPPER) && cuts_asked == 99); /* behind nothing */
+        /*
+         * Where it stands is told too, and an actor nothing was said of is hidden by what hides there, its child with
+         * it: the feet at the middle of the bottom of its picture, or of its body in open space, feet_dx from there; a
+         * child does not move them, and what the actor is behind comes and goes beside that.
+         */
+        cuts_given = 1, cuts_of[0] = (dgx_ge_cut_t){.box = dgx_ge_rect(0, 0, 12, H)}, cuts_here = true;
+        for (int k = 0; k < 3; ++k) {
+            dgx_ge_item_t      who  = {.image = &big, .x = 12, .y = 12, .layer = 1, .color = 3, .feet_dx = (int8_t)(2 * k)};
+            const dgx_ge_item_t hand = {.image = &sq, .map = blue, .x = 10, .y = 8, .layer = 1};
+            if (k == 2) who.flags = DGX_GE_ITEM_OPEN_SPACE, who.clip = dgx_ge_rect(0, 2, 24, 20);
+            const int x = k == 2 ? 16 : 14 + 2 * k, y = k == 2 ? 21 : 12;
+            dgx_ge_scene_actors_begin(scene);
+            CHECK(dgx_ge_scene_actor(scene, &who) && cuts_asked == 0 && cuts_feet_x == x && cuts_feet_y == y);
+            CHECK(dgx_ge_rect_equal(cuts_over, dgx_ge_rect(9, 4, 11, 9)));
+            cuts_feet_x = cuts_feet_y = 0;
+            CHECK(dgx_ge_scene_actor_child(scene, &hand, 1) && cuts_feet_x == x && cuts_feet_y == y);
+            CHECK(dgx_ge_scene_actor_behind(scene, 1) && cuts_asked == 1 && cuts_feet_x == x && dgx_ge_scene_actor_behind(scene, 0) && cuts_asked == 0);
+            dgx_ge_scene_draw(scene);
+            CHECK(frame->canvas.pixels[7 * W + 11] == 0 && frame->canvas.pixels[7 * W + 13] != 0);
+        }
+        cuts_here = false;
         /* an actor the scene did not take (of a layer in pixels, one too many) is not the one given before it */
         dgx_ge_scene_hides(scene, 1, some_cuts);
         cuts_given = 1, cuts_of[0] = (dgx_ge_cut_t){.box = dgx_ge_rect(0, 0, W, H)};

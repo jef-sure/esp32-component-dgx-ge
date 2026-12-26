@@ -837,14 +837,14 @@ The engine finds the meetings and sends the events when the game calls
 `dgx_ge_collisions_hits`. The damage comes off the param the game names
 (`dgx_ge_collisions_damage`).
 
-### Behind an edge or the bars
+### Behind the edge of a floor
 
 A hero who climbs over the edge of a floor is behind that edge, and once he stands on
 the floor he is before it:
 
 <!-- file CLIMBER.tcl -->
 ```tcl
-enum hider edge floor bars
+enum hider edge floor
 enum event letgo
 
 oo::class create CLIMBER {
@@ -881,7 +881,7 @@ on letgo climbs falls now
 `behind edge` says that from the next frame on the tiles that hide `edge` cover him.
 `behind` with no names puts him before everything again. The names are yours, by the
 line `enum hider`; their numbers, 0..7 from the first, are what a tile says in `for` of
-its `hides`, so here `edge` is 0, `floor` is 1 and `bars` is 2
+its `hides`, so here `edge` is 0 and `floor` is 1
 ([overview-en.md, 2.6](overview-en.md#26-tiles-a-level-made-of-cells)).
 
 **It ends with the script.** The climb broken off by `letgo` is not behind the edge any
@@ -889,6 +889,10 @@ more, and `falls` says what it is behind itself. A label keeps it.
 
 `-upper` looks only at the upper half of him. He hangs by the floor over his head, and
 his feet reach down to the one below: that one does not hide him.
+
+The bars of a gate need no command. Whether they cover him is a matter of the cell he
+stands in, not of what he does, and the gate tells that by itself, with `"here"` in its
+`hides`.
 
 What he holds is hidden with him. A game that shows its actors by
 `dgx_ge_scene_show_actor`, or in a crowd or a show, does nothing more for it; one that

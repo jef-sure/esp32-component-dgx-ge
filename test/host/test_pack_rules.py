@@ -769,6 +769,11 @@ check(struct.unpack_from("<HH", bars, 4)[0] == 11 and struct.unpack_from("<H", b
       [struct.unpack("<HhhHHbbHBBHBB", bars[at:len(bars) + at + 20]) for at in (-40,)] == [(1, 0, 0, 0, 1, 0, 0, 0xFFFF, 6, 0, 0, 0, 0)] and
       struct.unpack("<HhhHHbbHBBHBB", bars[-20:]) == (1, 0, 0, 0, 2, 0, 0, 0xFFFF, 0, 0, 0, 0, 0), "pieces that hide")
 check(hiding(pieces=[{"image": 0, "slot": 0, "hides": False}]) == hiding(pieces=[{"image": 0, "slot": 0}]), "a piece that says it hides nothing")
+# "here": who stands in the cell of the tile, by itself or beside the numbers
+here = hiding({"w": 8, "h": 3, "for": ["here"]}, {"w": 8, "h": 3, "for": [1, "here"]}, pieces=[{"image": 0, "slot": 0, "hides": ["here", 0]}])
+check([struct.unpack("<HhhHHbbHBBHBB", here[at:at + 20])[8:10] for at in range(len(here) - 60, len(here), 20)] == [(0, 1), (2, 1), (1, 1)], "what hides who stands there")
+refused("a tile that hides from a word there is not", lambda: hiding({"w": 8, "h": 3, "for": ["there"]}), ("tile tile", "hides", "there", "here"))
+refused("a piece that hides from a word, no list", lambda: hiding(pieces=[{"image": 0, "slot": 0, "hides": "here"}]), ("tile tile", "hides", "list"))
 refused("a piece that hides from a kind there is not", lambda: hiding(pieces=[{"image": 0, "slot": 0, "hides": [8]}]), ("tile tile", "hides", "0..7"))
 refused("a piece that hides from what is no list", lambda: hiding(pieces=[{"image": 0, "slot": 0, "hides": "bars"}]), ("tile tile", "hides", "bars"))
 

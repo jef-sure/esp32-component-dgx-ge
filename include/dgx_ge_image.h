@@ -98,7 +98,7 @@ typedef struct {
     uint8_t               layer;
     uint8_t               flags; /* DGX_GE_BLIT_*, DGX_GE_ITEM_* */
     uint8_t               color; /* of a 1-bit picture, a silhouette, a fill, a card */
-    int8_t                feet_dx; /* seen in open space: its feet from the middle of the bottom of its body (no more room than the padding) */
+    int8_t                feet_dx; /* its feet from the middle of the bottom of its body, of its picture when not in open space (no more room than the padding) */
     uint8_t               scale;   /* each pixel of its picture a square of so many (0, 1: as it is): a picture in display pixels at the frame's scale */
     uint8_t               turn;    /* quarter turns clockwise about its origin, 0..3, after the mirror of DGX_GE_BLIT_FLIP_X (no more room than the padding) */
 } dgx_ge_item_t;
