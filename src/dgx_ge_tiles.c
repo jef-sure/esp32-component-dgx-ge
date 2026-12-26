@@ -14,6 +14,8 @@
 #define IMAGE_BYTES   2u
 #define PICTURE_BYTES 4u
 #define COND_BYTES    6u
+#define HIDE_BYTES    20u /* its conditions stand where a piece has its own: around_holds reads both */
+#define PLAIN_VERSION 10u /* of a set with no hides: its header ends before their count */
 
 enum { MODE_FIXED, MODE_PICK, MODE_CYCLE }; /* MODE_PICK: by an expression, or by the modifier without one */
 enum { TEST_EMPTY, TEST_TILES, TEST_SOLID, TEST_NOT = 0x80 };
@@ -80,7 +82,9 @@ bool dgx_ge_tileset_open(dgx_ge_tileset_t *set, const dgx_ge_pack_t *pack, const
 {
     memset(set, 0, sizeof(*set));
     const uint8_t *p = data;
-    if (!p || size < HEADER_BYTES || u32_at(p) != DGX_GE_TILES_MAGIC || u16_at(p + 4) != DGX_GE_TILES_VERSION) return false;
+    if (!p || size < HEADER_BYTES || u32_at(p) != DGX_GE_TILES_MAGIC || (u16_at(p + 4) != DGX_GE_TILES_VERSION && u16_at(p + 4) != PLAIN_VERSION)) return false;
+    const size_t header = u16_at(p + 4) == PLAIN_VERSION ? HEADER_BYTES : HEADER_BYTES + 2;
+    if (size < header) return false;
     set->pack       = pack;
     set->cell_w     = u16_at(p + 6);
     set->cell_h     = u16_at(p + 8);
@@ -93,11 +97,12 @@ bool dgx_ge_tileset_open(dgx_ge_tileset_t *set, const dgx_ge_pack_t *pack, const
     set->expr_bytes = u16_at(p + 22);
     set->distinct   = u16_at(p + 24);
     set->bodies     = u16_at(p + 26);
-    const size_t need = HEADER_BYTES + (size_t)set->tiles * (TILE_BYTES + LAID_BYTES) + (size_t)set->pieces * PIECE_BYTES + (size_t)set->distinct * IMAGE_BYTES +
+    set->hides      = header > HEADER_BYTES ? u16_at(p + HEADER_BYTES) : 0;
+    const size_t need = header + (size_t)set->tiles * (TILE_BYTES + LAID_BYTES) + (size_t)set->pieces * PIECE_BYTES + (size_t)set->distinct * IMAGE_BYTES +
                         (size_t)set->pictures * PICTURE_BYTES + (size_t)set->conds * COND_BYTES + (size_t)set->listed * 2 + set->expr_bytes +
-                        (size_t)set->bodies * BODY_BYTES;
+                        (size_t)set->bodies * BODY_BYTES + (size_t)set->hides * HIDE_BYTES;
     if (need > size || set->slots > DGX_GE_SCENE_MAX_LAYERS || !set->cell_w || !set->cell_h) return memset(set, 0, sizeof(*set)), false;
-    set->table         = p + HEADER_BYTES;
+    set->table         = p + header;
     set->laid_table    = set->table + (size_t)set->tiles * TILE_BYTES;
     set->piece_table   = set->laid_table + (size_t)set->tiles * LAID_BYTES;
     set->image_table   = set->piece_table + (size_t)set->pieces * PIECE_BYTES;
@@ -106,6 +111,7 @@ bool dgx_ge_tileset_open(dgx_ge_tileset_t *set, const dgx_ge_pack_t *pack, const
     set->list_table    = set->cond_table + (size_t)set->conds * COND_BYTES;
     set->exprs         = set->list_table + (size_t)set->listed * 2;
     set->body_table    = set->exprs + set->expr_bytes;
+    set->hide_table    = set->body_table + (size_t)set->bodies * BODY_BYTES;
     /* everything a table points at lies in the blob */
     bool ok = true;
     for (unsigned t = 0; ok && t < set->tiles; ++t) {
@@ -121,6 +127,10 @@ bool dgx_ge_tileset_open(dgx_ge_tileset_t *set, const dgx_ge_pack_t *pack, const
     }
     for (unsigned i = 0; ok && i < set->bodies; ++i)
         for (unsigned k = 0; ok && k < 5; ++k) ok = expr_whole(set, u16_at(set->body_table + i * BODY_BYTES + 8 + 2 * k));
+    for (unsigned i = 0; ok && i < set->hides; ++i) {
+        const uint8_t *r = set->hide_table + i * HIDE_BYTES;
+        ok               = u16_at(r) < set->tiles && expr_whole(set, u16_at(r + 12)) && (uint32_t)u16_at(r + 16) + r[18] <= set->conds;
+    }
     for (unsigned i = 0; ok && i < set->conds; ++i) {
         const uint8_t *r = set->cond_table + i * COND_BYTES;
         ok               = r[0] < 8 && ((r[1] & 0x7F) != TEST_TILES || (uint32_t)u16_at(r + 2) + u16_at(r + 4) <= set->listed);
@@ -1119,6 +1129,41 @@ dgx_ge_rect_t dgx_ge_space_clip(const void *space, dgx_ge_rect_t body, int feet_
 {
     const dgx_ge_space_t *s = space;
     return dgx_ge_grid_open_space(s->grid, body, feet_x, feet_y, s->depth, s->sides | (inside ? DGX_GE_SPACE_INSIDE : 0u));
+}
+
+int dgx_ge_grid_hides(const dgx_ge_grid_t *g, dgx_ge_rect_t body, unsigned what, dgx_ge_cut_t *cuts, int max)
+{
+    const dgx_ge_tileset_t *set = g->tileset;
+    if (!set || !set->hides || !what || dgx_ge_rect_empty(body)) return 0;
+    int left, top, right, bottom, n = 0;
+    dgx_ge_grid_cell_at(g, body.x, body.y, &left, &top);
+    dgx_ge_grid_cell_at(g, body.x + body.w - 1, body.y + body.h - 1, &right, &bottom);
+    for (int row = top; row <= bottom; ++row)
+        for (int col = left; col <= right; ++col) {
+            const cell_t cell = cell_of(g, col, row);
+            if (!cell.tile) continue;
+            cell_expr_t e;
+            cell_expr(&e, cell);
+            /* they lie by the number of their tile */
+            for (unsigned i = 0; i < set->hides; ++i) {
+                const uint8_t *r = set->hide_table + i * HIDE_BYTES;
+                if (u16_at(r) + 1 < cell.tile) continue;
+                if (u16_at(r) + 1 > cell.tile) break;
+                if (r[14] && !(r[14] & what)) continue;
+                const int           w = u16_at(r + 6), h = u16_at(r + 8);
+                const dgx_ge_rect_t box = dgx_ge_rect(g->x + col * set->cell_w + (int16_t)u16_at(r + 2),
+                                                      g->y + (row + 1) * set->cell_h + (int16_t)u16_at(r + 4) - h, w, h);
+                if (!dgx_ge_rect_overlap(box, body) || (u16_at(r + 12) != NO_EXPR && !value_of(set, u16_at(r + 12), &e)) || !around_holds(g, col, row, r)) continue;
+                if (n < max) cuts[n] = (dgx_ge_cut_t){box, (int8_t)r[10], (int8_t)r[11]};
+                ++n;
+            }
+        }
+    return n;
+}
+
+int dgx_ge_space_hides(const void *space, dgx_ge_rect_t body, unsigned what, dgx_ge_cut_t *cuts, int max)
+{
+    return dgx_ge_grid_hides(((const dgx_ge_space_t *)space)->grid, body, what, cuts, max);
 }
 
 bool dgx_ge_grid_nearest(const dgx_ge_grid_t *g, int x, int y, int radius, dgx_ge_cell_fn fn, void *ctx, int *col, int *row, int *dx, int *dy)

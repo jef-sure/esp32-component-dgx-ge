@@ -53,6 +53,10 @@ extern "C" {
  *   pick, its picture by an expression; dx, dy; the color of a card, a
  *   silhouette or a fill.
  *
+ * What of a tile hides an actor behind it (hides) is told apart from its pieces: boxes, a side of one slanted as the
+ * edge of a floor is drawn, there where the neighbours of the cell are so (around) or an expression says (when). They
+ * draw nothing: an actor the game says is behind them (dgx_ge_scene_actor_behind) is cut by them.
+ *
  * A cell is laid in steps. A piece has its step, and may be laid with
  * another cell than its own: the right edge of a floor, laid when the grid
  * lays the cell on its right, between the pieces of that one, where it must
@@ -90,9 +94,12 @@ extern "C" {
  *   bodies    20 bytes each: dx, dy, w, h (from the bottom-left point of the cell; dy up is
  *             negative, the body goes up from it and right), their expressions, when, for (the
  *             masks it holds, a bit a mask number; 0: every one); an opening is one of them (for 0)
+ *   hides     20 bytes each, in version 11 alone, whose header has 2 bytes more, how many of them: the tile (from 0),
+ *             dx, dy, w, h (as those of a body, numbers), its slant (run, rise: dgx_ge_cut_t), the expression of when,
+ *             for (what it hides from, a bit each; 0: every one), its conditions (first, how many) as a piece has them
  */
 #define DGX_GE_TILES_MAGIC   0x53544744u /* "DGTS" */
-#define DGX_GE_TILES_VERSION 10u
+#define DGX_GE_TILES_VERSION 11u /* and 10, a set none of whose tiles hides an actor */
 
 enum {
     DGX_GE_SOLID_TOP    = 1,
@@ -107,8 +114,8 @@ enum {
 
 typedef struct {
     const dgx_ge_pack_t *pack;
-    uint16_t             cell_w, cell_h, tiles, slots, pieces, conds, pictures, listed, expr_bytes, distinct, bodies;
-    const uint8_t       *table, *laid_table, *piece_table, *image_table, *picture_table, *cond_table, *list_table, *exprs, *body_table;
+    uint16_t             cell_w, cell_h, tiles, slots, pieces, conds, pictures, listed, expr_bytes, distinct, bodies, hides;
+    const uint8_t       *table, *laid_table, *piece_table, *image_table, *picture_table, *cond_table, *list_table, *exprs, *body_table, *hide_table;
     dgx_image_t         *images; /* the distinct pictures, taken out of the pack when opened: the RAM of the set, a dgx_image_t each */
     /* How far a change of the tile of a cell reaches, cells across and down: the sides its pieces are laid with and the rules of its neighbours (dgx_ge_grid_relay); found when opened. */
     uint8_t reach_x, reach_y;
@@ -415,6 +422,16 @@ typedef struct {
 
 /* dgx_ge_grid_open_space of a dgx_ge_space_t, as a scene asks it (dgx_ge_space_fn). */
 dgx_ge_rect_t dgx_ge_space_clip(const void *space, dgx_ge_rect_t body, int feet_x, int feet_y, bool inside);
+
+/*
+ * What of the tiles hides a body behind it: the hides of the cells its box touches, those that lie over it, in points
+ * of the scene; those beyond the grid too, as outside gives them. what: what the body is behind, bits (for of the
+ * hides; one of no for hides from all). Writes max of them, gives how many there are.
+ */
+int dgx_ge_grid_hides(const dgx_ge_grid_t *g, dgx_ge_rect_t body, unsigned what, dgx_ge_cut_t *cuts, int max);
+
+/* dgx_ge_grid_hides of a dgx_ge_space_t, as a scene asks it (dgx_ge_scene_hides). */
+int dgx_ge_space_hides(const void *space, dgx_ge_rect_t body, unsigned what, dgx_ge_cut_t *cuts, int max);
 
 /*
  * The terrain of a grid for points: an actor is taken as its origin. A game

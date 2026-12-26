@@ -123,6 +123,14 @@ static inline bool dgx_ge_item_same(const dgx_ge_item_t *a, const dgx_ge_item_t 
 void dgx_ge_item_draw(dgx_screen_t *into, const dgx_ge_item_t *item, int x, int y, dgx_ge_rect_t box, dgx_ge_rect_t clip);
 
 /*
+ * The same item with what count cuts hide left out (at most DGX_GE_MAX_CUTS), the cuts in that screen's pixels moved by
+ * dx, dy: rows alike are drawn at once, those along a slanted side one by one.
+ */
+#define DGX_GE_MAX_CUTS 16
+void dgx_ge_item_draw_cut(dgx_screen_t *into, const dgx_ge_item_t *item, int x, int y, dgx_ge_rect_t box, dgx_ge_rect_t clip, const dgx_ge_cut_t *cuts,
+                          int count, int dx, int dy);
+
+/*
  * The same item in colors into a screen of 16 bits, every index through lut (the frame's palette): a band of the frame
  * at a scale of 1.5, where the points are mixed and have no indices. table is room for the 256 colors of a picture of 8
  * bits (written here, nothing of it kept), too large for a small stack.

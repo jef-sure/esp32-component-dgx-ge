@@ -90,6 +90,14 @@ pack.add_tileset("TILES", 8, 8, [
      "pieces": []},
     # a door: closes nothing, stops nothing; its opening 12 wide (4 into the next cell), 6 - mod high from the bottom
     {"name": "door", "kind": 16, "opening": {"dx": 0, "dy": 0, "w": 12, "h": "6 - $mod"}, "pieces": []},
+    # a ledge that hides what is behind it: its left edge slanted, two points right a row up, 6 rows; a lip of 2 rows under
+    # it, whole; both only where left of it is empty; and for kind 1 alone a strip at its right, slanted down to the left,
+    # that is there while its modifier is under 4
+    {"name": "ledge", "kind": 17, "pieces": [], "hides": [
+        {"dx": 0, "dy": -2, "w": 8, "h": 4, "slant": [2, 1], "around": {"left": "empty"}},
+        {"dx": 0, "dy": 0, "w": 8, "h": 2, "around": {"left": "empty"}},
+        {"dx": 4, "dy": -4, "w": 4, "h": 4, "slant": [-1, -1], "for": [1], "when": "$mod < 4"},
+    ]},
 ], ["back", "front"], fields={"shift": ("variant", 0, 4), "mark": ("variant", 4, 2)})
 # expressions of the bits of a cell, a tile each: test_tiles.c works each out by itself in every cell
 pack.add_tileset("ANSWERS", 8, 8, [

@@ -1,5 +1,6 @@
 /* The scene: layers and their order, the window, clips, and drawing only what has changed. */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #if defined(__has_include)
@@ -25,6 +26,28 @@ static dgx_ge_rect_t left_of_12(const void *space, dgx_ge_rect_t body, int feet_
     (void)space;
     asked_body = body, asked_x = feet_x, asked_y = feet_y, asked_inside = inside, ++asked;
     return dgx_ge_rect(-100, -100, 112, 400);
+}
+
+/* what hides an actor, for the test, and what it was asked for; as many as there is room for, and how many there are */
+static dgx_ge_cut_t cuts_of[5];
+static int          cuts_given;
+static unsigned     cuts_asked;
+static int          some_cuts(const void *space, dgx_ge_rect_t body, unsigned what, dgx_ge_cut_t *cuts, int max)
+{
+    (void)space, (void)body;
+    cuts_asked = what;
+    for (int i = 0; i < cuts_given && i < max; ++i) cuts[i] = cuts_of[i % 5];
+    return cuts_given;
+}
+
+/* A point in a cut, said by itself: in its box, and not past the slanted side, which goes run points across in rise rows. */
+static bool hidden_by(const dgx_ge_cut_t *c, int x, int y)
+{
+    if (x < c->box.x || y < c->box.y || x >= c->box.x + c->box.w || y >= c->box.y + c->box.h) return false;
+    if (!c->rise || !c->run) return true;
+    const int row = c->rise > 0 ? c->box.y + c->box.h - 1 - y : y - c->box.y;
+    const int in  = c->run > 0 ? x - c->box.x : c->box.x + c->box.w - 1 - x;
+    return in >= row * abs(c->run) / abs(c->rise);
 }
 
 static uint8_t at(dgx_ge_frame_t *f, int x, int y)
@@ -294,6 +317,81 @@ int main(void)
     CHECK(dgx_ge_scene_actor(scene, &(dgx_ge_item_t){.image = &dot, .x = 40, .y = 8, .layer = 2, .flags = DGX_GE_ITEM_OPEN_SPACE}));
     CHECK(asked == 4 && dgx_ge_rect_empty(scene->actors[3].clip)); /* a layer of no space: nothing hides it */
     dgx_ge_scene_space(scene, 1, NULL, NULL);
+
+    /*
+     * An actor behind something: what the layer says hides it (boxes, a side of one slanted) is cut out of its picture,
+     * a child's too, whatever way they lie; every point is as a look at each cut says. The next frame draws only what
+     * changed, and comes out as one drawn anew.
+     */
+    {
+        static uint8_t full_px[6 * 9];
+        memset(full_px, 0xFF, sizeof full_px);
+        const dgx_image_t big = {.width = 11, .height = 9, .origin_x = 3, .origin_y = 8, .format = DGX_IMAGE_1BPP, .data = full_px};
+        dgx_ge_scene_reset(scene, 0);
+        CHECK(!dgx_ge_scene_actor_behind(scene, 1)); /* no actor yet */
+        CHECK(dgx_ge_scene_hides(scene, 1, some_cuts));
+        for (int round = 0; round < 400; ++round) {
+            const int      n = item_roll(5);
+            dgx_ge_item_t  who = {.image = &big, .x = (int16_t)(8 + item_roll(16)), .y = (int16_t)(8 + item_roll(8)), .layer = 1, .color = 3,
+                                  .flags = item_roll(2) ? DGX_GE_BLIT_FLIP_X : 0, .turn = (uint8_t)item_roll(4)};
+            cuts_given = n;
+            for (int i = 0; i < n; ++i)
+                cuts_of[i] = (dgx_ge_cut_t){dgx_ge_rect(item_roll(28), item_roll(14), 1 + item_roll(14), 1 + item_roll(8)), (int8_t)(item_roll(7) - 3),
+                                            (int8_t)(item_roll(5) - 2)};
+            if (round % 3 == 2) who.clip = dgx_ge_rect(item_roll(20), item_roll(10), 12, 6);
+            dgx_ge_item_t child = dgx_ge_item_child(&who, &sq, blue, 5, -3);
+            const bool    behind = round % 5 != 4, early = item_roll(2);
+            dgx_ge_scene_actors_begin(scene);
+            CHECK(dgx_ge_scene_actor(scene, &who));
+            if (early) CHECK(dgx_ge_scene_actor_child(scene, &child, item_roll(2) ? 1 : -1));
+            if (behind) CHECK(dgx_ge_scene_actor_behind(scene, 6) && cuts_asked == 6);
+            if (!early) CHECK(dgx_ge_scene_actor_child(scene, &child, item_roll(2) ? 1 : -1));
+            dgx_ge_scene_draw(scene);
+            uint8_t after[W * H], whole[W * H];
+            memcpy(after, frame->canvas.pixels, sizeof after);
+            /* the same with nothing hidden, then the cuts taken out point by point */
+            if (behind) cuts_given = 0, dgx_ge_scene_actor_behind(scene, 6);
+            dgx_ge_scene_draw(scene);
+            memcpy(whole, frame->canvas.pixels, sizeof whole);
+            bool right = true;
+            for (int y = 0; y < H; ++y)
+                for (int x = 0; x < W; ++x) {
+                    bool hidden = false;
+                    for (int i = 0; behind && i < n; ++i) hidden = hidden || hidden_by(&cuts_of[i], x, y);
+                    right = right && after[y * W + x] == (hidden ? 0 : whole[y * W + x]);
+                }
+            CHECK(right);
+        }
+        /* the same actor, only what hides it other: it is drawn again; nothing other, nothing drawn */
+        const dgx_ge_item_t still = {.image = &big, .x = 12, .y = 12, .layer = 1, .color = 3};
+        cuts_given = 1, cuts_of[0] = (dgx_ge_cut_t){dgx_ge_rect(12, 6, 6, 4), 1, 1};
+        for (int k = 0; k < 3; ++k) {
+            if (k == 2) cuts_of[0].run = 2;
+            dgx_ge_scene_actors_begin(scene);
+            dgx_ge_scene_actor(scene, &still);
+            dgx_ge_scene_actor_behind(scene, 1);
+            frame->dirty_count = 0;
+            dgx_ge_scene_draw(scene);
+            CHECK((frame->dirty_count != 0) == (k != 1));
+        }
+        /* the origin moved: the cuts go with it, nothing is drawn */
+        frame->dirty_count = 0;
+        CHECK(dgx_ge_scene_shift(scene, 256, 256));
+        cuts_of[0].box = dgx_ge_rect(12 - 256, 6 - 256, 6, 4);
+        dgx_ge_scene_actors_begin(scene);
+        dgx_ge_scene_actor(scene, &(dgx_ge_item_t){.image = &big, .x = 12 - 256, .y = 12 - 256, .layer = 1, .color = 3});
+        dgx_ge_scene_actor_behind(scene, 1);
+        dgx_ge_scene_draw(scene);
+        CHECK(frame->dirty_count == 0);
+        dgx_ge_scene_shift(scene, -256, -256);
+        /* more than there is room for: the first are cut, and it says so */
+        cuts_given = 99;
+        dgx_ge_scene_actors_begin(scene);
+        dgx_ge_scene_actor(scene, &still);
+        CHECK(!dgx_ge_scene_actor_behind(scene, 1));
+        dgx_ge_scene_draw(scene);
+        dgx_ge_scene_hides(scene, 1, NULL);
+    }
 
     /*
      * Repeated: a picture of a point and a gap laid over its clip from its

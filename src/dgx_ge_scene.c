@@ -12,6 +12,18 @@
  */
 #define ORDER_NUMBER 0xFFFFu
 
+/* The cuts of a frame, and which of them each actor has: the first and how many. */
+typedef struct {
+    dgx_ge_cut_t cuts[DGX_GE_MAX_CUTS];
+    uint8_t      count;
+    uint8_t (*of)[2]; /* by actor */
+} cut_list_t;
+
+struct dgx_ge_scene_cuts {
+    cut_list_t now, shown;
+    uint8_t    room[]; /* for of of both */
+};
+
 dgx_ge_scene_t *dgx_ge_scene_create(dgx_ge_frame_t *frame, int layers, int set_capacity, int actor_capacity)
 {
     if (layers < 1 || layers > DGX_GE_SCENE_MAX_LAYERS || set_capacity < 0 || actor_capacity < 0) return NULL;
@@ -22,7 +34,7 @@ dgx_ge_scene_t *dgx_ge_scene_create(dgx_ge_frame_t *frame, int layers, int set_c
     scene->layer_count    = (uint8_t)layers;
     scene->set_capacity   = (uint16_t)set_capacity;
     scene->actor_capacity = (uint16_t)actor_capacity;
-    for (int i = 0; i < layers; ++i) scene->layers[i] = (dgx_ge_layer_t){256, DGX_GE_ORDER_ADDED, NULL, NULL, false};
+    for (int i = 0; i < layers; ++i) scene->layers[i] = (dgx_ge_layer_t){.factor = 256, .order = DGX_GE_ORDER_ADDED};
     scene->set    = calloc((size_t)set_capacity + 1, sizeof(dgx_ge_item_t));
     scene->actors   = calloc((size_t)actor_capacity + 1, sizeof(dgx_ge_item_t));
     scene->actor_z  = calloc((size_t)actor_capacity + 1, 1);
@@ -46,6 +58,7 @@ void dgx_ge_scene_destroy(dgx_ge_scene_t **scene)
     free((*scene)->shown);
     free((*scene)->shown_images);
     free((*scene)->order);
+    free((*scene)->cuts);
     free(*scene);
     *scene = NULL;
 }
@@ -57,6 +70,7 @@ void dgx_ge_scene_reset(dgx_ge_scene_t *scene, uint8_t paper)
     scene->actor_count  = 0;
     scene->group_start  = 0;
     scene->shown_count  = 0;
+    if (scene->cuts) scene->cuts->now.count = scene->cuts->shown.count = 0;
     scene->window_shown = false;
     scene->quiet        = false;
 }
@@ -78,6 +92,21 @@ static void shift_item(dgx_ge_item_t *item, int dx, int dy)
     if (!dgx_ge_rect_empty(item->clip)) item->clip.x = (int16_t)(item->clip.x - dx), item->clip.y = (int16_t)(item->clip.y - dy);
 }
 
+/* The cuts of actors go with them: those of each once, though a child has its carrier's. */
+static void shift_cuts(const dgx_ge_scene_t *scene, cut_list_t *list, const dgx_ge_item_t *items, int count, int dx, int dy)
+{
+    uint32_t gone = 0;
+    for (int i = 0; i < count; ++i) {
+        const int f = items[i].layer < scene->layer_count ? scene->layers[items[i].layer].factor : 256;
+        for (int k = list->of[i][0]; k < list->of[i][0] + list->of[i][1]; ++k) {
+            if (gone >> k & 1u) continue;
+            gone |= 1u << k;
+            list->cuts[k].box.x = (int16_t)(list->cuts[k].box.x - dx * f / 256);
+            list->cuts[k].box.y = (int16_t)(list->cuts[k].box.y - dy * f / 256);
+        }
+    }
+}
+
 bool dgx_ge_scene_shift(dgx_ge_scene_t *scene, int dx, int dy)
 {
     for (int l = 0; l < scene->layer_count; ++l)
@@ -94,6 +123,10 @@ bool dgx_ge_scene_shift(dgx_ge_scene_t *scene, int dx, int dy)
     for (int i = 0; i < scene->shown_count; ++i) {
         const int f = scene->shown[i].layer < scene->layer_count ? scene->layers[scene->shown[i].layer].factor : 256;
         shift_item(&scene->shown[i], dx * f / 256, dy * f / 256);
+    }
+    if (scene->cuts) {
+        shift_cuts(scene, &scene->cuts->now, scene->actors, scene->actor_count, dx, dy);
+        shift_cuts(scene, &scene->cuts->shown, scene->shown, scene->shown_count, dx, dy);
     }
     scene->window_x       = (int16_t)(scene->window_x - dx);
     scene->window_y       = (int16_t)(scene->window_y - dy);
@@ -179,6 +212,7 @@ void dgx_ge_scene_actors_begin(dgx_ge_scene_t *scene)
     dgx_ge_frame_overlays_begin(scene->frame);
     scene->actor_count = 0;
     scene->group_start = 0;
+    if (scene->cuts) scene->cuts->now.count = 0;
 }
 
 void dgx_ge_scene_space(dgx_ge_scene_t *scene, int layer, dgx_ge_space_fn fn, const void *space)
@@ -186,6 +220,42 @@ void dgx_ge_scene_space(dgx_ge_scene_t *scene, int layer, dgx_ge_space_fn fn, co
     if (layer < 0 || layer >= scene->layer_count) return;
     scene->layers[layer].space_fn = fn;
     scene->layers[layer].space    = space;
+}
+
+bool dgx_ge_scene_hides(dgx_ge_scene_t *scene, int layer, dgx_ge_hides_fn fn)
+{
+    if (layer < 0 || layer >= scene->layer_count) return false;
+    if (fn && !scene->cuts) {
+        const size_t actors = (size_t)scene->actor_capacity + 1, of = actors * sizeof(scene->cuts->now.of[0]);
+        scene->cuts         = calloc(1, sizeof(*scene->cuts) + 2 * of);
+        if (!scene->cuts) return false;
+        scene->cuts->now.of   = (void *)scene->cuts->room;
+        scene->cuts->shown.of = (void *)(scene->cuts->room + of);
+    }
+    scene->layers[layer].hides_fn = fn;
+    return true;
+}
+
+bool dgx_ge_scene_actor_behind(dgx_ge_scene_t *scene, unsigned what)
+{
+    int at = scene->group_start;
+    while (at < scene->actor_count && scene->actor_z[at] != 0) ++at; /* the carrier of the group */
+    if (at >= scene->actor_count || !scene->cuts) return false;
+    const dgx_ge_item_t  *item  = &scene->actors[at];
+    const dgx_ge_layer_t *layer = item->layer < scene->layer_count ? &scene->layers[item->layer] : NULL;
+    if (!layer || !layer->hides_fn) return false;
+    /* asked again: its cuts are the last ones of the frame, the new take their place */
+    cut_list_t *list  = &scene->cuts->now;
+    const int   first = list->of[at][1] ? list->of[at][0] : list->count, room = DGX_GE_MAX_CUTS - first;
+    int         n     = 0;
+    if (what && item->image) {
+        const dgx_ge_rect_t body = dgx_ge_image_box_scaled(item->image, item->x, item->y, dgx_ge_item_orient(item), item->scale);
+        n                        = layer->hides_fn(layer->space, body, what, list->cuts + first, room);
+    }
+    const int kept = n < room ? n : room;
+    list->count    = (uint8_t)(first + kept);
+    for (int i = scene->group_start; i < scene->actor_count; ++i) list->of[i][0] = (uint8_t)first, list->of[i][1] = (uint8_t)kept;
+    return n <= room;
 }
 
 /* An actor seen in the open space of its layer: its clip, from its body, becomes what is seen of it. */
@@ -209,6 +279,7 @@ bool dgx_ge_scene_actor(dgx_ge_scene_t *scene, const dgx_ge_item_t *item)
     scene->group_start                    = scene->actor_count;
     scene->actor_z[scene->actor_count]    = 0;
     scene->actors[scene->actor_count]     = *item;
+    if (scene->cuts) scene->cuts->now.of[scene->actor_count][1] = 0;
     seen_in_space(scene, &scene->actors[scene->actor_count++]);
     return true;
 }
@@ -222,6 +293,7 @@ bool dgx_ge_scene_actor_child(dgx_ge_scene_t *scene, const dgx_ge_item_t *item, 
     /* among the carrier and its children, kept by z: those behind before the carrier (z 0), those before it after */
     int at = scene->group_start;
     while (at < scene->actor_count && scene->actor_z[at] <= z) ++at;
+    if (scene->cuts) memcpy(scene->cuts->now.of[scene->actor_count], scene->cuts->now.of[scene->group_start], sizeof(scene->cuts->now.of[0])); /* a group has the same */
     memmove(&scene->actors[at + 1], &scene->actors[at], (size_t)(scene->actor_count - at) * sizeof(dgx_ge_item_t));
     memmove(&scene->actor_z[at + 1], &scene->actor_z[at], (size_t)(scene->actor_count - at));
     scene->actors[at]  = *item;
@@ -245,10 +317,24 @@ static bool same_picture(const dgx_image_t *a, const dgx_image_t *b)
            a->origin_y == b->origin_y && a->format == b->format;
 }
 
-/* An actor drawn as it was shown last? */
-static bool same_shown(const dgx_ge_item_t *shown, const dgx_ge_item_t *actor)
+/* An actor hidden by what it was when shown last? */
+static bool same_cuts(const struct dgx_ge_scene_cuts *cuts, int i)
 {
-    if (!same_picture(shown->image, actor->image)) return false;
+    if (!cuts) return true;
+    const uint8_t *was = cuts->shown.of[i], *is = cuts->now.of[i];
+    if (was[1] != is[1]) return false;
+    for (int k = 0; k < is[1]; ++k) {
+        const dgx_ge_cut_t *a = &cuts->shown.cuts[was[0] + k], *b = &cuts->now.cuts[is[0] + k];
+        if (!dgx_ge_rect_equal(a->box, b->box) || a->run != b->run || a->rise != b->rise) return false;
+    }
+    return true;
+}
+
+/* An actor drawn as it was shown last? */
+static bool same_shown(const dgx_ge_scene_t *scene, int i)
+{
+    const dgx_ge_item_t *shown = &scene->shown[i], *actor = &scene->actors[i];
+    if (!same_picture(shown->image, actor->image) || !same_cuts(scene->cuts, i)) return false;
     dgx_ge_item_t a = *actor;
     a.image         = shown->image;
     return dgx_ge_item_same(shown, &a);
@@ -294,7 +380,7 @@ void dgx_ge_scene_draw(dgx_ge_scene_t *scene)
         const int both = scene->actor_count > scene->shown_count ? scene->actor_count : scene->shown_count;
         for (int i = 0; together && i < both; ++i) {
             const bool was = i < scene->shown_count, is = i < scene->actor_count;
-            if (was && is && same_shown(&scene->shown[i], &scene->actors[i])) continue;
+            if (was && is && same_shown(scene, i)) continue;
             if (was) invalidate_item(scene, &scene->shown[i]);
             if (is) invalidate_item(scene, &scene->actors[i]);
         }
@@ -302,7 +388,7 @@ void dgx_ge_scene_draw(dgx_ge_scene_t *scene)
         const int both = scene->actor_count > scene->shown_count ? scene->actor_count : scene->shown_count;
         for (int i = 0; i < both; ++i) {
             const bool was = i < scene->shown_count, is = i < scene->actor_count;
-            if (was && is && same_shown(&scene->shown[i], &scene->actors[i])) continue;
+            if (was && is && same_shown(scene, i)) continue;
             if (was) invalidate_item(scene, &scene->shown[i]);
             if (is) invalidate_item(scene, &scene->actors[i]);
         }
@@ -312,6 +398,12 @@ void dgx_ge_scene_draw(dgx_ge_scene_t *scene)
     for (int i = 0; i < scene->actor_count; ++i)
         if (scene->shown[i].image) scene->shown_images[i] = *scene->shown[i].image, scene->shown[i].image = &scene->shown_images[i];
     scene->shown_count = scene->actor_count;
+    if (scene->cuts) {
+        cut_list_t *now = &scene->cuts->now, *shown = &scene->cuts->shown;
+        memcpy(shown->cuts, now->cuts, now->count * sizeof(now->cuts[0]));
+        memcpy(shown->of, now->of, scene->actor_count * sizeof(now->of[0]));
+        shown->count = now->count;
+    }
     if (!frame->dirty_count) return;
 
     /* the order of drawing: the parts of the layers, each sorted */
@@ -339,8 +431,11 @@ void dgx_ge_scene_draw(dgx_ge_scene_t *scene)
             dgx_ge_rect_t        box = item_box(scene, item, &clip);
             if (!dgx_ge_rect_overlap(box, place)) continue;
             const int factor = scene->layers[item->layer].factor;
-            dgx_ge_item_draw(frame->buffer, item, item->x - (scene->window_x * factor >> 8), item->y - (scene->window_y * factor >> 8), box,
-                             dgx_ge_rect_intersect(clip, place));
+            const int dx = -(scene->window_x * factor >> 8), dy = -(scene->window_y * factor >> 8);
+            clip = dgx_ge_rect_intersect(clip, place);
+            const uint8_t *cut = i >= scene->set_capacity && scene->cuts ? scene->cuts->now.of[i - scene->set_capacity] : NULL;
+            if (cut && cut[1]) dgx_ge_item_draw_cut(frame->buffer, item, item->x + dx, item->y + dy, box, clip, scene->cuts->now.cuts + cut[0], cut[1], dx, dy);
+            else dgx_ge_item_draw(frame->buffer, item, item->x + dx, item->y + dy, box, clip);
         }
     }
     dgx_screen_batch_end(frame->buffer);

@@ -290,11 +290,11 @@ int main(void)
     const uint8_t    *blob = dgx_ge_pack_blob(&pack, TEST_BLOB_TILES, &n);
     dgx_ge_tileset_t  tiles;
     CHECK(blob && dgx_ge_tileset_open(&tiles, &pack, blob, n));
-    CHECK(tiles.cell_w == 8 && tiles.cell_h == 8 && tiles.tiles == 14 && tiles.slots == 2 && tiles.bodies == 6 && tiles.pieces == 13);
+    CHECK(tiles.cell_w == 8 && tiles.cell_h == 8 && tiles.tiles == 15 && tiles.slots == 2 && tiles.bodies == 6 && tiles.pieces == 13);
     uint16_t kind;
     uint8_t  solid;
     CHECK(dgx_ge_tile_info(&tiles, TEST_TILES_TILE_FLOOR, &kind, &solid) && kind == 6 && solid == DGX_GE_SOLID_TOP);
-    CHECK(!dgx_ge_tile_info(&tiles, 0, &kind, &solid) && !dgx_ge_tile_info(&tiles, 15, &kind, &solid)
+    CHECK(!dgx_ge_tile_info(&tiles, 0, &kind, &solid) && !dgx_ge_tile_info(&tiles, 16, &kind, &solid)
 );
     /* the tiles draw with pictures of both sets, and there are no others */
     CHECK(dgx_ge_tileset_uses_set(&tiles, TEST_SET_HERO) && dgx_ge_tileset_uses_set(&tiles, TEST_SET_WIDE));
@@ -717,6 +717,36 @@ int main(void)
     /* for a scene: dgx_ge_space_clip told it has gone in */
     CHECK(dgx_ge_space_clip(&space, dgx_ge_rect(2, 4, 8, 12), 6, 15, true).y == 12);
     sg.mods = NULL, space_cells[4] = 0;
+
+    /*
+     * What of the tiles hides an actor behind them: a ledge in cell 1 of row 1, left of it empty. Its lip whole, its
+     * edge slanted; the third only for kind 1, and while the modifier is under 4.
+     */
+    {
+        uint16_t       cells[12] = {0};
+        uint8_t        mods[12]  = {0};
+        dgx_ge_grid_t  g         = {.tileset = &tiles, .cells = cells, .mods = mods, .cols = 4, .rows = 3, .x = 100, .y = 50};
+        dgx_ge_cut_t   cuts[4];
+        const dgx_ge_rect_t body = dgx_ge_rect(104, 52, 8, 14); /* cells 0 and 1 of rows 0 and 1 */
+        cells[5] = TEST_TILES_TILE_LEDGE;
+        CHECK(dgx_ge_grid_hides(&g, body, 1u << 0, cuts, 4) == 2);
+        CHECK(dgx_ge_rect_equal(cuts[0].box, dgx_ge_rect(108, 60, 8, 4)) && cuts[0].run == 2 && cuts[0].rise == 1);
+        CHECK(dgx_ge_rect_equal(cuts[1].box, dgx_ge_rect(108, 64, 8, 2)) && cuts[1].rise == 0);
+        CHECK(dgx_ge_grid_hides(&g, body, 0, cuts, 4) == 0);                                 /* behind nothing */
+        CHECK(dgx_ge_grid_hides(&g, dgx_ge_rect(104, 52, 4, 14), 1, cuts, 4) == 0);          /* not as far as its cell */
+        CHECK(dgx_ge_grid_hides(&g, dgx_ge_rect(104, 52, 8, 12), 1, cuts, 4) == 1);          /* over the lip */
+        CHECK(dgx_ge_grid_hides(&g, dgx_ge_rect(104, 52, 12, 14), 1u << 1, cuts, 4) == 3);   /* kind 1 has the strip too */
+        CHECK(dgx_ge_rect_equal(cuts[2].box, dgx_ge_rect(112, 58, 4, 4)) && cuts[2].run == -1 && cuts[2].rise == -1);
+        mods[5] = 4;
+        CHECK(dgx_ge_grid_hides(&g, dgx_ge_rect(104, 52, 12, 14), 1u << 1, cuts, 4) == 2);
+        mods[5] = 0;
+        CHECK(dgx_ge_grid_hides(&g, dgx_ge_rect(104, 52, 12, 14), 1u << 1, cuts, 1) == 3);   /* how many there are, written as many as there is room for */
+        cells[4] = TEST_TILES_TILE_BLOCK;
+        CHECK(dgx_ge_grid_hides(&g, body, 1, cuts, 4) == 0);                                 /* its left not empty */
+        cells[4] = 0;
+        const dgx_ge_space_t of = {&g, 6, 0};
+        CHECK(dgx_ge_space_hides(&of, body, 1, cuts, 4) == 2);
+    }
 
     /*
      * The same look in two states: rules over a block (its gate shown: left not a block, a block under it). By its

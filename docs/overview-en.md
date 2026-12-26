@@ -786,6 +786,42 @@ or behind the wall (`dgx_ge_scene_space`, the actor flag
 visible only through the opening, hidden by the door jamb and the raised
 door leaf.
 
+A floor drawn at an angle has a slanted edge, and that edge is sometimes in
+front of an actor and sometimes behind. A hero who runs along the floor is
+before it; the same hero who climbs over the edge, or falls past it, is
+behind. A layer or a key cannot tell it, as it changes from frame to frame.
+So a tile says **what of it hides** (`hides`), and the game says **when the
+actor is behind** it:
+
+```python
+# a floor in a cell of 32 x 63; dx, dy: the bottom left corner of the box from the bottom left of the cell
+{"name": "floor", "pieces": [...], "hides": [
+    {"dx": 0, "dy": -3, "w": 32, "h": 13, "slant": [2, 1], "around": {"left": "empty"}},  # the top of it: a slanted left edge
+    {"dx": 0, "dy": 0, "w": 32, "h": 3, "around": {"left": "empty"}},                     # its front side, a plain box
+]}
+```
+
+```c
+dgx_ge_scene_space(&scene, LAYER, dgx_ge_space_clip, &space);
+dgx_ge_scene_hides(&scene, LAYER, dgx_ge_space_hides);         /* once, after the space of the layer */
+...
+dgx_ge_scene_actor(&scene, &item);                             /* every frame */
+dgx_ge_scene_actor_behind(&scene, climbing || falling ? 1 : 0);
+```
+
+`slant` is `[run, rise]`: the side goes `run` points across in `rise` rows.
+With a positive `run` it is the left side that is slanted, with a negative
+one the right side; with a positive `rise` it goes up from the bottom row,
+with a negative one down from the top. `around` and `when` are those of a
+piece. The number given to `dgx_ge_scene_actor_behind` is a set of bits, and
+`"for": [0, 2]` makes a box hide only from an actor behind bit 0 or bit 2:
+so one floor can hide less of a hero whose hands still lie on it.
+
+Nothing more is drawn for this: the hidden points of the actor are simply
+left out. A game with a rule of its own gives `dgx_ge_scene_hides` its own
+function, which may call `dgx_ge_space_hides` and change what it is asked or
+what it answers. All the actors of a frame have 16 such boxes together.
+
 ### 2.7. Actors and scripts
 
 #### The actor

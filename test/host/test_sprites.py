@@ -1,4 +1,5 @@
 """The packer reads the sprite editor: pictures by <SET>_<FILE>, origins, drawn masks, default masks, mask names, a kind next to it."""
+import copy
 import json
 import os
 import shutil
@@ -125,9 +126,16 @@ sp, given = Pack("S"), []
 real = sp.add_tileset
 sp.add_tileset = lambda name, w, h, tiles, *rest, **more: given.append(tiles) or real(name, w, h, tiles, *rest, **more)
 sp.add_sprites(os.path.join(out, "seen.json"))
+hidden = copy.deepcopy(seen)
+hidden["tilesets"][0]["tiles"][0]["hides"] = [{"dx": 0, "dy": -3, "w": 16, "h": 13, "slant": [2, 1], "around": {"left": "empty"}, "for": [1]}]
+with open(os.path.join(out, "hides.json"), "w") as f:
+    json.dump(hidden, f)
+hp = Pack("H")
+hp.add_sprites(os.path.join(out, "hides.json"))
+hides = dict(hp.blobs)["SEEN"]
+check(struct.unpack_from("<H", hides, 4)[0] == 11 and struct.unpack("<HhhHHbb", hides[-20:-8]) == (0, 0, -3, 16, 13, 2, 1), "what hides, as the editor's file says")
 check(given and [t.get("seen_as") for t in given[0]] == [None, "floor"], f"seen_as from the editor {given and [t.get('seen_as') for t in given[0]]}")
 # a frame named in the pack by the editor (packName): the picture, and the pieces that name its file, take that name
-import copy
 named = copy.deepcopy(seen)
 named["sets"][0]["frames"][1]["packName"] = "DAGGER"
 named_dir = os.path.join(out, "named")

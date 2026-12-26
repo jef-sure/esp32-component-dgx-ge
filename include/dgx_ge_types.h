@@ -57,6 +57,32 @@ static inline bool dgx_ge_rect_equal(dgx_ge_rect_t a, dgx_ge_rect_t b)
 }
 
 /*
+ * What hides a part of an actor behind it: a box, whole or with one slanted side, the edge of a floor seen at an angle.
+ * The slanted side begins at a corner of the box and goes run points across in rise rows, into the box: run over 0 it is
+ * the left side, under 0 the right one; rise over 0 it goes up from the bottom row, under 0 down from the top one. The
+ * k-th row from there, 0 the first, hides from k * |run| / |rise| points in, rounded down. run or rise 0: the whole box.
+ */
+typedef struct {
+    dgx_ge_rect_t box;
+    int8_t        run, rise;
+} dgx_ge_cut_t;
+
+/* What a cut hides of row y: the points from *x0 up to *x1, not that one; false when nothing of it. */
+static inline bool dgx_ge_cut_row(const dgx_ge_cut_t *cut, int y, int *x0, int *x1)
+{
+    const int down = y - cut->box.y;
+    if (down < 0 || down >= cut->box.h) return false;
+    *x0 = cut->box.x, *x1 = cut->box.x + cut->box.w;
+    if (cut->run && cut->rise) {
+        const int row = cut->rise > 0 ? cut->box.h - 1 - down : down;
+        const int in  = row * (cut->run > 0 ? cut->run : -cut->run) / (cut->rise > 0 ? cut->rise : -cut->rise);
+        if (cut->run > 0) *x0 += in;
+        else *x1 -= in;
+    }
+    return *x0 < *x1;
+}
+
+/*
  * The way a picture lies, and an actor with it: mirrored left to right (flip, bit 0: facing the other way than its
  * pictures), then turned clockwise by quarter turns (bits 1-2: 0, 90, 180, 270 degrees), both about its origin. Eight
  * in all, the eight of DGX (dgx_ge_orient_output, dgx_ge_image.h). What is said in the axes of an actor (x forward,

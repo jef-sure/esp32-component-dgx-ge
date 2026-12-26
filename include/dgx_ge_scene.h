@@ -53,11 +53,19 @@ typedef enum {
  */
 typedef dgx_ge_rect_t (*dgx_ge_space_fn)(const void *space, dgx_ge_rect_t body, int feet_x, int feet_y, bool inside);
 
+/*
+ * What hides an actor that is behind something there (dgx_ge_space_hides of a grid of tiles, or the game's own): cuts
+ * in points of the scene, max of them written, and how many there are. body: the box of its picture; what: what it is
+ * behind, bits of the game's, never 0.
+ */
+typedef int (*dgx_ge_hides_fn)(const void *space, dgx_ge_rect_t body, unsigned what, dgx_ge_cut_t *cuts, int max);
+
 typedef struct {
     int16_t         factor;   /* of the window, 256 = 1 */
     uint8_t         order;    /* dgx_ge_order_t */
     dgx_ge_space_fn space_fn; /* the open space actors of this layer are seen in; NULL none */
     const void     *space;
+    dgx_ge_hides_fn hides_fn; /* what hides the actors of this layer that are behind it, in the same space; NULL none */
     bool            pixels;   /* in pixels of the display (dgx_ge_scene_layer_pixels) */
 } dgx_ge_layer_t;
 
@@ -79,6 +87,7 @@ typedef struct {
     dgx_image_t    *shown_images; /* their pictures as they were: the game may write another into its own meanwhile */
     uint16_t        actor_count, shown_count, actor_capacity;
     uint16_t        group_start; /* where the last carrier given and its children begin among the actors */
+    struct dgx_ge_scene_cuts *cuts; /* what hides the actors, and those shown last (dgx_ge_scene_actor_behind); NULL until a layer has it */
     uint32_t       *order; /* set and actors in the order they are drawn, see dgx_ge_scene.c */
 } dgx_ge_scene_t;
 
@@ -109,6 +118,13 @@ static inline void dgx_ge_scene_layer_pixels(dgx_ge_scene_t *scene, int layer, b
 
 /* The open space the actors of a layer are seen in (DGX_GE_ITEM_OPEN_SPACE): fn and what it looks at, kept by the game; NULL none. */
 void dgx_ge_scene_space(dgx_ge_scene_t *scene, int layer, dgx_ge_space_fn fn, const void *space);
+
+/*
+ * What hides the actors of a layer that are behind it (dgx_ge_scene_actor_behind), looked for in the space given to
+ * dgx_ge_scene_space; NULL none. The first of a scene takes a little RAM: 340 bytes and 4 for each actor it holds.
+ * False without it.
+ */
+bool dgx_ge_scene_hides(dgx_ge_scene_t *scene, int layer, dgx_ge_hides_fn fn);
 
 /*
  * Where the window of the scene is: the point at the top-left of the frame. It moves as the scene is drawn next: what
@@ -166,6 +182,16 @@ bool dgx_ge_scene_actor(dgx_ge_scene_t *scene, const dgx_ge_item_t *item);
  * layer and key of its carrier. False when there is no room or no carrier.
  */
 bool dgx_ge_scene_actor_child(dgx_ge_scene_t *scene, const dgx_ge_item_t *item, int z);
+
+/*
+ * The actor given last, its children too, is behind what hides it there: a person climbing over the edge of a floor,
+ * or fallen off it, is seen only where the floor does not cover them. what: what they are behind, bits the game and its
+ * tiles agree on (for of a tile's hides); 0: before all of it again. The game says so in the frames it is so, as an
+ * actor on the floor stands before the same edge. Nothing else is drawn for it, and only the actor is cut.
+ * False when there is no actor, its layer has nothing that hides, or it is hidden by more than there is room for,
+ * DGX_GE_MAX_CUTS for all the actors of a frame: the first of them are cut then.
+ */
+bool dgx_ge_scene_actor_behind(dgx_ge_scene_t *scene, unsigned what);
 
 /*
  * A picture carried by another: a sword in a hand, a stone held. It stands

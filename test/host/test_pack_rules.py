@@ -731,6 +731,34 @@ for what, piece, said_words in (
         ("never drawn", {"when": "$lo > 15"}, ("tile tile", "never")),
         ("a pick that is always the same", {"pick": "$lo - $lo", "pictures": [0]}, ("tile tile", "constant"))):
     refused(f"tiles, {what}", lambda: tiles_of(piece), said_words)
+
+
+# what of a tile hides an actor behind it (hides): written after all the rest, and only then is the blob of version 11
+def hiding(*hides, **more):
+    pack = Pack("T")
+    hero = pack.add_set("hero", [(255, 255, 255)])
+    pack.add_image("one", hero, 1, 1, [1], 1)
+    pack.add_tileset("TILES", 8, 8, [{"name": "plain", "pieces": []}, {"name": "tile", "pieces": [], "hides": list(hides), **more}], ["back"], TILE_FIELDS)
+    return dict(pack.blobs)["TILES"]
+
+
+bare, blob = hiding(), hiding({"dx": 1, "dy": -3, "w": 7, "h": 5, "slant": [2, 1], "around": {"left": "empty"}, "for": [0, 3]}, {"w": 8, "h": 3, "when": "$lo < 2"})
+check(struct.unpack_from("<H", bare, 4)[0] == 10 and struct.unpack_from("<HH", blob, 4)[0] == 11, "the version says whether tiles hide")
+check(struct.unpack_from("<H", blob, 28)[0] == 2 and struct.unpack("<HhhHHbbHBBHBB", blob[-40:-20]) == (1, 1, -3, 7, 5, 2, 1, 0xFFFF, 9, 0, 0, 1, 0),
+      f"an edge that hides: {struct.unpack('<HhhHHbbHBBHBB', blob[-40:-20])}")
+last = struct.unpack("<HhhHHbbHBBHBB", blob[-20:])
+check(last[:7] == (1, 0, 0, 8, 3, 0, 0) and last[7] != 0xFFFF and last[8:] == (0, 0, 1, 0, 0), f"a box that hides, sometimes: {last}")
+for what, one, said_words in (
+        ("no size", {"w": 0, "h": 3}, ("tile tile", "hides", "0 x 3")),
+        ("a slant of no rows", {"w": 4, "h": 3, "slant": [2, 0]}, ("tile tile", "slant", "[2, 0]")),
+        ("a slant of three", {"w": 4, "h": 3, "slant": [2, 1, 1]}, ("tile tile", "slant")),
+        ("a slant too long", {"w": 4, "h": 3, "slant": [200, 1]}, ("tile tile", "slant", "127")),
+        ("a kind there is not", {"w": 4, "h": 3, "for": [8]}, ("tile tile", "for", "0..7")),
+        ("an expression for its place", {"dx": "$lo", "w": 4, "h": 3}, ("tile tile", "dx", "number")),
+        ("never", {"w": 4, "h": 3, "when": "$lo > 15"}, ("tile tile", "never")),
+        ("a word there is not", {"w": 4, "h": 3, "slope": [2, 1]}, ("tile tile", "slope"))):
+    refused(f"tiles that hide, {what}", lambda: hiding(one), said_words)
+
 refused("tiles, a body never there", lambda: tiles_of(bodies=[{"w": 8, "h": "$lo", "when": "$lo > 15"}]), ("a body", "never"))
 
 print("test_pack_rules.py: ok" if not failed else "test_pack_rules.py:\n  " + "\n  ".join(failed))

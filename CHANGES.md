@@ -1,5 +1,23 @@
 # Changes
 
+## 0.9.1 - not released yet
+
+### Added
+
+- A tile hides an actor that is behind it, with a slanted edge too: a hero who climbs
+  over the edge of a floor drawn at an angle, or falls past it, is no longer drawn over
+  it. The tile tells the boxes that hide (`hides`, with `slant`, `for`, `when`,
+  `around`), `dgx_ge_scene_hides()` gives them to a layer, and
+  `dgx_ge_scene_actor_behind()` says in which frames the actor is behind them. A game
+  with a rule of its own gives a function of its own. Chapter 2.6 of
+  `docs/overview-en.md` has an example.
+- `dgx_ge_item_draw_cut()` draws an item with such cuts left out.
+
+A tileset that hides nothing is packed byte for byte as before. One that does has a new
+version of its format, which 0.9.0 does not read. On an
+ESP32 a scene takes 36 bytes of RAM more and a tileset 4; the first
+`dgx_ge_scene_hides()` of a scene takes 340 bytes and 4 for each actor it has room for.
+
 ## 0.9.0 - 2026-12-26
 
 Everything a game says in words is in one language now, Tcl: the rules of maps, the

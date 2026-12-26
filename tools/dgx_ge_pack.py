@@ -39,6 +39,7 @@ HEADER_BYTES = 56  # the last 8: the fingerprints of the pack (dgx_ge_pack_id) a
 ID_HEADER_BYTES = 52  # the header the fingerprint of the pack is made with: it had no names
 TILES_MAGIC = 0x53544744  # "DGTS"
 TILES_VERSION = 10
+TILES_HIDING = 11  # of a set some of whose tiles hide an actor behind them
 
 
 class _NameClash(ValueError):
@@ -631,6 +632,8 @@ class Pack:
                     tile["veil"] = t["veil"]
                 if t.get("bodies"):
                     tile["bodies"] = [{k: b[k] for k in ("dx", "dy", "w", "h", "when", "for") if b.get(k) is not None} for b in t["bodies"]]
+                if t.get("hides"):
+                    tile["hides"] = t["hides"]
                 if t.get("opening"):
                     tile["opening"] = {k: t["opening"][k] for k in ("dx", "dy", "w", "h", "when") if t["opening"].get(k) is not None}
                 tiles.append(tile)
@@ -1063,7 +1066,13 @@ class Pack:
         for: the masks it holds (numbers 0..15; none: every one), a body of the rules of some (a person's) beside one
         as drawn for the rest; opening: a box as a body is ({dx, dy, w, h, when}), what an actor gone into it (up the
         stairs behind a door, DGX_GE_ITEM_INSIDE) is seen through;
-        numbers or expressions of mod, variant and fields, as dx, dy of a piece; a piece stands
+        numbers or expressions of mod, variant and fields, as dx, dy of a piece;
+        hides: what of the tile hides an actor behind it, once the game says it is behind (dgx_ge_scene_actor_behind): a list
+        of {dx, dy, w, h, slant, for, when, around}: a box as a body is, of numbers; slant: [run, rise], one side of it
+        slanted, run points across in rise rows, into the box: run over 0 the left side, under 0 the right one, rise over 0
+        up from the bottom, under 0 down from the top ([2, 1]: the left edge of a floor that goes two right a row up); for:
+        what the actor is behind (numbers 0..7 the game gives as bits; none: anything); when: an expression; around: as of a
+        piece, there only where the neighbours are so; a piece stands
         by its origin at the bottom-left point of the cell moved by dx, dy, in a
         slot: a layer the scene says which of its own. A piece is a tuple
         (picture, dx, dy, slot, key) or a dict of:
@@ -1126,6 +1135,9 @@ class Pack:
                     for value in [one.get(k) for k in ("dx", "dy", "w", "h", "when", "pick")] + [color[1] if isinstance(color, (tuple, list)) else color]:
                         if isinstance(value, str):
                             asked.setdefault(value, f"tileset {name}: tile {t['name']}" + (f": {what}" if what else ""))
+            for one in t.get("hides", []):
+                if isinstance(one.get("when"), str):
+                    asked.setdefault(one["when"], f"tileset {name}: tile {t['name']}: what hides")
         answers, placed = cell_tables(asked, names), {}
 
         def offset_of(value, where):
@@ -1264,12 +1276,46 @@ class Pack:
                                       0xFF if variant is None else variant, pc.get("key", 0), cond_first, len(conds) // 6 - cond_first,
                                       with_side, pc.get("step", 0), draw, color_set, color, pick_e, color_e, fill_w, fill_h, when_e)
                 count += 1
+        hides = bytearray()
+        for number, t in enumerate(tiles):
+            for one in t.get("hides", []):
+                where = f"tileset {name}: tile {t['name']}: hides"
+                for word in one:
+                    if word not in ("dx", "dy", "w", "h", "slant", "for", "when", "around"):
+                        raise ValueError(f"{where}: {word}? A box has dx, dy, w, h, slant, for, when, around")
+                dx, dy, w, h = (one.get(k, 0) for k in ("dx", "dy", "w", "h"))
+                for word, value in (("dx", dx), ("dy", dy), ("w", w), ("h", h)):
+                    if not isinstance(value, int):
+                        raise ValueError(f"{where}: {word} {value}: a whole number, not an expression")
+                if not (0 < w < 32768 and 0 < h < 32768):
+                    raise ValueError(f"{where}: a box of {w} x {h}")
+                slant = one.get("slant") or (0, 0)
+                if one.get("slant") and not (len(slant) == 2 and all(isinstance(v, int) and 0 < abs(v) <= 127 for v in slant)):
+                    raise ValueError(f"{where}: slant {slant}: [run, rise], points across in so many rows, 1..127 or -1..-127 each")
+                held = 0
+                for m in one.get("for") or []:
+                    if not 0 <= int(m) <= 7:
+                        raise ValueError(f"{where}: for {m}, 0..7")
+                    held |= 1 << int(m)
+                when_e = 0xFFFF
+                if one.get("when") is not None:
+                    always, when_e = offset_of(one["when"], where)
+                    if when_e == 0xFFFF and not always:
+                        raise ValueError(f"{where}: when {one['when']} is never")
+                cond_first = len(conds) // 6
+                for side, what in (one.get("around") or {}).items():
+                    if side not in sides:
+                        raise ValueError(f"{where}: no side {side}")
+                    conds += condition(side, what, where)
+                hides += struct.pack("<HhhHHbbHBBHBB", number, dx, dy, w, h, *slant, when_e, held, 0, cond_first, len(conds) // 6 - cond_first, 0)
         if len(exprs) > 0x7FFF:
             raise ValueError(f"tileset {name}: its expressions take {len(exprs)} bytes, 32767 at most: read fewer bits in them")
-        header = struct.pack("<IHHHHHHHHHHHH", TILES_MAGIC, TILES_VERSION, cell_width, cell_height, len(tiles), len(slots), count,
+        header = struct.pack("<IHHHHHHHHHHHH", TILES_MAGIC, TILES_HIDING if hides else TILES_VERSION, cell_width, cell_height, len(tiles), len(slots), count,
                              len(conds) // 6, len(pictures) // 4, len(tile_list) // 2, len(exprs), len(distinct), len(bodies) // 20)
+        if hides:
+            header += struct.pack("<H", len(hides) // 20)
         images = b"".join(struct.pack("<H", p) for p in distinct)
-        blob = header + bytes(table) + bytes(laid) + bytes(pieces) + images + bytes(pictures) + bytes(conds) + bytes(tile_list) + bytes(exprs) + bytes(bodies)
+        blob = header + bytes(table) + bytes(laid) + bytes(pieces) + images + bytes(pictures) + bytes(conds) + bytes(tile_list) + bytes(exprs) + bytes(bodies) + bytes(hides)
         self.tilesets.append((name, [t["name"] for t in tiles], list(slots)))
         return self.add_blob(name, blob)
 

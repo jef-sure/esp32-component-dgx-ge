@@ -122,3 +122,44 @@ void dgx_ge_item_draw_colors(dgx_screen_t *into, const dgx_ge_item_t *item, int 
 {
     item_draw(into, item, x, y, box, clip, lut, table);
 }
+
+/* What is seen of row y between left and right (not that one), cuts taken out: spans of x, from and to, in their order; how many. */
+static int seen_in_row(const dgx_ge_cut_t *cuts, int count, int dx, int y, int left, int right, int16_t spans[][2])
+{
+    int n = 0;
+    while (left < right) {
+        /* where the next hidden point is; a run of them may be of several cuts */
+        int from = right, to = right;
+        for (int i = 0; i < count; ++i) {
+            int x0, x1;
+            if (!dgx_ge_cut_row(&cuts[i], y, &x0, &x1)) continue;
+            x0 += dx, x1 += dx;
+            if (x1 <= left || x0 >= from) continue;
+            from = x0 > left ? x0 : left, to = x1;
+        }
+        if (from > left) spans[n][0] = (int16_t)left, spans[n][1] = (int16_t)from, ++n;
+        left = to;
+    }
+    return n;
+}
+
+void dgx_ge_item_draw_cut(dgx_screen_t *into, const dgx_ge_item_t *item, int x, int y, dgx_ge_rect_t box, dgx_ge_rect_t clip, const dgx_ge_cut_t *cuts,
+                          int count, int dx, int dy)
+{
+    if (count > DGX_GE_MAX_CUTS) count = DGX_GE_MAX_CUTS;
+    if (count <= 0) {
+        dgx_ge_item_draw(into, item, x, y, box, clip);
+        return;
+    }
+    const dgx_ge_rect_t r = dgx_ge_rect_intersect(box, clip);
+    int16_t             spans[2][DGX_GE_MAX_CUTS + 1][2]; /* of the rows gathered, and of the next one */
+    int                 of = 0, n = 0, top = r.y;
+    for (int row = r.y; row <= r.y + r.h; ++row) {
+        const bool end  = row == r.y + r.h;
+        const int  next = end ? 0 : seen_in_row(cuts, count, dx, row - dy, r.x, r.x + r.w, spans[!of]);
+        if (!end && row > top && next == n && !memcmp(spans[0], spans[1], (size_t)n * sizeof(spans[0][0]))) continue;
+        for (int i = 0; i < n; ++i)
+            dgx_ge_item_draw(into, item, x, y, box, dgx_ge_rect(spans[of][i][0], top, spans[of][i][1] - spans[of][i][0], row - top));
+        of = !of, n = next, top = row;
+    }
+}
