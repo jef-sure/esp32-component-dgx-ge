@@ -27,8 +27,9 @@ as `^0.13.1` need not change it: the registry gives the newer one.
 - `dgx_ge_item_draw_cut()` draws an item with such cuts left out.
 - A script sends an event to another actor or to the rules of the map, by a name:
   `send strike -to knight`. The pack gives the names (`Pack.add_who`, `"who"` in a
-  document), a misspelt one stops the build, and the game keeps a table of who has them
-  now: `dgx_ge_anim_said_send()` passes the event on. `send … -to holder` is the same as
+  document). A misspelt one stops the build, and so does one out of a variable
+  (`-to $who`). The game keeps a table of who has them now, and
+  `dgx_ge_anim_said_send()` passes the event on. `send … -to holder` is the same as
   `tell holder`, which stays. Chapter 13 of `docs/animation-en.md` has an example.
 - `talk <dialog>` asks the game for a dialog from any script, a line said in passing too.
   The game hears `DGX_GE_ANIM_TALK` and opens it.
@@ -43,7 +44,9 @@ as `^0.13.1` need not change it: the registry gives the newer one.
 - An actor the game puts on a floor and sends an event at the same moment takes the event
   first. It landed first before, though the event was to lead it elsewhere: one who
   catches a ledge above a floor met that floor. A game that took the terrain away for the
-  time of the event (`actor.terrain = NULL`) need not do it any more.
+  time of the event (`actor.terrain = NULL`) need not do it any more. So it is with any
+  event sent at the very moment an actor has been moved to: a blow that comes just as a
+  step takes him over an edge or into a wall is taken before the edge or the wall is.
 
 A tileset that hides nothing is packed byte for byte as before. One that does has a new
 version of its format, which 0.9.0 does not read. On an ESP32 a scene takes 36 bytes of

@@ -906,9 +906,9 @@ dgx_tcl_status_t game_person_strike(dgx_tcl_call_t *call, game_who_t who, int32_
 A script writes `person strike guard hurt -line who_is_there`. What
 `include/dgx_ge_command.h` has is for this: `dgx_ge_command_step` begins a command that
 does something, `dgx_ge_command_event` gives the number the event has in the pack (a
-file numbers its events itself), `dgx_ge_command_moment` the moment of the step. The
-line `dgx_tcl_commands(own.tcmd)` in `main/CMakeLists.txt`, after
-`idf_component_register`, makes `own_tcl.h`. A build of your own names the engine's
+file numbers its events itself), `dgx_ge_command_moment` the moment of the step, which
+may be earlier than that of the frame. The line `dgx_tcl_commands(own.tcmd)` in
+`main/CMakeLists.txt`, after `idf_component_register`, makes `own_tcl.h`. A build of your own names the engine's
 descriptions too:
 `dgx_tclc -H own.tcmd -c <engine>/src/tcl/dgx_ge_actor.tcmd -c …/dgx_ge_music.tcmd -c …/dgx_ge_timer.tcmd`.
 

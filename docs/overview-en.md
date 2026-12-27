@@ -1214,13 +1214,19 @@ static void named(dgx_ge_actor_t *knight, dgx_ge_actor_t *level) /* NULL: nobody
 }
 ```
 
-An actor that goes has to go from the table too. The rules of a map (2.10) may answer an
-event with `go`: `led_out` keeps the exit, and the game leaves by it after the pass. A
-game that does something of its own by an event, a blow that costs a life, looks at
-`value` and `dgx_ge_anim_said(0)`, the number of the name, before it passes the event on.
+The names of the header, `MYGAME_WHO_…`, are of the pack: an `enum` of the game's own
+needs others. An actor that goes has to go from the table too, and one that appears has
+to be there before anything is sent to it: an event for nobody is lost. The rules of a
+map (2.10) may answer an event with `go`: `led_out` keeps the exit, and the game leaves
+by it after the pass. A game that does something of its own by an event, a blow that
+costs a life, looks at `value` and `dgx_ge_anim_said(0)`, the number of the name, before
+it passes the event on.
 
 A dialog asked for (`talk bridge`) comes as `DGX_GE_ANIM_TALK`, `dgx_ge_anim_said(0)` its
-blob, `MYGAME_BLOB_BRIDGE`: remember it, and open it after the pass (2.12).
+blob, `MYGAME_BLOB_BRIDGE`: remember it, and open it after the pass (2.12). Where scripts
+ask the game whether a dialog is open, one remembered and not opened yet counts as open.
+The style given to `dgx_ge_talk_start` is only the one the dialog begins in: its line
+`style` says another, so the game need not choose by the dialog.
 
 ### 2.8. Collisions
 

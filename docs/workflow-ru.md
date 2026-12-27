@@ -993,8 +993,8 @@ dgx_tcl_status_t game_person_strike(dgx_tcl_call_t *call, game_who_t who, int32_
 нужное для таких команд — в `include/dgx_ge_command.h`. С `dgx_ge_command_step`
 начинается команда, которая что-то делает; `dgx_ge_command_event` даёт номер события
 в пакете (в каждом файле у событий свои номера); `dgx_ge_command_moment` — момент
-шага. Заголовок `own_tcl.h` делает строка `dgx_tcl_commands(own.tcmd)` в
-`main/CMakeLists.txt`, после `idf_component_register`. Если сборка своя, описания
+шага, он бывает раньше момента кадра. Заголовок `own_tcl.h` делает строка
+`dgx_tcl_commands(own.tcmd)` в `main/CMakeLists.txt`, после `idf_component_register`. Если сборка своя, описания
 движка называют и ей:
 `dgx_tclc -H own.tcmd -c <движок>/src/tcl/dgx_ge_actor.tcmd -c …/dgx_ge_music.tcmd -c …/dgx_ge_timer.tcmd`.
 

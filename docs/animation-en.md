@@ -1251,12 +1251,17 @@ on touched lies snaps now
 The script of the pack gives the names, before the kinds:
 `pack.add_who("knight", "level")`; a document of the editor has them as
 `"who": ["knight", "level"]`. The name `holder` is there without that. A name the pack
-has not stops the build, and so does an event the file does not declare.
+has not stops the build, and so does an event the file does not declare. The name is
+written out in the line itself: the board has the numbers of the names only, so
+`send strike -to $who` stops the build too. A piece shared by two actors sends its event
+from where it is called, or by an `if`.
 
 Who the knight is now, the game says in a table, and it may change it at any time
 ([overview-en.md, 2.7](overview-en.md#what-the-game-does-for-its-scripts)). With
-nobody under the name nothing happens. The other one takes the event at the moment of
-the step that sends it, by its own lines `on`, before the script here goes on.
+nobody under the name nothing happens, and the event is not kept: one who only appears
+has to be in the table before a script sends it anything. The other one takes the
+event at the moment of the step that sends it, by its own lines `on`, before the
+script here goes on.
 
 Without `-to` an event is for the actor itself, and only the method of `keys` may send
 one: a step has `goto` for that. A dialog has `role tell` (section 18).
@@ -1266,7 +1271,11 @@ a step or the method of `keys` asks for it: `talk who_is_there`. The text, its
 translation and its look stay with the dialogs. The game opens it and says who takes
 part, after the pass and not in the middle of the step. A dialog added to the pack after
 the kinds is named to them ahead: `add_kinds(…, later={"talk": ["who_is_there"]})`; a
-document does this itself.
+document does this itself. How it looks the dialog says, by its line `style`.
+
+A script that waits till the line is over asks the game, by a question of its own:
+`while {[game talking]} {frame none 80}`. The game answers yes from the moment the dialog
+is asked for, though it opens it only after the pass.
 
 **When the game hears of a changed param.** Not at the line that changes it, but
 just before the next command that does something (`dx`, `sound`, `frame`; a

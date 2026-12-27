@@ -25,6 +25,8 @@ TAKE = {"pockets": 1, "hand": 2, "search": 3}  # DGX_GE_TAKE_*
 SCRIPTS_MAX = 255
 VARS_MAX = 255  # a struct of DGX has so many fields
 LATER = ("talk", "exit", "timer", "music")  # what may be added to the pack after the scripts that name it
+# send with the name after -to not written out: a line that is no comment, up to the command, its words, the $ or [
+SENT_TO = re.compile(r"^(?!\s*#)(?:(?!;\s*#).)*?(?:^|[;\[{])\s*(send\b(?:\$\{\w+\}|\\\n|[^;\n}])*?\s-to(?:\s|\\\n)+(\$(?:\{\w+\}|\w+)|\[[^\n\]]*\]?))", re.M)
 IMAGE_LAST = 32767  # the last picture a script can name
 PROMISED = "it was to be added after the scripts (later), and the pack has none"
 
@@ -340,12 +342,19 @@ def _mistake(text, names):
     if m and m.group(1) in names:
         why = names.get("why", {}).get(m.group(1, 2))
         alike = difflib.get_close_matches(m.group(2), names[m.group(1)], 3)
+        if m.group(1) == "talk" and m.group("list"):  # a dialog has its name and that of its blob there: said once
+            twins = {name.upper() for name in names["talk"] if name != name.upper()}
+            told = [n for n in re.split(r",? or |, (?:or )?", text[m.end():].split("\n")[0]) if n not in twins]
+            listed = ", ".join(told[:-1]) + (", or " if len(told) > 2 else " or ") + told[-1] if len(told) > 1 else "".join(told)
+            text = text[:m.end()] + listed + text[m.end():].partition("\n")[1] + text[m.end():].partition("\n")[2]
         if why:
             text += f"; {why}"
         elif m.group(1) == "who" and len(names["who"]) == 1:
             text += f'; the pack gives no names: add_who("{m.group(2)}"), or "who" of a document, before the scripts that name it'
         elif alike and not m.group("list"):
             text += f"; names alike: {', '.join(alike)}"
+        if not why and m.group(1) in LATER:
+            text += f'; one the pack gets after the scripts is named to them ahead: later={{"{m.group(1)}": ["{m.group(2)}"]}}'
     text = re.sub(rf'(: bad field "([^"]*)" of game: )must be {NO_VARIABLES}$', r"\1the pack declares no variables of the game: "
                   r'add_variable("\2", <its first value>), or "variables" of a document, before the scripts that name it', text, flags=re.M)
     return text or "dgx_tclc failed, and says nothing"
@@ -429,6 +438,10 @@ def compile_kinds(files, names, commands=(), lines=None, exports=None):
         where = next((f"{name}:{n}" for name, text in texts.items() for n, line in enumerate(text.splitlines(), 1)
                       if re.search(r"^[^#]*[\w}\])]\s+(new|create)\b", line) and "oo::class" not in line), ", ".join(texts))
         raise ValueError(f"{where}: an object made by new: the engine runs classes of actors only, and an actor comes by appear")
+    for name, text in texts.items():
+        for m in SENT_TO.finditer(text):
+            raise ValueError(f"{name}:{text.count(chr(10), 0, m.start(1)) + 1}: send ... -to {m.group(2)}: the name is to be written out there, "
+                             f"send hit -to holder: the board has the numbers of the names, and one out of a variable or a command is only a text to it")
     homes = {cls: name for name, text in texts.items() for cls in re.findall(r'^oo::class\s+create\s+["{]?(?:::)?(\w+)', text, flags=re.M)}
     for cls in procs.classes:
         if cls not in homes:

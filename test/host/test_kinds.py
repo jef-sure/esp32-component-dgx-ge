@@ -314,6 +314,12 @@ def later():
     p.add_kinds(files("never", DOOR="oo::class create DOOR {\n    variable talk\n    constructor {} {set talk $HELLO}\n    method stand {} {hold}\n}\n"),
                 later=names)
     refused("a dialog promised, read as a constant", lambda: written(p, "never"), ("DOOR.tcl:3:", "HELLO", "talk"))
+    # a dialog the pack has not yet: said once of each name, and how to name one that comes after the scripts
+    p = new_pack()
+    p.add_dialogs([path for _, path in files("late_talk", hello="enum role game\noo::class create hello {\n    method start {} {say game Hi}\n}\n")])
+    said = refused("a dialog not named ahead", lambda: p.add_kinds(files("late", DOOR=ONE % "talk bridge; hold")),
+                   ("DOOR.tcl:2:", 'bad talk "bridge"', "hello", 'later={"talk": ["bridge"]}'))
+    check("HELLO" not in said, f"each name once: {said}")
     refused("a word of later there is not", lambda: new_pack().add_kinds(files("never", DOOR=ONE % "hold"), later={"dialog": ["HELLO"]}), ("dialog", "talk"))
     # an exit of two graphs, by other numbers in each
     p = new_pack()
@@ -922,6 +928,15 @@ def who():
     q.add_kinds(files("who_none", DOOR=sends % "send hit -to holder; frame A 1"))
     check("_WHO_" not in q.header("K"), "a pack of no names")
     refused("a name in a pack of none", lambda: new_pack().add_kinds(files("who_none_2", DOOR=sends % "send hit -to kid")), ("DOOR.tcl:4:", 'who "kid"', "add_who"))
+    # the board has the numbers of the names and not the names: one out of a variable would be an error of the game that runs
+    for i, line in enumerate(("send hit -to $name", "send $hit -to $name", "send -to $name hit", "if {1} {send hit -to [rnd 1]}", "send ${hit} \\\n -to $name")):
+        q = new_pack()
+        q.add_who("kid")
+        refused(f"a name not written out: {line}", lambda: q.add_kinds(files(f"who_var{i}", DOOR=sends % f"set name kid; {line}")),
+                ("DOOR.tcl:4: ", "send", "-to", "written out"))
+    p = new_pack()
+    p.add_who("kid", "guard")
+    p.add_kinds(files("who_near", NEAR=(sends % "set a 90; send hit -to kid; rotate -to $a; if {$a} {send hit -to guard} {rotate -to $a} ;# send hit -to $a\n# send hit -to $a\n").replace("DOOR", "NEAR")))
     for bad, words in ((("holder",), ("holder",)), (("Kid", "kid"), ("kid", "already")), (("a b",), ("a b",)), ((3,), ("3",)), (("",), ("name",))):
         refused(f"names {bad}", lambda: new_pack().add_who(*bad), words)
     refused("too many names", lambda: new_pack().add_who(*[f"n{i}" for i in range(256)]), ("255",))
