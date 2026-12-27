@@ -1433,7 +1433,8 @@ static void things_drawn(dgx_ge_scene_t *scene, uint32_t now) /* a pass, after p
   `dgx_ge_things_play` also sends the hits of all bodies in the registry, so the game
   sends none itself. A game with rooms side by side answers in `ground_of` for the
   others too, and says in `things.leaves` which room a thing has flown into; without it
-  nothing leaves its scene. `things.judge` may refuse a hit, `things.taken` hears of what
+  nothing leaves its scene. A thing is in the scene its point is in and is drawn there
+  alone, so a big one is gone from the edge as soon as its point has crossed it. `things.judge` may refuse a hit, `things.taken` hears of what
   was taken. A place costs about 310 bytes on an ESP32.
 - **Living cells** (`dgx_ge_cells.h`) are cells with a life of their own: a
   gate rises and falls, a plate shakes and drops, spikes spring out, a torch
