@@ -753,6 +753,51 @@ on landed flies lies now
 на C: она даёт актёру местность. Для плиток у движка всё готово ([обзор,
 2.7](overview-ru.md#что-игра-делает-для-своих-скриптов)).
 
+Стена может значить не то же, что пол. Мяч от стены отскакивает, а на полу остаётся
+лежать:
+
+<!-- file BALL.tcl -->
+```tcl
+enum event landed bumped
+
+oo::class create BALL {
+    variable vx vy
+
+    method flies {} {
+        contact on landed -beside bumped
+        velocity 120 -80
+        accel 0 400
+        while {1} {frame BALL 40}
+    }
+
+    method back {} {
+        velocity [expr {-$vx / 2}] $vy
+        while {1} {frame BALL 40}
+    }
+
+    method lies {} {
+        contact off
+        velocity 0 0
+        accel 0 0
+        world keep
+        frame BALL 1000
+        hold
+    }
+}
+
+group in_air flies back
+on bumped in_air back now
+on landed in_air lies now
+```
+
+`-beside bumped` называет событие для стены, то есть для сплошного с той стороны, куда
+актёр движется. Оно приходит вместо `landed`, а `landed` остаётся полу и потолку. В этот
+миг актёр ещё стоит перед стеной, а не в ней, и `vx` с `vy` у него прежние. Наш мяч
+поворачивает назад с половинной скоростью и продолжает падать, как падал. Если скрипт на
+стену никак не ответит, актёр войдёт в неё, и новое событие придёт только после того, как
+он из неё выйдет. Можно написать и просто `contact on -beside bumped`: тогда скрипт
+узнаёт об одних стенах.
+
 В полёте кадры должны быть короткими. Движок проверяет касание на границах шагов
 и в каждом кадре экрана. Если между двумя проверками актёр успел пролететь
 тонкую стену насквозь, движок её не заметит.
@@ -970,7 +1015,9 @@ take taken hand HAND -event drink
 | `take taken search` | вещь останется на месте, а игра покажет, что в ней лежит (сундук) |
 
 `-event drink` — событие взявшему. `-talk FOUND` называет диалог, который надо
-начать. Со стороны игры всё это один вызов, `dgx_ge_take`.
+начать. Со стороны игры всё это один вызов, `dgx_ge_take`. А можно отдать движку всё,
+что бывает с вещами комнаты, вместе с броском и полётом ([обзор,
+2.10](overview-ru.md#210-живой-мир)).
 
 Метатель с кинжалами за поясом:
 
@@ -997,17 +1044,31 @@ pockets 6
 
 <!-- file DAGGER.tcl -->
 ```tcl
+enum event thrown landed
+
 oo::class create DAGGER {
     variable amount
     method lies {} {
+        contact off
+        velocity 0 0
+        accel 0 0
         world keep
         frame DAGGERS 1000 -n [expr {$amount - 1}]
         hold
     }
+    method flies {} {
+        contact on landed
+        accel 0 400
+        while {1} {frame DAGGERS 40}
+    }
 }
 
+on thrown lies flies now
+on landed flies lies now
 stack 10
 ```
+
+Брошенному кинжалу игра посылает `thrown`, и он летит.
 
 `pockets 6` даёт виду шесть карманов. `stack 10` говорит, что в один карман
 помещается десять кинжалов. `amount` — сколько их в этой стопке, а в серии

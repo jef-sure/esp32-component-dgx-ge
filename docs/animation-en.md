@@ -733,6 +733,50 @@ goes into something solid, the engine puts the actor at that place and sends it
 actor. For tiles the engine has it ready
 ([overview-en.md, 2.7](overview-en.md#what-the-game-does-for-its-scripts)).
 
+A wall may mean something else than a floor. A ball comes back off a wall and lies on
+the floor:
+
+<!-- file BALL.tcl -->
+```tcl
+enum event landed bumped
+
+oo::class create BALL {
+    variable vx vy
+
+    method flies {} {
+        contact on landed -beside bumped
+        velocity 120 -80
+        accel 0 400
+        while {1} {frame BALL 40}
+    }
+
+    method back {} {
+        velocity [expr {-$vx / 2}] $vy
+        while {1} {frame BALL 40}
+    }
+
+    method lies {} {
+        contact off
+        velocity 0 0
+        accel 0 0
+        world keep
+        frame BALL 1000
+        hold
+    }
+}
+
+group in_air flies back
+on bumped in_air back now
+on landed in_air lies now
+```
+
+`-beside bumped` names the event for a wall: something solid at the side the actor is
+moving to. It is sent in place of `landed`, which is left for a floor and a ceiling.
+When it comes, the actor still stands before the wall, not in it, and `vx` and `vy` are
+what they were. This ball turns back at half the speed and goes on falling as it fell. If
+the script does nothing about the wall, the actor goes on into it and is not told again
+until it has been out. `contact on -beside bumped` alone tells of walls only.
+
 Take short frames in flight. The engine looks at the ends of steps and at each
 picture of the display. A thing that flies through a thin wall between two looks
 does not notice it.
@@ -948,7 +992,9 @@ event `taken` takes it:
 | `take taken search` | it stays where it is, and the game shows what it holds (a chest) |
 
 `-event drink` is an event for the taker. `-talk FOUND` names a dialog to start.
-The game does the taking by one call, `dgx_ge_take`.
+The game does the taking by one call, `dgx_ge_take`, or leaves it to the engine together
+with all else that is done with the things of a room, the throwing and the flight too
+([overview-en.md, 2.10](overview-en.md#210-a-living-world)).
 
 A thrower with daggers in the belt:
 
@@ -975,17 +1021,31 @@ pockets 6
 
 <!-- file DAGGER.tcl -->
 ```tcl
+enum event thrown landed
+
 oo::class create DAGGER {
     variable amount
     method lies {} {
+        contact off
+        velocity 0 0
+        accel 0 0
         world keep
         frame DAGGERS 1000 -n [expr {$amount - 1}]
         hold
     }
+    method flies {} {
+        contact on landed
+        accel 0 400
+        while {1} {frame DAGGERS 40}
+    }
 }
 
+on thrown lies flies now
+on landed flies lies now
 stack 10
 ```
+
+A dagger let go is sent `thrown` by the game, and flies.
 
 `pockets 6` gives the kind six pockets. `stack 10` says that ten daggers go into
 one. `amount` is how many lie in this heap, and the series `DAGGERS` has a picture

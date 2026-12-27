@@ -17,6 +17,8 @@
 
 /* The numbers of the step being said (tell cell, press, clear, appear): read by the game in its say, through dgx_ge_anim_said. */
 static int32_t said_args[4];
+/* The thing the release being said has let go of, for dgx_ge_anim_said_thing. */
+static dgx_ge_actor_t *said_thing;
 
 /*
  * The params the appear being said gives, for dgx_ge_anim_said_params: the call of the command and its words, a name and
@@ -78,6 +80,11 @@ int dgx_ge_anim_said_params(dgx_ge_actor_t *child)
         ++n;
     }
     return n;
+}
+
+dgx_ge_actor_t *dgx_ge_anim_said_thing(void)
+{
+    return said_thing;
 }
 
 int32_t dgx_ge_anim_said(int i)
@@ -805,11 +812,12 @@ DGX_GE_STEP static void watch_mask(dgx_ge_actor_t *a, uint8_t mask, uint8_t from
     if (!same && first && a->contacts[slot].was == 0 && nothing_near(a, slot)) a->contacts[slot].was = 0x80;
 }
 
-/* Contacts with the terrain looked for from now, or not; the event (0xFF none) sent to the actor at one going in. */
-DGX_GE_STEP static void look_for_contacts(dgx_ge_actor_t *a, bool on, uint8_t event)
+/* Contacts with the terrain looked for from now, or not; the event (0xFF none) sent to the actor at one going in, beside: at a side it moves into. */
+DGX_GE_STEP static void look_for_contacts(dgx_ge_actor_t *a, bool on, uint8_t event, uint8_t beside)
 {
     a->contact       = on;
     a->contact_event = event;
+    a->beside_event  = beside;
     a->touching  = a->contact && a->terrain && a->terrain->touches && a->terrain->touches(a, a->x, a->y, &(dgx_ge_contact_t){0}, a->terrain->ctx);
     a->looked_ms = a->due_ms;
 }
@@ -1018,9 +1026,9 @@ DGX_GE_STEP void dgx_ge_actor_tcl_behind(dgx_ge_actor_t *a, uint16_t what)
     a->behind = what;
 }
 
-DGX_GE_STEP void dgx_ge_actor_tcl_contact(dgx_ge_actor_t *a, bool on, uint8_t event)
+DGX_GE_STEP void dgx_ge_actor_tcl_contact(dgx_ge_actor_t *a, bool on, uint8_t event, uint8_t beside)
 {
-    look_for_contacts(a, on, event);
+    look_for_contacts(a, on, event, beside);
 }
 
 DGX_GE_STEP void dgx_ge_actor_tcl_watch(dgx_ge_actor_t *a, uint8_t mask, uint8_t from, uint8_t reach, uint8_t on, uint8_t off, uint8_t first)
@@ -1072,7 +1080,12 @@ bool dgx_ge_actor_tcl_appear(dgx_ge_actor_t *a, uint16_t kind, uint8_t event, fl
 
 bool dgx_ge_actor_tcl_release(dgx_ge_actor_t *a, uint8_t point, int32_t vx, int32_t vy)
 {
-    return let_go(a, point, vx, vy) && dgx_ge_actor_tcl_say(a, DGX_GE_ANIM_RELEASE, point);
+    dgx_ge_actor_t *const was = said_thing, *const thing = dgx_ge_actor_held(a, point);
+    if (!let_go(a, point, vx, vy)) return false;
+    said_thing     = thing;
+    const bool led = dgx_ge_actor_tcl_say(a, DGX_GE_ANIM_RELEASE, point);
+    said_thing     = was;
+    return led;
 }
 
 bool dgx_ge_actor_tcl_shoot(dgx_ge_actor_t *a, uint8_t point, uint16_t kind, int32_t vx, int32_t vy)
@@ -1197,6 +1210,7 @@ DGX_GE_STEP void dgx_ge_actor_start(dgx_ge_actor_t *actor, const dgx_ge_anim_t *
     actor->amount         = 1;
     actor->released.image = -1;
     actor->contact_event  = 0xFF;
+    actor->beside_event   = 0xFF;
     for (int i = 0; i < DGX_GE_ANIM_CONTACTS; ++i) actor->contacts[i].mask = 0xFF;
     if (script < 0 || script >= anim->scripts) {
         actor->holding = true;
@@ -1243,6 +1257,28 @@ DGX_GE_STEP static bool seen_again(const seen_t *s, const dgx_ge_actor_t *a)
  */
 static bool send_event(dgx_ge_actor_t *actor, int event, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx, bool rehearsal, bool own_look);
 
+/* A side of something, and the actor was moving into it (come down on a top by its edge, it has the side near, and has landed all the same). */
+DGX_GE_STEP static bool into_side(const dgx_ge_contact_t *c, int32_t vx)
+{
+    return fabsf(c->nx) > fabsf(c->ny) && c->nx * (float)vx < 0;
+}
+
+/*
+ * The event of a side (contact on ... -beside): the actor put where it was a millisecond before it touched, at the moment
+ * it did, so what the script says next (down along the wall, back off it) begins outside it, and time goes on however
+ * near another wall is. Moving into it still after the event, it goes in, and is not told of it again.
+ */
+DGX_GE_STEP static void look_beside(dgx_ge_actor_t *a, const dgx_ge_contact_t *c, int32_t vx, int32_t vy, dgx_ge_anim_say_fn say, void *ctx, bool rehearsal)
+{
+    int32_t x, y, vx_was, vy_was;
+    dgx_ge_actor_state_at(a, c->from_ms, &x, &y, &vx_was, &vy_was);
+    dgx_ge_actor_restart(a, c->to_ms, x, y, vx, vy);
+    a->looked_ms = c->to_ms;
+    a->touching  = false;
+    send_event(a, a->beside_event, c->to_ms, say, ctx, rehearsal, true);
+    if (a->moved_ms == c->to_ms && into_side(c, a->vx)) a->touching = true;
+}
+
 DGX_GE_STEP static bool look_point(dgx_ge_actor_t *a, seen_t *last, dgx_ge_anim_say_fn say, void *ctx, bool rehearsal)
 {
     const dgx_ge_terrain_t *w = a->terrain;
@@ -1280,11 +1316,19 @@ DGX_GE_STEP static bool look_point(dgx_ge_actor_t *a, seen_t *last, dgx_ge_anim_
         c.to_ms     = now;
         a->touching = true;
         if (w->contact) w->contact(a, &c, w->ctx);
-        if (a->moved_ms == now && a->contact_event != 0xFF) {
+        if (a->moved_ms == now && (a->contact_event != 0xFF || a->beside_event != 0xFF)) {
             /* the script names an event for it: put where it touched, at that moment, and the matrix says what follows */
             dgx_ge_contact_refine(a, &c);
             int32_t x, y, vx, vy;
             dgx_ge_actor_state_at(a, c.to_ms, &x, &y, &vx, &vy);
+            if (a->beside_event != 0xFF && into_side(&c, vx)) {
+                look_beside(a, &c, vx, vy, say, ctx, rehearsal);
+                return true;
+            }
+            if (a->contact_event == 0xFF) {
+                a->looked_ms = now;
+                return false;
+            }
             dgx_ge_actor_restart(a, c.to_ms, x, y, vx, vy);
             a->looked_ms = c.to_ms;
             send_event(a, a->contact_event, c.to_ms, say, ctx, rehearsal, true);
@@ -1559,6 +1603,11 @@ DGX_GE_STEP bool dgx_ge_actor_control(dgx_ge_actor_t *actor, dgx_ge_input_t *inp
 {
     const dgx_ge_anim_t *anim = actor->anim;
     return anim && input && actor->script < anim->scripts && tcl_control(actor, input, now_ms, say, ctx);
+}
+
+void dgx_ge_actor_rehearse_said(dgx_ge_actor_t *actor, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx)
+{
+    advance(actor, now_ms, say, ctx, true, true);
 }
 
 bool dgx_ge_actor_rehearse_event(dgx_ge_actor_t *actor, int event, uint32_t now_ms)

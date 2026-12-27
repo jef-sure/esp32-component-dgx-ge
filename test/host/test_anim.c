@@ -65,6 +65,24 @@ static bool floor_touches(const dgx_ge_actor_t *a, int32_t x, int32_t y, dgx_ge_
     return true;
 }
 
+/* a room between walls at x 0 and 100 over that floor; and a floor that says the side of a body is the nearer */
+static bool room_touches(const dgx_ge_actor_t *a, int32_t x, int32_t y, dgx_ge_contact_t *c, void *ctx)
+{
+    if (x >= 0 && x < 100 * 256) return floor_touches(a, x, y, c, ctx);
+    c->x = x, c->y = y, c->nx = x < 0 ? 1 : -1, c->ny = 0, c->surface = 8;
+    return true;
+}
+
+static bool lying_touches(const dgx_ge_actor_t *a, int32_t x, int32_t y, dgx_ge_contact_t *c, void *ctx)
+{
+    if (!floor_touches(a, x, y, c, ctx)) return false;
+    c->nx = 1, c->ny = 0;
+    return true;
+}
+
+static const dgx_ge_terrain_t room_terrain  = {.touches = room_touches};
+static const dgx_ge_terrain_t lying_terrain = {.touches = lying_touches};
+
 /* the landings told, and in which script the last one; what follows is left to the script */
 static int landings, landed_in;
 
@@ -589,6 +607,54 @@ int main(int argc, char **argv)
     CHECK(glass3.script == TEST_HERO_SCRIPT_BROKEN && !glass3.holding && glass3.due_ms == glass3.entered_ms + 1000);
     for (uint32_t t = 0; t <= 2000; t += 33) dgx_ge_actor_advance(&glass2, t, say, NULL); /* looked at often: the same */
     CHECK(glass2.script == TEST_HERO_SCRIPT_BROKEN && glass2.entered_ms == glass.entered_ms && abs(glass2.y - glass.y) < 256);
+
+    /*
+     * A side it was moving into has an event of its own (contact on ... -beside): told of the wall just outside it, so it
+     * goes on from there; of the floor by the other event, in the floor as ever. Looked at once or often, the same.
+     */
+    dgx_ge_anim_t bottles, pebbles;
+    size_t        size_b, size_p;
+    const uint8_t *blob_b = dgx_ge_pack_blob(&pack, TEST_BLOB_BOTTLE, &size_b), *blob_p = dgx_ge_pack_blob(&pack, TEST_BLOB_PEBBLE, &size_p);
+    CHECK(open_kind(&bottles, blob_b, size_b) && open_kind(&pebbles, blob_p, size_p));
+    for (int way = 0; way < 2; ++way) {
+        dgx_ge_actor_t bottle[2];
+        for (int often = 0; often < 2; ++often) {
+            dgx_ge_actor_t *b = &bottle[often];
+            dgx_ge_actor_start(b, &bottles, TEST_BOTTLE_SCRIPT_FLYING, 50, 100, 0);
+            b->terrain = &room_terrain;
+            b->vx      = way ? -100 * 256 : 100 * 256;
+            dgx_ge_actor_advance(b, 0, say, NULL);
+            /* 50 points at 100 a second: at the wall after half a second, 100 + 400 / 2 / 4 = 150 then */
+            for (uint32_t t = 0; often && t < 600; t += 7) dgx_ge_actor_advance(b, t, say, NULL);
+            dgx_ge_actor_advance(b, 600, say, NULL);
+            CHECK(b->script == TEST_BOTTLE_SCRIPT_DROPS && b->entered_ms >= 499 && b->entered_ms <= 501);
+            CHECK(dgx_ge_actor_x(b) == (way ? 0 : 99) && b->vx == 0 && b->vy > 230 * 256 && b->vy < 242 * 256);
+            dgx_ge_actor_advance(b, 2000, say, NULL);
+            /* on the floor, broken there: 200 = 100 + 400 / 2 t^2 at 707 ms, the wall has not slowed the fall */
+            CHECK(b->script == TEST_BOTTLE_SCRIPT_BROKEN && dgx_ge_actor_y(b) == 200 && b->entered_ms >= 706 && b->entered_ms <= 709);
+        }
+        CHECK(bottle[0].entered_ms == bottle[1].entered_ms && bottle[0].entered_x == bottle[1].entered_x && abs(bottle[0].entered_y - bottle[1].entered_y) < 256);
+    }
+    /* come down on the floor where the terrain says a side is the nearer: no side it moved into, so it has landed */
+    dgx_ge_actor_t edge;
+    dgx_ge_actor_start(&edge, &bottles, TEST_BOTTLE_SCRIPT_FLYING, 50, 100, 0);
+    edge.terrain = &lying_terrain;
+    dgx_ge_actor_advance(&edge, 2000, say, NULL);
+    CHECK(edge.script == TEST_BOTTLE_SCRIPT_BROKEN);
+    /* from wall to wall, half as fast each time; with no other event named, the floor is told nobody */
+    dgx_ge_actor_t pebble;
+    dgx_ge_actor_start(&pebble, &pebbles, TEST_PEBBLE_SCRIPT_SIDES, 50, 100, 0);
+    pebble.terrain = &room_terrain;
+    pebble.vx      = 200 * 256;
+    dgx_ge_actor_advance(&pebble, 3300, say, NULL); /* at 250 ms, then after 1000 and 2000 more */
+    CHECK(pebble.params[TEST_PEBBLE_PARAM_BUMPS] == 3 && pebble.vx < 0 && abs(pebble.vx + 25 * 256) < 256 && dgx_ge_actor_x(&pebble) > 90);
+    CHECK(pebble.contact_event == 0xFF);
+    /* an event nothing follows: into the wall, as with no event, and told once */
+    dgx_ge_actor_start(&pebble, &pebbles, TEST_PEBBLE_SCRIPT_HEEDLESS, 50, 100, 0);
+    pebble.terrain = &room_terrain;
+    pebble.vx      = 100 * 256;
+    dgx_ge_actor_advance(&pebble, 1000, say, NULL);
+    CHECK(pebble.script == TEST_PEBBLE_SCRIPT_HEEDLESS && dgx_ge_actor_x(&pebble) >= 149 && dgx_ge_actor_x(&pebble) <= 150);
 
     dgx_ge_actor_t turned;
     dgx_ge_actor_start(&turned, &anim, TEST_HERO_SCRIPT_ARC, 100, 50, 1000);

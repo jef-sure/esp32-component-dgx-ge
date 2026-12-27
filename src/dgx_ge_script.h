@@ -170,7 +170,11 @@ void dgx_ge_actor_tcl_masks(dgx_ge_actor_t *a, uint16_t masks);
 void dgx_ge_actor_tcl_behind(dgx_ge_actor_t *a, uint16_t what);
 
 /* Contacts with the terrain looked for from now, or not; the event sent at one going in, 0xFF none. */
-void dgx_ge_actor_tcl_contact(dgx_ge_actor_t *a, bool on, uint8_t event);
+/* The thing let go of, in the say of a release (DGX_GE_ANIM_RELEASE); NULL: what was let go is a picture alone. */
+dgx_ge_actor_t *dgx_ge_anim_said_thing(void);
+/* A rehearsal (dgx_ge_actor_rehearse) that is heard: what its script says goes to say, for one who must know that it has vanished. */
+void dgx_ge_actor_rehearse_said(dgx_ge_actor_t *a, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx);
+void dgx_ge_actor_tcl_contact(dgx_ge_actor_t *a, bool on, uint8_t event, uint8_t beside);
 
 /*
  * A mask watched for touching anything solid on these sides (DGX_GE_TOUCH_* bits, 32 front, 64 back; 0: watched no

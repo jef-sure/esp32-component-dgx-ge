@@ -292,6 +292,11 @@ kinds("BRAWLER")
 # top), a page whose control edits one, an answer shown by one, a line of two
 kinds("TALLY")
 dialogs("tally_page")
+# things of a room: a bottle, a pebble, one who reaches for them (test_things.c, test_anim.c)
+kinds("BOTTLE")
+kinds("PEBBLE")
+kinds("REACHER")
+kinds("CHESTNUT")
 pack.write(sys.argv[1], sys.argv[2])
 
 

@@ -179,7 +179,7 @@ typedef struct dgx_ge_actor {
     uint8_t              pending_when;
     bool                 holding; /* the script has stopped on its last frame */
     bool                 keep;    /* its script says the world keeps it so (keep): newer things do not take its place */
-    uint8_t              amount;  /* how many it is: a stack lying (1 as it starts); a frame may show so many (amount) */
+    uint8_t              amount;  /* how many it is: a stack lying (1 as it starts), 0 once it is in pockets; a frame may show so many (amount) */
     uint32_t             due_ms;  /* when the next step is made */
     uint32_t             moved_ms; /* the motion is counted up to here */
     /* set by the script */
@@ -243,6 +243,7 @@ typedef struct dgx_ge_actor {
     bool                 contact;  /* the script looks for contacts */
     uint8_t              contact_event; /* sent at the moment of a contact going in (contact on <event>), 0xFF none */
     bool                 touching; /* it touched at the last look: a contact is only going in */
+    uint8_t              beside_event; /* sent in its place at a side it was moving into (contact on ... -beside <event>), 0xFF none */
     uint32_t             looked_ms; /* when it last looked */
     /* masks watched for touching (contact <mask> <side> on/off): what, on which sides, how near; whether it touched at the last look */
     struct {

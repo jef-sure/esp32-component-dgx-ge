@@ -462,13 +462,13 @@ dgx_tcl_status_t dgx_ge_tcl_tint(dgx_tcl_call_t *call, int32_t layer, int32_t rg
     return told(call, dgx_ge_actor_tcl_tint(call->owner, (uint8_t)layer, rgb, amount));
 }
 
-DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_contact_on(dgx_tcl_call_t *call, int32_t e)
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_contact_on(dgx_tcl_call_t *call, int32_t e, int32_t beside)
 {
-    int32_t          event;
+    int32_t          event, beside_event;
     dgx_tcl_status_t end;
     if (!begins(call, "contact on", &end)) return end;
-    if (!named_event(call, "contact on", e, &event)) return DGX_TCL_ERROR;
-    dgx_ge_actor_tcl_contact(call->owner, true, (uint8_t)event); /* none: 0xFF */
+    if (!named_event(call, "contact on", e, &event) || !named_event(call, "contact on: -beside", beside, &beside_event)) return DGX_TCL_ERROR;
+    dgx_ge_actor_tcl_contact(call->owner, true, (uint8_t)event, (uint8_t)beside_event); /* none: 0xFF */
     return DGX_TCL_OK;
 }
 
@@ -476,7 +476,7 @@ DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_contact_off(dgx_tcl_call_t *call)
 {
     dgx_tcl_status_t end;
     if (!begins(call, "contact off", &end)) return end;
-    dgx_ge_actor_tcl_contact(call->owner, false, 0xFF);
+    dgx_ge_actor_tcl_contact(call->owner, false, 0xFF, 0xFF);
     return DGX_TCL_OK;
 }
 

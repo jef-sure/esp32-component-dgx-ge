@@ -200,8 +200,10 @@ command steer wander {speed float} {force float} {spread float} {angle float}
 command masks {list args mask}
 
 # The place of the actor watched, from now, for going into something solid. The game hears of it, and e, if given, is
-# sent to the actor at that moment, unless the game has moved the actor itself.
-command contact on {e event -1}
+# sent to the actor at that moment, unless the game has moved the actor itself. With -beside a side of it, a wall the
+# actor was moving into, has an event of its own, sent in place of e, and the actor is put just outside the wall: with
+# velocity 0 $vy it falls along it, with the speed turned back it goes off it. A floor and a ceiling send e.
+command contact on {e event -1} {-beside event -1}
 command contact off
 # A mask watched for touching something solid on a side, no farther than -within points, 0..255: -on is sent to the
 # actor at the moment it touches, -off as it lets go; one of them at least is given. left, right, above and below are
