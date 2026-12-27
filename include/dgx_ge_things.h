@@ -33,7 +33,7 @@ extern "C" {
  *   pockets (pocket stow) is there.
  *
  * Nothing of it is in a game that does not call it. Memory: a place is an actor and a picture, about 310 bytes on an
- * ESP32; the places are taken at the create.
+ * ESP32, more in a game whose scripts need more cells; the places are taken at the create.
  */
 
 typedef struct {

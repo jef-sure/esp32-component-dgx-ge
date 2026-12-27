@@ -45,6 +45,15 @@ oo::class create BOTTLE {
         velocity 100 0
         while {1} {frame ONE 40}
     }
+
+    # rolls 100 points on in a second, and stops
+    method rolls {} {
+        velocity 100 0
+        frame ONE 1000
+        velocity 0 0
+        frame ONE 1000
+        hold
+    }
 }
 
 take picked hand hand -event drink

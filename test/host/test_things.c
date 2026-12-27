@@ -283,6 +283,31 @@ int main(int argc, char **argv)
         CHECK(ground_of == (seen ? RIGHT : LEFT));
     }
     dgx_ge_world_clear(w);
+    /* over the edge and at rest there within one play: thrown and broken; let go by a hand beyond it; rolled there unseen */
+    for (int way = 0; way < 3; ++way) {
+        const uint32_t from = 16000 + 1000 * way;
+        lay(w, LEFT, TEST_BLOB_BOTTLE, way == 2 ? TEST_BOTTLE_SCRIPT_ROLLS : TEST_BOTTLE_SCRIPT_LYING, way == 2 ? 150 : 192, 1, way == 2 ? 0 : from);
+        dgx_ge_things_show(&things, LEFT, from);
+        hero_at(&hero, reacher, way == 2 ? TEST_REACHER_SCRIPT_IDLE : TEST_REACHER_SCRIPT_REACHING, 190, FLOOR, from);
+        dgx_ge_collisions_remove(bodies, 0);
+        PLAY(from);
+        if (way < 2) {
+            held = dgx_ge_actor_held(&hero, TEST_POINT_HAND);
+            CHECK(held);
+            if (way == 0) dgx_ge_actor_event(&hero, TEST_EVENT_THROW, from + 10, hero_says, NULL);
+            if (way == 1) {
+                hero.x = 198 * 256;
+                PLAY(from + 10);
+                dgx_ge_actor_drop(held);
+            }
+            PLAY(from + 900);
+        }
+        CHECK(records(w, LEFT) == 0 && records(w, RIGHT) == 1 && used() == 0);
+        dgx_ge_things_show(&things, RIGHT, from + 900);
+        const int x = used() ? dgx_ge_actor_x(&things.places[0].actor) : -1;
+        CHECK(way == 0 ? x >= 7 && x <= 10 : x == (way == 1 ? 2 : 50));
+        dgx_ge_world_clear(w);
+    }
     /* one that lay and was set going: into the room beside, its record with it */
     b = lay(w, LEFT, TEST_BLOB_BOTTLE, TEST_BOTTLE_SCRIPT_LYING, 100, 1, 20000);
     dgx_ge_things_show(&things, LEFT, 20000);

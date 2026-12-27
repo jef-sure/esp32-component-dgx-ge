@@ -130,6 +130,24 @@ static void keep(dgx_ge_things_t *t, dgx_ge_thing_t *p)
     dgx_ge_world_put(t->world, p->handle, &o);
 }
 
+static bool moves(const dgx_ge_actor_t *a)
+{
+    return a->vx || a->vy || a->ax || a->ay || a->path;
+}
+
+/* A thing that has moved past the edge of its scene is in the next one; false: nowhere any more. */
+static bool leave(dgx_ge_things_t *t, dgx_ge_thing_t *p)
+{
+    for (int n = 0; n < HOPS; ++n) {
+        int scene = p->scene, dx = 0, dy = 0;
+        if (!t->leaves(&scene, dgx_ge_actor_x(&p->actor), dgx_ge_actor_y(&p->actor), &dx, &dy, t->ctx)) return false;
+        if (scene == p->scene && !dx && !dy) return true;
+        dgx_ge_actor_shift(&p->actor, -dx, -dy);
+        p->scene = (uint16_t)scene;
+    }
+    return true;
+}
+
 /* A place is the thing of a record, as it is now; false: its kind is none, the place is free again. */
 static bool make(dgx_ge_things_t *t, int i, int32_t handle, const dgx_ge_object_t *o, uint32_t now_ms)
 {
@@ -147,6 +165,8 @@ static bool make(dgx_ge_things_t *t, int i, int32_t handle, const dgx_ge_object_
     if (t->bodies) dgx_ge_collisions_remove(t->bodies, t->first + i); /* another body, met anew */
     ground(t, p);
     dgx_ge_actor_rehearse_said(&p->actor, now_ms, vanished, NULL);
+    /* its script may have taken it over the edge since, at rest there already */
+    if (t->leaves && (p->actor.x != o->x || p->actor.y != o->y) && !leave(t, p)) p->gone = true;
     keep(t, p);
     return true;
 }
@@ -236,24 +256,6 @@ static void in_hand(dgx_ge_things_t *t, dgx_ge_thing_t *p, uint32_t now_ms)
     a->holder = NULL;
     p->held   = false;
     enter_here(a, now_ms);
-}
-
-static bool moves(const dgx_ge_actor_t *a)
-{
-    return a->vx || a->vy || a->ax || a->ay || a->path;
-}
-
-/* A thing that has moved past the edge of its scene is in the next one; false: nowhere any more. */
-static bool leave(dgx_ge_things_t *t, dgx_ge_thing_t *p)
-{
-    for (int n = 0; n < HOPS; ++n) {
-        int scene = p->scene, dx = 0, dy = 0;
-        if (!t->leaves(&scene, dgx_ge_actor_x(&p->actor), dgx_ge_actor_y(&p->actor), &dx, &dy, t->ctx)) return false;
-        if (scene == p->scene && !dx && !dy) return true;
-        dgx_ge_actor_shift(&p->actor, -dx, -dy);
-        p->scene = (uint16_t)scene;
-    }
-    return true;
 }
 
 /* One that is free and has come to rest is a record; the world full of what is kept, it is tried again while its scene is shown. */
@@ -396,9 +398,13 @@ void dgx_ge_things_play(dgx_ge_things_t *t, uint32_t now_ms, dgx_ge_anim_say_fn 
         dgx_ge_thing_t *p = &t->places[i];
         if (!p->used || p->gone) continue; /* gone: it vanished while nobody looked */
         ground(t, p);
+        /* it may go over the edge and come to rest there within this play, or be let go of by a hand beyond it */
+        const int32_t x = p->actor.x, y = p->actor.y;
+        bool          went = p->held || moves(&p->actor);
         dgx_ge_actor_advance(&p->actor, now_ms, said, t);
+        went |= p->actor.x != x || p->actor.y != y || moves(&p->actor);
         if (p->held || p->actor.holder) in_hand(t, p, now_ms);
-        else if (t->leaves && moves(&p->actor) && !leave(t, p)) p->gone = true;
+        if (t->leaves && went && !p->actor.holder && !leave(t, p)) p->gone = true;
     }
     /* what is sent to those of the scene from here on is over its ground again */
     if (t->terrain && t->scene >= 0) t->terrain(t->scene, t->ctx);
