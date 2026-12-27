@@ -2,8 +2,12 @@
 
 ## 0.9.1 - not released yet
 
-It needs DGX 0.13.2 or newer. A game that names DGX in its own `main/idf_component.yml`
+It needs DGX 0.13.3 or newer. A game that names DGX in its own `main/idf_component.yml`
 as `^0.13.1` need not change it: the registry gives the newer one.
+
+The pack has to be made again: DGX 0.13.3 has a new format of compiled scripts, and a
+firmware built with it refuses a pack made before. A build that makes the pack itself does
+so. A pack in a partition of its own has to be flashed together with the program.
 
 ### Added
 

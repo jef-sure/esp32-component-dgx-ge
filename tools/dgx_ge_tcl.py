@@ -5,7 +5,7 @@ by numbers which methods of the module are its scripts and what its declarations
 the pack are classes of the same module (dgx_ge_talk.py). The commands of the scripts are described in src/tcl/*.tcmd.
 
 The compiler is built once for each DGX, from its sources, into $XDG_CACHE_HOME/dgx-ge (~/.cache/dgx-ge), by the C
-compiler of the computer; DGX_TCLC names one made otherwise, DGX_DIR the DGX to take, 0.13.2 or newer.
+compiler of the computer; DGX_TCLC names one made otherwise, DGX_DIR the DGX to take, 0.13.3 or newer.
 """
 
 import difflib
@@ -70,7 +70,7 @@ def compiler(dgx=None):
     tcl, include, builder = os.path.join(dgx, "src", "tcl"), os.path.join(dgx, "include"), os.path.join(dgx, "tools", "dgx_tclc_build.py")
     if not os.path.isfile(builder):
         raise ValueError(f"the DGX in {dgx} has no compiler of Tcl ({os.path.join('tools', os.path.basename(builder))}): the scripts of kinds in Tcl "
-                         "need DGX 0.13.2 or newer")
+                         "need DGX 0.13.3 or newer")
     sources = [builder, os.path.join(dgx, "tools", "dgx_tclc.c")]
     for folder, names in ((tcl, r".*\.[ch]"), (include, r"dgx_tcl.*\.h")):
         sources += [os.path.join(folder, n) for n in sorted(os.listdir(folder)) if re.fullmatch(names, n)]
@@ -122,7 +122,7 @@ def run_tcl(text, name):
         run = _run([command, "-r", name], folder)
     if run.returncode:
         if run.stderr.startswith("usage:"):
-            raise ValueError(f"the expressions in Tcl need DGX 0.13.2 or newer: {command} runs no scripts")
+            raise ValueError(f"the expressions in Tcl need DGX 0.13.3 or newer: {command} runs no scripts")
         raise ValueError(run.stderr.strip())
     return run.stdout
 
@@ -420,7 +420,7 @@ def compile_kinds(files, names, commands=(), lines=None, exports=None):
             # one that knows not the words of its command line, or the engine's own descriptions, right by the DGX they are for
             if said.startswith("usage:") or re.match(r"(\S.*[/\\])?dgx_ge_(actor|music|timer)\.tcmd:\d+: ", said):
                 said = said.split("\n")[0]
-                raise ValueError(f"the scripts in Tcl need DGX 0.13.2 or newer, and {os.environ.get('DGX_TCLC') or dgx_dir()} is older: {said}")
+                raise ValueError(f"the scripts in Tcl need DGX 0.13.3 or newer, and {os.environ.get('DGX_TCLC') or dgx_dir()} is older: {said}")
             raise ValueError(_mistake(said, names))
         with open(at("module"), "rb") as f:
             module = f.read()

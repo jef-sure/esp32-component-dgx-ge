@@ -95,7 +95,7 @@ chip would take to draw them (section 8).
 
 On Debian or Ubuntu, beside ESP-IDF 5.5 or later (its `linux` target comes
 with it; jef-sure/boards needs 5.5), with jef-sure/boards 0.2.11 or later
-(`^0.2.11`), which with the engine takes DGX 0.13.2 and DGX-DI 0.3.0:
+(`^0.2.11`), which with the engine takes DGX 0.13.3 and DGX-DI 0.3.0:
 
 ```sh
 sudo apt install build-essential libsdl2-dev pkg-config python3-pil
@@ -484,7 +484,7 @@ build was configured. Its own message is just above, usually a typo in a
 script or a missing picture, named with its file and line; or the
 system's python3 has no Pillow (`sudo apt install python3-pil`); or there is
 no C compiler of the computer (`cc`), or DGX is older than the scripts need (`the
-scripts in Tcl need DGX 0.13.2 or newer …`);
+scripts in Tcl need DGX 0.13.3 or newer …`);
 or, with sounds or music, the packer does not find fm-synthesizer (`no
 fm-synthesizer beside the engine …`: [workflow-en.md,
 2.1](workflow-en.md#21-a-script-of-your-own)).

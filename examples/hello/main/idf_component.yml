@@ -5,7 +5,7 @@ dependencies:
   jef-sure/dgx-ge:
     version: "*"
   # the graphics, and the interpreter that runs the robot's scripts
-  jef-sure/dgx: "^0.13.2"
+  jef-sure/dgx: "^0.13.3"
   # the hardware: the display, the touch, the sound of the board the build chose (sdkconfig.defaults.<board>); it
   # brings what that board needs (DGX-DI for a touch, the drivers of its sound) and nothing else
   jef-sure/boards: "^0.2.11"

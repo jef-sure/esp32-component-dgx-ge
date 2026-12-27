@@ -314,7 +314,7 @@ def older():
     was = os.environ.get("DGX_TCLC")
     os.environ["DGX_TCLC"] = script
     try:
-        refused("an older DGX", lambda: new_pack("older"), ("DGX 0.13.2 or newer",))
+        refused("an older DGX", lambda: new_pack("older"), ("DGX 0.13.3 or newer",))
     finally:
         os.environ.pop("DGX_TCLC") if was is None else os.environ.update(DGX_TCLC=was)
 

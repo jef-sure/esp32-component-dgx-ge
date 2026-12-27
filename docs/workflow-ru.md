@@ -1213,7 +1213,7 @@ mygame/
    ```yaml
    dependencies:
      jef-sure/dgx-ge: "*"
-     jef-sure/dgx: "^0.13.2"
+     jef-sure/dgx: "^0.13.3"
      jef-sure/boards: "^0.2.11"
    ```
 5. **Сборка и прошивка** (ESP-IDF 6 читает пресеты):
@@ -1335,10 +1335,10 @@ SDL. `board_select.py` пишет его в файл платы, но `sdkconfig
 `sdkconfig.defaults.linux`, который ESP-IDF читает последним. В
 `sdkconfig.<плата>`, сделанном раньше, останется старое число: удалите этот файл.
 
-**DGX.** Движку нужен DGX 0.13.2 или новее, и из реестра он просит именно такой,
+**DGX.** Движку нужен DGX 0.13.3 или новее, и из реестра он просит именно такой,
 поэтому более старый встретится, только если DGX лежит копией своего репозитория в
 `components/` проекта или игра собирается без ESP-IDF. Тогда сборка остановится и
-скажет `DGX-GE needs DGX 0.13.2 or newer (jef-sure/dgx), and this build has an older
+скажет `DGX-GE needs DGX 0.13.3 or newer (jef-sure/dgx), and this build has an older
 one`. То же скажет и упаковщик и назовёт каталог этого DGX.
 
 ### 6.4. Пакет в своём разделе flash
@@ -1521,7 +1521,7 @@ allow "DejaVu Sans" 8..
 | `No module named 'PIL'` | `python3` без Pillow — часто это Python, который активировал ESP-IDF | `python3-pil` или `pip install Pillow` для системного `python3`; в CMake искать системный (раздел 4) |
 | `ValueError: animation HERO: scripts and dialogs are in Tcl from 0.9 on: python3 …` | скрипт или диалог на языке, который был у движка до версии 0.8 включительно | команда из сообщения его переведёт ([animation-ru.md, 21](animation-ru.md#21-переход-с-anim-и-dlg)) |
 | `ValueError: HERO.tcl:13: …` | ошибка в скрипте, в этой строке | [animation-ru.md, 19](animation-ru.md#19-если-что-то-не-так) |
-| `ValueError: the scripts in Tcl need DGX 0.13.2 or newer, and … is older: …` или `ValueError: the DGX in … has no compiler of Tcl (tools/dgx_tclc_build.py): the scripts of kinds in Tcl need DGX 0.13.2 or newer` | DGX в этом каталоге старее, чем нужно движку для Tcl | взять DGX поновее (раздел 6.3) |
+| `ValueError: the scripts in Tcl need DGX 0.13.3 or newer, and … is older: …` или `ValueError: the DGX in … has no compiler of Tcl (tools/dgx_tclc_build.py): the scripts of kinds in Tcl need DGX 0.13.3 or newer` | DGX в этом каталоге старее, чем нужно движку для Tcl | взять DGX поновее (раздел 6.3) |
 | `ValueError: the compiler of the scripts in Tcl cannot be kept in … (Permission denied): …` | упаковщик один раз собирает компилятор из DGX и хранит его в `~/.cache/dgx-ge`, а писать туда нельзя | назвать другой каталог: `XDG_CACHE_HOME=<каталог>` |
 | `ValueError`, в котором назван `DGX_DIR` | упаковщик запущен вручную и не знает, где DGX | `DGX_DIR=<dgx> python3 tools/make_pack.py` |
 | `ValueError: no fm-synthesizer beside the engine (…): FM_SYNTHESIZER_DIR says where it is; …` | в пакете есть звуки или музыка, а упаковщик запущен вручную или командой сборки и не знает, где fm-synthesizer | `FM_SYNTHESIZER_DIR=<fm-synthesizer> python3 tools/make_pack.py` (раздел 2.1; для команды сборки — раздел 4) |
@@ -1592,7 +1592,7 @@ jef-sure/boards 0.1.4 с DGX 0.11.0 и DGX-DI 0.1.6 (ESP-IDF 6.0.1)
 `tools/dgx_ge_new.py` — для компьютера и CYD; сценарий раздела 7 дал те же
 прыжки. На самих платах они не запускались. Пример с
 переводом (`MYGAME_LANG=ru idf.py reconfigure build`) после этого не
-прогонялся. На jef-sure/boards 0.2.12 с DGX 0.13.2, dgx-ui 0.2.0 и DGX-DI
+прогонялся. На jef-sure/boards 0.2.12 с DGX 0.13.3, dgx-ui 0.2.0 и DGX-DI
 0.3.0 (ESP-IDF 6.0.1) `examples/hello` собран для четырёх плат и
 компьютера; на платах не запускался, игра из `tools/dgx_ge_new.py` не
 собиралась.

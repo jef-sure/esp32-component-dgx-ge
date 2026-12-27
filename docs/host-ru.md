@@ -96,7 +96,7 @@ QSPI (CYD, 4.3″; у дисплея на MIPI-DSI провода, которы�
 
 В Debian или Ubuntu, кроме ESP-IDF 5.5 и новее (цель `linux` идёт с ним,
 а jef-sure/boards нужен 5.5), с jef-sure/boards 0.2.11 и новее (`^0.2.11`),
-который с движком берёт DGX 0.13.2 и DGX-DI 0.3.0:
+который с движком берёт DGX 0.13.3 и DGX-DI 0.3.0:
 
 ```sh
 sudo apt install build-essential libsdl2-dev pkg-config python3-pil
@@ -484,7 +484,7 @@ jef-sure/boards 0.0.x: остальное сказано в разделе 4.
 скрипте или пропавшая картинка, с файлом и строкой; или у системного
 python3 нет Pillow (`sudo apt install python3-pil`); или на
 компьютере нет компилятора C (`cc`) либо DGX старее, чем нужно скриптам
-(`the scripts in Tcl need DGX 0.13.2 or newer …`); или в пакете есть звуки
+(`the scripts in Tcl need DGX 0.13.3 or newer …`); или в пакете есть звуки
 или музыка, а упаковщик не нашёл fm-synthesizer (`no fm-synthesizer beside
 the engine …`: [workflow-ru.md, 2.1](workflow-ru.md#21-свой-скрипт-на-python)).
 

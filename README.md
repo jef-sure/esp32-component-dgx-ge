@@ -202,7 +202,7 @@ it were never used. The computer needs more for its window,
 ESP-IDF reads after the other
 ([docs/workflow-en.md](docs/workflow-en.md#the-scripts-in-the-firmware)).
 
-The engine needs DGX 0.13.2 or newer. A game made for 0.8 or older, with scripts in
+The engine needs DGX 0.13.3 or newer. A game made for 0.8 or older, with scripts in
 `.anim` or dialogs in `.dlg`, goes over by
 [docs/animation-en.md, 21](docs/animation-en.md#21-going-over-from-anim-and-dlg).
 
