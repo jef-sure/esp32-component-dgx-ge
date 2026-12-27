@@ -1,6 +1,6 @@
 # Changes
 
-## 0.9.1 - not released yet
+## 0.9.1 - 2026-12-27
 
 It needs DGX 0.13.3 or newer. A game that names DGX in its own `main/idf_component.yml`
 as `^0.13.1` need not change it: the registry gives the newer one.
@@ -56,6 +56,9 @@ A tileset that hides nothing is packed byte for byte as before. One that does ha
 version of its format, which 0.9.0 does not read. On an ESP32 a scene takes 36 bytes of
 RAM more and a tileset 8; the first `dgx_ge_scene_hides()` of a scene takes 544 bytes and
 4 for each actor it has room for.
+
+The tiles that hide have been played on an ESP32-S31. `send … -to`, `talk` and the
+commands of a game with an event have been tried on the computer and not yet on a board.
 
 ## 0.9.0 - 2026-12-26
 
