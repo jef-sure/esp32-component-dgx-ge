@@ -900,7 +900,7 @@ dgx_ge_actor_event(&hero, MYGAME_HERO_EVENT_JUMP, now_ms, say, ctx);
 | `goto run` | перейти в другой скрипт |
 | `hold` | стоять на последней картинке |
 | `carry`, `release`, `pocket draw`, `pocket stow`, `shoot` | держать в руке, бросить, достать из кармана, убрать, выстрелить |
-| `contact on landed` | следить за касанием пола и стен и прислать событие |
+| `contact on landed -beside bumped` | следить за касанием пола и стен и прислать событие, для стены — другое |
 | `sense find WOLF 80 saw` | найти ближайшего актёра этого вида |
 | `timer start bomb` | запустить таймер |
 | `tell`, `cell press`, `appear`, `vanish` | сказать другому, нажать кнопку на карте, позвать актёра, исчезнуть |
@@ -1023,7 +1023,7 @@ if (vars.values[MYGAME_GAME_VAR_SCORE] >= 1000) ...
 
 <!-- c -->
 ```c
-enum { ACTORS = 32 };
+enum { ACTORS = 32, THINGS = 8 }; /* вещи комнаты: 2.10 */
 static dgx_ge_pack_t        pack;
 static dgx_ge_kinds_t       kinds;
 static dgx_ge_grid_t        grid;           /* плитки (2.6) */
@@ -1041,7 +1041,7 @@ static float answer(int what, const dgx_ge_actor_t *who, void *ctx)
 
 static bool begin(void) /* один раз, до первого актёра; false — нет памяти */
 {
-    bodies = dgx_ge_collisions_create(ACTORS, 8); /* сколько тел; место пересечения считается квадратами по 8 точек */
+    bodies = dgx_ge_collisions_create(ACTORS + THINGS, 8); /* сколько тел; место пересечения считается квадратами по 8 точек */
     if (!bodies) return false;
     dgx_ge_expr_ask     = answer;
     dgx_ge_expr_ask_ctx = NULL; /* придёт в answer как ctx */
@@ -1351,6 +1351,62 @@ static bool rules_told(int event, uint32_t now, dgx_ge_go_t *way)
   свободного — свой ящик отдаёт самая старая запись, которую не велено
   хранить, и забывается целиком, так что никто не возвращается без своих
   вещей.
+- **Вещи комнаты** (`dgx_ge_things.h`) игра может целиком поручить движку.
+  Записи показанной сцены становятся актёрами, живут по своим скриптам и
+  возвращаются в мир, когда показывают другую сцену. Вещь, до которой
+  дотянулась рука, уходит в руку или в карманы, как сказано в её строке
+  `take`, а если места нет, остаётся на месте. Брошенная вещь летит, в том
+  числе в соседнюю комнату, и лежит там, где остановилась. Игре остаётся
+  сказать, что сплошное, и передать бросок:
+
+<!-- c -->
+```c
+static dgx_ge_world_t *world;  /* записи всех сцен */
+static dgx_ge_things_t things; /* вещи показанной сцены, уже актёры */
+
+static const dgx_ge_terrain_t *ground_of(int scene, void *ctx)
+{
+    return scene == place ? &ground : NULL; /* в grid лежат плитки показанной сцены */
+}
+
+static bool things_begin(void) /* один раз, после begin */
+{
+    world = dgx_ge_world_create(64);
+    if (!world || !dgx_ge_things_create(&things, world, &kinds, THINGS)) return false;
+    things.bodies  = bodies;
+    things.first   = ACTORS; /* их тела идут после тел актёров */
+    things.side    = 2;      /* не та, что у тех, кто их берёт */
+    things.terrain = ground_of;
+    return true;
+}
+
+/* что говорят те, кто берёт и бросает: play даёт её их dgx_ge_actor_advance вместо say */
+static void hands_say(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
+{
+    if (what == DGX_GE_ANIM_RELEASE) dgx_ge_things_release(&things, actor, place, MYGAME_EVENT_THROWN, at_ms, say, ctx);
+    else say(actor, what, value, at_ms, ctx);
+}
+
+static void comes_to_scene(int scene, uint32_t now)
+{
+    place = scene; /* здесь игра кладёт плитки сцены в grid, а её актёров в actors */
+    dgx_ge_things_show(&things, scene, now);
+}
+
+static void things_drawn(dgx_ge_scene_t *scene, uint32_t now) /* один проход, после play */
+{
+    dgx_ge_things_play(&things, now, hands_say, NULL);
+    dgx_ge_scene_actors_begin(scene);
+    /* здесь игра добавляет своих актёров */
+    dgx_ge_things_items(&things, NULL, 1, 0, scene);
+}
+```
+
+  Удары всех тел реестра рассылает тоже `dgx_ge_things_play`, сама игра их не
+  посылает. Если комнаты стоят рядом, `ground_of` отвечает и за соседние, а
+  `things.leaves` говорит, в какую комнату вещь залетела; без неё вещи свою
+  сцену не покидают. `things.judge` может отменить удар, `things.taken`
+  узнаёт о взятом. Одно место занимает на ESP32 около 310 байт.
 - **Живые клетки** (`dgx_ge_cells.h`) — клетки, которые что-то делают
   сами: решётка поднимается и опускается, плита дрожит и падает, шипы
   выскакивают, факел горит. Что именно они делают, говорит скрипт,

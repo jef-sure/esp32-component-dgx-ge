@@ -1,5 +1,33 @@
 # Changes
 
+## 0.9.2 - not released yet
+
+The pack has to be made again: the command `contact on` has a new word, and scripts that
+use it, compiled before, are refused by name in the log. A build that makes the pack
+itself does so. A pack in a partition of its own has to be flashed together with the
+program.
+
+### Added
+
+- The things of a room are the engine's care, if the game gives them to it:
+  `dgx_ge_things.h`. The records of the scene shown (`dgx_ge_world.h`) become actors and
+  go back when another is shown. A thing is taken into the hand or the pockets as its
+  line `take` says, and is left where it lies when there is no room. One thrown flies,
+  through the scenes beside too, and is a record again where it comes to rest. A saved
+  world has the things as they are at that moment. The game says what is solid and
+  passes a throw on. Chapter 2.10 of `docs/overview-en.md` has an example. A game that
+  does not use it has none of its code; one that does has about 4 KB on an ESP32, and
+  about 310 bytes of RAM for each thing shown at once.
+- `contact on landed -beside bumped`: a wall sends an event of its own, so that a thing
+  thrown bounces off it, or slides down along it, and lies on the floor. Chapter 9 of
+  `docs/animation-en.md` has an example.
+
+### Changed
+
+- The actor of a thing put away with `pocket stow` has `amount` 0, as one taken whole
+  into the pockets has. A game that keeps the actors of its things itself can tell by it
+  one put away from one dropped.
+
 ## 0.9.1 - 2026-12-27
 
 It needs DGX 0.13.3 or newer. A game that names DGX in its own `main/idf_component.yml`

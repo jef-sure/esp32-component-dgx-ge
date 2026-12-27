@@ -14,7 +14,9 @@
 #include "dgx_ge_pack.h"
 #include "dgx_ge_pockets.h"
 #include "dgx_ge_scripts.h"
+#include "dgx_ge_things.h"
 #include "dgx_ge_tiles.h"
+#include "dgx_vscreen.h"
 
 /* The numbers of the pack, read from the header the packer wrote, by the names of a game MYGAME. */
 static char *header;
@@ -33,6 +35,7 @@ static int number(const char *name)
 #define MYGAME_COIN_GAME_DANGER number("COIN_GAME_DANGER")
 #define MYGAME_BLOB_BRIDGE      number("BLOB_BRIDGE")
 #define MYGAME_STYLE_TALK       number("STYLE_TALK")
+#define MYGAME_EVENT_THROWN     number("EVENT_THROWN")
 /* the places of an array: constants, and those of the header (talking, below) */
 #define MYGAME_BRIDGE_ROLE_KNIGHT 0
 #define MYGAME_BRIDGE_ROLE_HERO   1
@@ -115,6 +118,46 @@ static void touching(void)
     dgx_ge_actor_t *high = put(1, "WALKER", "FALLS", 10, 10);
     for (uint32_t t = 0; t <= 600; t += 10) play(t);
     CHECK(high->script != number("WALKER_SCRIPT_FALLS"));
+    clear();
+}
+
+/* a dagger out of the belt is thrown, flies, lies on the floor, and is there when its scene is shown again */
+static void thrown(void)
+{
+    const int       dagger = number("BLOB_DAGGER");
+    dgx_ge_object_t o;
+    CHECK(things_begin());
+    comes_to_scene(3, 0);
+    dgx_ge_actor_t *thrower = put(0, "THROWER", "STAND", 10, 20);
+    thrower->pockets        = dgx_ge_pockets_create(&kinds, 6, DGX_GE_ANIM_CARRIED);
+    dgx_ge_pockets_put(thrower->pockets, &(dgx_ge_pocket_t){.kind = (uint16_t)dagger, .script = (uint8_t)number("DAGGER_SCRIPT_LIES")}, 2);
+    dgx_ge_actor_event(thrower, number("EVENT_THROW"), 0, hands_say, NULL);
+    dgx_screen_t   *display = dgx_vscreen_init(COLS * CELL, ROWS * CELL, 16, DgxScreenRGB);
+    dgx_ge_frame_t *frame   = dgx_ge_frame_create(display, 0, 0, COLS * CELL, ROWS * CELL);
+    dgx_ge_scene_t *scene   = dgx_ge_scene_create(frame, 2, 0, 8);
+    int             flying  = 0;
+    for (uint32_t t = 0; t <= 1000; t += 10) {
+        dgx_ge_actor_advance(thrower, t, hands_say, NULL);
+        things_drawn(scene, t);
+        CHECK(scene->actor_count <= 1);
+        flying += scene->actor_count == 1 && dgx_ge_world_next(world, 3, -1) < 0;
+    }
+    CHECK(flying > 10 && dgx_ge_pockets_count(thrower->pockets, dagger) == 1);
+    const int32_t lies = dgx_ge_world_next(world, 3, -1);
+    CHECK(dgx_ge_world_get(world, lies, &o) && o.kind == dagger && o.script == number("DAGGER_SCRIPT_LIES"));
+    CHECK(o.y >> 8 >= FLOOR * CELL - 1 && o.y >> 8 <= FLOOR * CELL && o.x >> 8 > 60);
+    comes_to_scene(4, 1000);
+    things_drawn(scene, 1000);
+    CHECK(scene->actor_count == 0);
+    comes_to_scene(3, 1100);
+    things_drawn(scene, 1100);
+    CHECK(scene->actor_count == 1 && scene->actors[0].x == o.x >> 8);
+    dgx_ge_scene_destroy(&scene);
+    dgx_ge_frame_destroy(&frame);
+    dgx_screen_destroy(&display);
+    dgx_ge_things_destroy(&things);
+    dgx_ge_world_destroy(&world);
+    dgx_ge_pockets_destroy(&thrower->pockets);
     clear();
 }
 
@@ -244,6 +287,7 @@ int main(int argc, char **argv)
     question(&vars);
     appearing();
     touching();
+    thrown();
     sensing();
     led();
     by_name();

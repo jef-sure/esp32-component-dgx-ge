@@ -222,6 +222,7 @@ bool dgx_ge_pockets_stow(dgx_ge_actor_t *holder, int point)
     if (!p || !thing || !dgx_ge_pocket_of(&r, thing) || dgx_ge_pockets_fits(p, &r, 1) < 1) return false;
     dgx_ge_pockets_put(p, &r, 1);
     dgx_ge_actor_drop(thing);
+    thing->amount = 0; /* none of it is out here any more */
     return true;
 }
 

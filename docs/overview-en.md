@@ -928,7 +928,7 @@ one is in [animation-en.md](animation-en.md), every command with its limits in
 | `goto run` | go to another script |
 | `hold` | stay on the last picture |
 | `carry`, `release`, `pocket draw`, `pocket stow`, `shoot` | hold in a hand, let go, take out of a pocket, put away, shoot |
-| `contact on landed` | watch for touching the floor and walls, and send an event |
+| `contact on landed -beside bumped` | watch for touching the floor and walls, and send an event, for a wall another one |
 | `sense find WOLF 80 saw` | look for the nearest one of a kind |
 | `timer start bomb` | start a timer |
 | `tell`, `cell press`, `appear`, `vanish` | tell another actor, press a button on the map, call in an actor, disappear |
@@ -1048,7 +1048,7 @@ function of the game:
 
 <!-- c -->
 ```c
-enum { ACTORS = 32 };
+enum { ACTORS = 32, THINGS = 8 }; /* the things of a room: 2.10 */
 static dgx_ge_pack_t        pack;
 static dgx_ge_kinds_t       kinds;
 static dgx_ge_grid_t        grid;           /* the tiles (2.6) */
@@ -1066,7 +1066,7 @@ static float answer(int what, const dgx_ge_actor_t *who, void *ctx)
 
 static bool begin(void) /* once, before the first actor; false: no memory */
 {
-    bodies = dgx_ge_collisions_create(ACTORS, 8); /* so many bodies; where two overlap is told in squares of 8 points */
+    bodies = dgx_ge_collisions_create(ACTORS + THINGS, 8); /* so many bodies; where two overlap is told in squares of 8 points */
     if (!bodies) return false;
     dgx_ge_expr_ask     = answer;
     dgx_ge_expr_ask_ctx = NULL; /* comes to answer as ctx */
@@ -1380,6 +1380,61 @@ static bool rules_told(int event, uint32_t now, dgx_ge_go_t *way)
   (`dgx_ge_world_add_holding`). Boxes follow the rule of the ring: with
   none free, the oldest record not marked to be kept gives its box up and is
   forgotten whole, so nobody comes back without the things it held.
+- The **things of a room** (`dgx_ge_things.h`) are the engine's care if the game
+  gives them to it. The records of the scene shown become actors, live by their
+  scripts, and go back into the world when another scene is shown. A thing met by a
+  hand goes into it or into the pockets, as its line `take` says, or stays when there
+  is no room. A thing thrown flies, into the next room too, and lies where it has come
+  to rest. What is left to the game is to say what is solid and to pass a throw on:
+
+<!-- c -->
+```c
+static dgx_ge_world_t *world;  /* the records of all scenes */
+static dgx_ge_things_t things; /* the things of the scene shown, as actors */
+
+static const dgx_ge_terrain_t *ground_of(int scene, void *ctx)
+{
+    return scene == place ? &ground : NULL; /* the grid has the tiles of the scene shown */
+}
+
+static bool things_begin(void) /* once, after begin */
+{
+    world = dgx_ge_world_create(64);
+    if (!world || !dgx_ge_things_create(&things, world, &kinds, THINGS)) return false;
+    things.bodies  = bodies;
+    things.first   = ACTORS; /* their bodies lie after those of the actors */
+    things.side    = 2;      /* another than that of those who take them */
+    things.terrain = ground_of;
+    return true;
+}
+
+/* what those who take and throw say: play gives it to their dgx_ge_actor_advance in place of say */
+static void hands_say(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
+{
+    if (what == DGX_GE_ANIM_RELEASE) dgx_ge_things_release(&things, actor, place, MYGAME_EVENT_THROWN, at_ms, say, ctx);
+    else say(actor, what, value, at_ms, ctx);
+}
+
+static void comes_to_scene(int scene, uint32_t now)
+{
+    place = scene; /* here the game puts the tiles of the scene into grid and its actors into actors */
+    dgx_ge_things_show(&things, scene, now);
+}
+
+static void things_drawn(dgx_ge_scene_t *scene, uint32_t now) /* a pass, after play */
+{
+    dgx_ge_things_play(&things, now, hands_say, NULL);
+    dgx_ge_scene_actors_begin(scene);
+    /* here the game adds its actors */
+    dgx_ge_things_items(&things, NULL, 1, 0, scene);
+}
+```
+
+  `dgx_ge_things_play` also sends the hits of all bodies in the registry, so the game
+  sends none itself. A game with rooms side by side answers in `ground_of` for the
+  others too, and says in `things.leaves` which room a thing has flown into; without it
+  nothing leaves its scene. `things.judge` may refuse a hit, `things.taken` hears of what
+  was taken. A place costs about 310 bytes on an ESP32.
 - **Living cells** (`dgx_ge_cells.h`) are cells with a life of their own: a
   gate rises and falls, a plate shakes and drops, spikes spring out, a torch
   burns. What exactly they do is a script run over the cell

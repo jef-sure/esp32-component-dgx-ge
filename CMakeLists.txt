@@ -30,7 +30,7 @@ if(CONFIG_DGX_GE_TCL_IN_IRAM AND NOT CMAKE_BUILD_EARLY_EXPANSION)
 endif()
 
 idf_component_register(
-	SRCS "src/dgx_ge_image.c" "src/dgx_ge_frame.c" "src/dgx_ge_scene.c" "src/dgx_ge_pack.c" "src/dgx_ge_anim.c" "src/dgx_ge_input.c" "src/dgx_ge_mask.c" "src/dgx_ge_tiles.c" "src/dgx_ge_ask.c" "src/dgx_ge_world.c" "src/dgx_ge_shots.c" "src/dgx_ge_pockets.c" "src/dgx_ge_dialog.c" "src/dgx_ge_text.c" "src/dgx_ge_talk_view.c" "src/dgx_ge_cells.c" "src/dgx_ge_links.c" "src/dgx_ge_graph.c" "src/dgx_ge_game.c" "src/dgx_ge_timers.c" "src/dgx_ge_show.c" "src/dgx_ge_chase.c" "src/dgx_ge_walk.c" "src/dgx_ge_label.c" "src/dgx_ge_save.c" "src/dgx_ge_crowd.c" "src/dgx_ge_layout.c" "src/dgx_ge_glue.c" "src/dgx_ge_freertos.c" "src/dgx_ge_scripts.c" "src/dgx_ge_tcl.c" "src/dgx_ge_talk_tcl.c"
+	SRCS "src/dgx_ge_image.c" "src/dgx_ge_frame.c" "src/dgx_ge_scene.c" "src/dgx_ge_pack.c" "src/dgx_ge_anim.c" "src/dgx_ge_input.c" "src/dgx_ge_mask.c" "src/dgx_ge_tiles.c" "src/dgx_ge_ask.c" "src/dgx_ge_world.c" "src/dgx_ge_things.c" "src/dgx_ge_shots.c" "src/dgx_ge_pockets.c" "src/dgx_ge_dialog.c" "src/dgx_ge_text.c" "src/dgx_ge_talk_view.c" "src/dgx_ge_cells.c" "src/dgx_ge_links.c" "src/dgx_ge_graph.c" "src/dgx_ge_game.c" "src/dgx_ge_timers.c" "src/dgx_ge_show.c" "src/dgx_ge_chase.c" "src/dgx_ge_walk.c" "src/dgx_ge_label.c" "src/dgx_ge_save.c" "src/dgx_ge_crowd.c" "src/dgx_ge_layout.c" "src/dgx_ge_glue.c" "src/dgx_ge_freertos.c" "src/dgx_ge_scripts.c" "src/dgx_ge_tcl.c" "src/dgx_ge_talk_tcl.c"
 	INCLUDE_DIRS "include"
 	# jef-sure__fm-synthesizer: the sound of the game, its headers a part of the engine's. esp_timer: the loop paced by its
 	# clock (dgx_ge_pace). Not src/dgx_ge_di.c, the touch of the display as the game's: DGX-DI's, a game that has it
