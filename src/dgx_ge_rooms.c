@@ -134,7 +134,7 @@ static int locate(const dgx_ge_rooms_t *r, int room, int *col, int *row, bool ac
 
 static int cell_at(const dgx_ge_rooms_t *r, int room, int col, int row, bool across)
 {
-    room = locate(r, room, &col, &row, across);
+    if (col < 0 || col >= r->cols || row < 0 || row >= r->rows) room = locate(r, room, &col, &row, across); /* most are of the room itself */
     return room < 0 ? -1 : room * room_cells(r) + row * r->cols + col;
 }
 
