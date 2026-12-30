@@ -24,7 +24,8 @@ extern "C" {
  *   dgx_ge_pockets_lay) is seen at the next play;
  * - a thing is taken when a hit of another actor sends it an event its kind has a rule for (take on <event>): into the
  *   pockets or the hand of the one who hit it (dgx_ge_take), out of the world. With no room there it is not touched: the
- *   event is not sent. Of all a hand meets in one play it takes one, and one of a stack: the rest lies as it lay;
+ *   event is not sent. Of all a hand meets in one play it takes one, and one of a stack: the rest lies as it lay. It is
+ *   the first by the places here, not the nearest: a game that wants another passes the rest by in judge;
  * - one let go of a hand flies, in the scenes nobody looks at too, and is a record of the world again as soon as it is at
  *   rest: no velocity, no acceleration, no path. The script it comes to rest in is one it has entered there (on landed
  *   flying lies now): made again from its record it begins that script, at the point it entered it.
