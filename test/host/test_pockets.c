@@ -122,6 +122,22 @@ int main(int argc, char **argv)
     CHECK(dgx_ge_pockets_stow(&c, TEST_POINT_HAND) && !dgx_ge_pockets_stow(&c, TEST_POINT_HAND));
     CHECK(!dgx_ge_pockets_draw(&c, TEST_POINT_HAND, TEST_BLOB_CARRIER, 1300));
 
+    /* out of a place: two of a kind, the one asked for and not the first */
+    dgx_ge_pockets_clear(p);
+    p->places[0] = plain, p->places[0].count = 2;
+    p->places[2] = poisoned, p->places[2].count = 1;
+    CHECK(!dgx_ge_pockets_draw_place(&c, TEST_POINT_HAND, -1, 1300) && !dgx_ge_pockets_draw_place(&c, TEST_POINT_HAND, 3, 1300));
+    CHECK(!dgx_ge_pockets_draw_place(&c, TEST_POINT_HAND, 1, 1300) && !dgx_ge_actor_held(&c, TEST_POINT_HAND)); /* nothing there */
+    CHECK(dgx_ge_pockets_draw_place(&c, TEST_POINT_HAND, 2, 1300));
+    held = dgx_ge_actor_held(&c, TEST_POINT_HAND);
+    CHECK(held && held->anim == knife && held->params[TEST_KNIFE_PARAM_POISON] == 1 && held->masks == 1u << 2);
+    CHECK(p->places[0].count == 2 && p->places[2].count == 0);
+    CHECK(!dgx_ge_pockets_draw_place(&c, TEST_POINT_HAND, 0, 1300) && p->places[0].count == 2); /* the hand is full */
+    CHECK(dgx_ge_pockets_stow(&c, TEST_POINT_HAND) && dgx_ge_pockets_draw_place(&c, TEST_POINT_HAND, 0, 1300) && p->places[0].count == 1);
+    CHECK(dgx_ge_actor_held(&c, TEST_POINT_HAND)->params[TEST_KNIFE_PARAM_POISON] == 0 && dgx_ge_pockets_stow(&c, TEST_POINT_HAND));
+    dgx_ge_actor_t bare = {.anim = carrier};
+    CHECK(!dgx_ge_pockets_draw_place(&bare, TEST_POINT_HAND, 0, 1300)); /* no pockets */
+
     /* shooting what one has: two knives, two shots, then count says none and he goes idle */
     dgx_ge_pockets_clear(p);
     CHECK(dgx_ge_pockets_put(p, &plain, 2) == 2);

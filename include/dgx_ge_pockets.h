@@ -145,6 +145,9 @@ bool dgx_ge_take(dgx_ge_actor_t *taker, dgx_ge_actor_t *thing, int event, uint32
  */
 bool dgx_ge_pockets_draw(dgx_ge_actor_t *holder, int point, int kind, uint32_t now_ms);
 
+/* The same with one out of this place, for a game whose player chooses it: two of a kind may have other params. */
+bool dgx_ge_pockets_draw_place(dgx_ge_actor_t *holder, int point, int place, uint32_t now_ms);
+
 /* What the holder holds at a point put into its pockets (stow in a script); false when nothing is held there or it does not go in. */
 bool dgx_ge_pockets_stow(dgx_ge_actor_t *holder, int point);
 
