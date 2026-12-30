@@ -1443,6 +1443,61 @@ static void things_drawn(dgx_ge_scene_t *scene, uint32_t now) /* a pass, after p
   in `things` and not the nearest. `things.judge` may refuse a hit, so the game may
   choose another; `things.taken` hears of what was taken. A place costs about 310
   bytes on an ESP32.
+- The **rooms of a map** (`dgx_ge_rooms.h`) are scenes of one size in cells, joined by
+  the sides of the graph. A grid knows the cells of one scene; here are those of every
+  room, and what lies past the edge of one is found in the next. A tile at the edge is
+  drawn by its real neighbors, a gate closes in a room nobody looks at, and a thing
+  whose floor has fallen falls after it:
+
+<!-- c -->
+```c
+enum { ROOMS = 24, ROOM_COLS = 10, ROOM_ROWS = 3 };
+static dgx_ge_rooms_t rooms;
+
+static bool rooms_begin(const dgx_ge_tileset_t *tiles, const uint8_t *const *maps) /* once, after things_begin */
+{
+    if (!dgx_ge_rooms_create(&rooms, &graph, ROOMS, ROOM_COLS, ROOM_ROWS, false)) return false;
+    rooms.grid  = (dgx_ge_grid_t){.tileset = tiles, .maps = maps, .layer_of = {0, 1}}; /* 2.6 */
+    rooms.first = 1; /* the first room of a map is numbered 1 */
+    if (!dgx_ge_rooms_lives(&rooms, &kinds, 16)) return false;
+    dgx_ge_rooms_use(&rooms);              /* the scripts ask of these: cell at, scene shown */
+    things.terrain = dgx_ge_rooms_terrain; /* and the things lie on their floors, in place of ground_of */
+    things.leaves  = dgx_ge_rooms_leaves;
+    things.ctx     = &rooms;
+    return true;
+}
+
+static void comes_to_room(int scene, dgx_ge_scene_t *into, uint32_t now) /* in place of comes_to_scene */
+{
+    place = scene;
+    dgx_ge_scene_reset(into, 0);
+    dgx_ge_rooms_show(&rooms, scene, into);
+    dgx_ge_things_show(&things, scene, now);
+}
+
+static void rooms_drawn(dgx_ge_scene_t *scene, uint32_t now) /* a pass, in place of things_drawn */
+{
+    dgx_ge_rooms_play(&rooms, now);
+    dgx_ge_rooms_fall(&rooms, &things, MYGAME_EVENT_UNFLOORED, now, hands_say, NULL);
+    things_drawn(scene, now);
+    dgx_ge_rooms_draw(&rooms, scene, now);
+}
+```
+
+  `dgx_ge_rooms_map` takes the tiles and the modifiers of a map as they begin, and all
+  changes after it are made in the memory of the rooms: by a life, by `cell put` of a
+  script, by `dgx_ge_rooms_put`. `dgx_ge_rooms_save` keeps them. A cell is a number, one
+  numbering for the whole map: the rooms by their numbers, each row by row.
+  `dgx_ge_rooms_at` gives it by a scene, a column and a row, also ones past the edge; `dgx_ge_rooms_ground` says what is solid in a scene, for the
+  bodies of the game's own actors. `rooms.solid` and `rooms.drawn` tell which tile stands
+  where the map has no room, for bodies and for the picture apart. A `cell tell` of a
+  script is done by `dgx_ge_rooms_said`, called in `say`. With `true` for the last word
+  of `dgx_ge_rooms_create` the bottom row of the room above is seen along the top edge.
+
+  Corners need care. The rooms are found by the sides of the graph, first across, then
+  up or down. A corner that only the other way leads to is drawn, but bodies and scripts
+  do not get there. Memory: 2 bytes a cell and a bit, 2 bytes a room, and about 8 bytes
+  for each cell of the room shown.
 - **Living cells** (`dgx_ge_cells.h`) are cells with a life of their own: a
   gate rises and falls, a plate shakes and drops, spikes spring out, a torch
   burns. What exactly they do is a script run over the cell

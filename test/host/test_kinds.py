@@ -713,8 +713,7 @@ def example_pack(files_of, name, more=()):
     p.add_timer("fuse", once="3s", event="burst")
     p.add_who("knight", "level")
     p.add_music("theme", TUNE)
-    # a floor, and the feet it is felt with: for the C of the overview (test_doc_c.c)
-    p.add_tileset("GROUND", 8, 8, [{"name": "floor", "bodies": [{"dx": 0, "dy": 0, "w": 8, "h": 8}], "pieces": []}], ["back"])
+    # the feet a floor is felt with: for the C of the overview (test_doc_c.c)
     for i, called in enumerate(PICTURES):
         if called.startswith("WALKER"):
             p.add_mask(i, 1, 0, 0, 1, 1, [1])
@@ -729,6 +728,9 @@ def example_pack(files_of, name, more=()):
         else:
             bases.append(path) if file.startswith("scripts/") else kinds.append((file, path))
     p.add_kinds(kinds, bases, later={"exit": ["start", "checkpoint", "next"]} if "LEVEL" in files_of else None)
+    # and the floor, with one that falls, of the document that has its life
+    floor = {"name": "floor", "bodies": [{"dx": 0, "dy": 0, "w": 8, "h": 8}], "pieces": []}
+    p.add_tileset("GROUND", 8, 8, [floor] + ([{**floor, "name": "loose", "life": "LOOSE"}] if "LOOSE" in files_of else []), ["back"])
     p.add_dialogs(dialogs)
     for line, code in more:
         exec(compile("\n" * line + code, name, "exec"), {"pack": p, **{called.lower(): i for i, called in enumerate(PICTURES)}})  # noqa: S102
@@ -788,7 +790,7 @@ def examples():
         whole = {mark[5:-4]: "\n" * line + body for line, mark, body in found if mark.startswith("file ")}
         equal(len(whole), sum(1 for _, mark, _ in found if mark.startswith("file ")), f"{document}: a file is shown once")
         for i, (_, _, body) in enumerate(e for e in found if e[1] == "steps"):
-            whole[f"STEPS_{i + 1}"] = f"oo::class create STEPS_{i + 1} {{\n    variable hp n\n    method stand {{}} {{\n{body}        frame LAMP_ON 1\n    }}\n}}\n"
+            whole[f"STEPS_{i + 1}"] = f"oo::class create STEPS_{i + 1} {{\n    variable hp n x y\n    method stand {{}} {{\n{body}        frame LAMP_ON 1\n    }}\n}}\n"
         for i, (_, _, body) in enumerate(e for e in found if e[1] == "lines"):
             whole[f"dialogs/lines_{i + 1}"] = (f"enum role game knight hero\noo::class create lines_{i + 1} {{\n    method start {{}} {{\n{body}    }}\n}}\n"
                                                'cast knight KNIGHT -name "Knight"\ncast hero HERO\n')

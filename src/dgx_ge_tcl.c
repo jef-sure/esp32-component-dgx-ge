@@ -605,6 +605,67 @@ dgx_tcl_status_t dgx_ge_tcl_cell_clear(dgx_tcl_call_t *call, int32_t c)
     return told(call, dgx_ge_actor_tcl_say_with(call->owner, DGX_GE_ANIM_CLEAR, 0, (int32_t[4]){c}));
 }
 
+/* a question to the rooms of the map, or a word to them; an error in a game that has none */
+static bool rooms_asked(dgx_tcl_call_t *call, const char *name, dgx_ge_ask_rooms_t what, int32_t a, int32_t b, int32_t c, int32_t *answer)
+{
+    if (!may_ask(call, name)) return false;
+    if (!dgx_ge_ask_rooms.asks) {
+        dgx_tcl_errorf(call, "%s: the game has given the scripts no rooms", name);
+        return false;
+    }
+    *answer = dgx_ge_ask_rooms.asks(dgx_ge_ask_rooms.ctx, what, a, b, c);
+    return true;
+}
+
+dgx_tcl_status_t dgx_ge_tcl_cell_at(dgx_tcl_call_t *call, int32_t room, int32_t column, int32_t row)
+{
+    int32_t v;
+    return rooms_asked(call, "cell at", DGX_GE_ASK_CELL_AT, room, column, row, &v) ? dgx_tcl_return_int(call, v) : DGX_TCL_ERROR;
+}
+
+dgx_tcl_status_t dgx_ge_tcl_cell_tile(dgx_tcl_call_t *call, int32_t c)
+{
+    int32_t v;
+    return rooms_asked(call, "cell tile", DGX_GE_ASK_CELL_TILE, c, 0, 0, &v) ? dgx_tcl_return_int(call, v) : DGX_TCL_ERROR;
+}
+
+dgx_tcl_status_t dgx_ge_tcl_cell_mod(dgx_tcl_call_t *call, int32_t c)
+{
+    int32_t v;
+    return rooms_asked(call, "cell mod", DGX_GE_ASK_CELL_MOD, c, 0, 0, &v) ? dgx_tcl_return_int(call, v) : DGX_TCL_ERROR;
+}
+
+dgx_tcl_status_t dgx_ge_tcl_cell_put(dgx_tcl_call_t *call, int32_t c, int32_t tile, int32_t mod)
+{
+    int32_t          v;
+    dgx_tcl_status_t end;
+    if (!begins(call, "cell put", &end)) return end;
+    if (!within(call, "cell put", tile, 0, 255) || !within(call, "cell put", mod, 0, 255)) return DGX_TCL_ERROR;
+    return rooms_asked(call, "cell put", DGX_GE_ASK_CELL_PUT, c, tile, mod, &v) ? DGX_TCL_OK : DGX_TCL_ERROR;
+}
+
+dgx_tcl_status_t dgx_ge_tcl_cell_floor(dgx_tcl_call_t *call, int32_t c)
+{
+    int32_t v;
+    return rooms_asked(call, "cell floor", DGX_GE_ASK_CELL_FLOOR, c, 0, 0, &v) ? dgx_tcl_return_bool(call, v) : DGX_TCL_ERROR;
+}
+
+dgx_tcl_status_t dgx_ge_tcl_scene_shown(dgx_tcl_call_t *call)
+{
+    int32_t v;
+    return rooms_asked(call, "scene shown", DGX_GE_ASK_SCENE_SHOWN, 0, 0, 0, &v) ? dgx_tcl_return_int(call, v) : DGX_TCL_ERROR;
+}
+
+_Static_assert(DGX_GE_TCL_BY_LEFT == (int)DGX_GE_SIDE_LEFT && DGX_GE_TCL_BY_RIGHT == (int)DGX_GE_SIDE_RIGHT && DGX_GE_TCL_BY_UP == (int)DGX_GE_SIDE_UP &&
+                   DGX_GE_TCL_BY_DOWN == (int)DGX_GE_SIDE_DOWN,
+               "the sides of a scene in the order of the graph");
+
+dgx_tcl_status_t dgx_ge_tcl_scene_beside(dgx_tcl_call_t *call, int32_t room, dgx_ge_tcl_by_t by)
+{
+    int32_t v;
+    return rooms_asked(call, "scene beside", DGX_GE_ASK_SCENE_BESIDE, room, by, 0, &v) ? dgx_tcl_return_int(call, v) : DGX_TCL_ERROR;
+}
+
 dgx_tcl_status_t dgx_ge_tcl_appear(dgx_tcl_call_t *call, int32_t k, int32_t e, float x, float y, bool left, dgx_tcl_list_t with)
 {
     const size_t     n = dgx_tcl_list_count(with);

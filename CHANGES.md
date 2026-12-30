@@ -1,5 +1,26 @@
 # Changes
 
+## 0.9.3 - not released yet
+
+A pack made for 0.9.2 goes on working.
+
+### Added
+
+- The rooms of a map are the engine's care, if the game gives them to it:
+  `dgx_ge_rooms.h`, for scenes of one size in cells joined by the sides of the graph. It
+  keeps the tile and the modifier of every cell of the map, and finds what lies past the
+  edge of a room in the next one: for the picture, for bodies, for things thrown over.
+  A change in any room is drawn if it is seen from the one shown, and the lives of cells
+  go on in all of them. Chapter 2.10 of `docs/overview-en.md` has an example. A game that
+  does not use it has none of its code; one that does has about 6 KB on an ESP32, and for
+  24 rooms of 30 cells about 1.9 KB of RAM.
+- Scripts ask of the cells of those rooms and change them: `cell at`, `cell tile`,
+  `cell mod`, `cell floor`, `cell put`, `scene shown`, `scene beside`. Chapter 15 of
+  `docs/animation-en.md` has them.
+- A thing whose floor has fallen is sent an event and does what its script says: falls
+  to the floor below, into the next room too, or is gone. `dgx_ge_rooms_fall()` does it
+  for the rooms, `dgx_ge_things_ground_gone()` for a game that keeps its cells itself.
+
 ## 0.9.2 - 2026-12-30
 
 The pack has to be made again: the commands `contact on` and `send` have a new word

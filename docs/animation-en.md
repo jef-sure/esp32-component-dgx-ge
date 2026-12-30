@@ -1051,7 +1051,7 @@ pockets 6
 
 <!-- file DAGGER.tcl -->
 ```tcl
-enum event thrown landed
+enum event thrown landed unfloored
 
 oo::class create DAGGER {
     variable amount
@@ -1072,6 +1072,7 @@ oo::class create DAGGER {
 
 on thrown lies flies now
 on landed flies lies now
+on unfloored lies flies now   ;# the floor under it is gone: section 15
 stack 10
 ```
 
@@ -1425,7 +1426,8 @@ or not (0 when there is none). How it is written is in
 Questions are best kept few.
 
 The questions a script can ask in all: `game`, `rnd`, `key`, `pocket count`,
-`timer ms`, `music playing`, and `its` while sensing.
+`timer ms`, `music playing`, `its` while sensing, and of the cells and the rooms
+(section 15).
 
 ## 15. Lives of cells
 
@@ -1470,6 +1472,65 @@ with nobody looking, and it is saved with the game in the middle of a script.
 
 Which kind lives in which tile is said by the tile, `life`; events come from a
 foot, a link, a timer or `cell tell` ([overview-en.md](overview-en.md#210-a-living-world)).
+
+### The cells of the rooms
+
+A game may give the rooms of a map to the engine (`dgx_ge_rooms.h`,
+[overview-en.md, 2.10](overview-en.md#210-a-living-world)). Then a script can ask of
+any cell and change it. One who walks to the right turns back before a gap:
+
+<!-- steps -->
+```tcl
+set column [expr {$x / 32}]                                   ;# cells of 32 x 64 points
+set ahead [cell at [scene shown] [expr {$column + 1}] [expr {$y / 64}]]
+if {![cell floor $ahead]} {flip}
+```
+
+| Command | What it does |
+| --- | --- |
+| `[scene shown]` | the room on the display, by its number in the map; -1 none |
+| `[scene beside $room left]` | the room on that side of it: `left`, `right`, `up`, `down`; -1 none |
+| `[cell at $room 3 1]` | the number of the cell in that column and row of the room, from 0; -1 beyond the map |
+| `[cell tile $c]`, `[cell mod $c]` | the tile in a cell and its modifier; beyond the map both are 0 |
+| `[cell floor $c]` | is there a floor in it to stand on |
+| `cell put $c 0` | puts another tile into it, `cell put $c 5 2` with a modifier. A life the old tile had there is over |
+
+A column or a row may lie past the edge of the room. Column -1 is the last one of the
+room on the left, so the example works at the edge too. In a game that has not given
+its rooms these commands are errors, which the log tells.
+
+A floor may go too. This one shakes under a foot and falls:
+
+<!-- file LOOSE.tcl -->
+```tcl
+enum event trodden
+
+oo::class create LOOSE {
+    variable mod tile
+
+    method rest {} {hold}
+
+    method shakes {} {
+        foreach turn {1 2 1 2} {set mod $turn; frame none 80}
+        set tile 0
+        hold
+    }
+}
+
+on trodden rest shakes now
+```
+
+What lies on it is not left in the air. The game names an event for it, and each thing
+under which there is no floor any more is sent that event, in a room nobody looks at too.
+The rest is in its script. A dagger lies until its floor is gone, then flies as one
+thrown does, straight down, and lies where it lands, in the room below if there is no
+floor nearer (section 10):
+
+```tcl
+on unfloored lies flies now
+```
+
+Shards would `vanish` instead. A kind with no line for the event stays where it is.
 
 ## 16. Tiles by a formula
 

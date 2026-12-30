@@ -20,6 +20,7 @@
 #include "dgx_ge_pockets.h"
 #include "dgx_ge_scripts.h"
 #include "dgx_ge_timers.h"
+#include "dgx_ge_ask.h"
 
 enum { EVERY_MS = 10, UNTIL_MS = 10000, PRESS_MS = 70, PLACES = 4 };
 
@@ -54,6 +55,14 @@ static bool sense(const dgx_ge_actor_t *actor, const dgx_ge_sense_t *query, dgx_
         found->actor = &other;
     }
     return dgx_ge_actor_sees(actor, query->where, found, query->cells);
+}
+
+/* the rooms the scripts ask of: every other cell has a floor */
+static int32_t asks(void *ctx, dgx_ge_ask_rooms_t what, int32_t a, int32_t b, int32_t c)
+{
+    (void)ctx, (void)c;
+    if (what == DGX_GE_ASK_CELL_AT) return a * 100 + b;
+    return what == DGX_GE_ASK_CELL_FLOOR ? a % 2 : 1;
 }
 
 static const dgx_ge_terrain_t ground = {.touches = touches, .sides = sides, .sense = sense};
@@ -197,6 +206,7 @@ int main(int argc, char **argv)
     int   scripts_blob, vars_blob, blob, runs = 0, talks = 0;
     run_t r;
 
+    dgx_ge_ask_rooms.asks = asks;
     if (argc < 2) return fprintf(stderr, "usage: %s <directory of the packs, examples.txt and dialogs.txt>\n", argv[0]), EXIT_FAILURE;
     snprintf(path, sizeof path, "%s/examples.txt", argv[1]);
     FILE *list = fopen(path, "r");

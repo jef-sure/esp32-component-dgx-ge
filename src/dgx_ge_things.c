@@ -216,7 +216,7 @@ void dgx_ge_things_show(dgx_ge_things_t *t, int scene, uint32_t now_ms)
     for (int i = 0; i < t->capacity; ++i) {
         dgx_ge_thing_t *p = &t->places[i];
         dgx_ge_object_t o;
-        if (!p->used || p->handle < 0) continue;
+        if (!p->used || p->handle < 0 || p->falls) continue;
         /* as events sent since the play have made it, unless the game has changed the record itself */
         if (dgx_ge_world_get(t->world, p->handle, &o) && mark_of(&o) == p->kept) keep(t, p);
         give_up(t, i);
@@ -441,10 +441,70 @@ void dgx_ge_things_play(dgx_ge_things_t *t, uint32_t now_ms, dgx_ge_anim_say_fn 
         if (p->handle >= 0) keep(t, p);
         else if (!moves(&p->actor) && !p->actor.pending) settle(t, p);
         else continue;
-        /* in a scene nobody looks at a record is enough */
-        if (p->scene != t->scene) give_up(t, i);
+        /* in a scene nobody looks at a record is enough, once it lies */
+        p->falls &= moves(&p->actor) || p->actor.pending;
+        if (p->scene != t->scene && !p->falls) give_up(t, i);
     }
     t->say = NULL, t->say_ctx = NULL;
+}
+
+/* ---- the ground gone ---- */
+
+/* Does a thing at rest lie in a place with nothing solid under it? */
+static bool hangs(const dgx_ge_things_t *t, int scene, const dgx_ge_actor_t *a, dgx_ge_rect_t place)
+{
+    const int x = dgx_ge_actor_x(a), y = dgx_ge_actor_y(a);
+    if (a->holder || moves(a) || x < place.x || x >= place.x + place.w || y + 1 < place.y || y >= place.y + place.h) return false;
+    const dgx_ge_terrain_t *g = t->terrain ? t->terrain(scene, t->ctx) : NULL;
+    dgx_ge_contact_t        c;
+    return !g || !g->touches || !(g->touches(a, a->x, a->y, &c, g->ctx) || g->touches(a, a->x, a->y + 256, &c, g->ctx));
+}
+
+/* One with no place among the things: its record is told, by an actor made of it for that. */
+static void told_record(dgx_ge_things_t *t, int32_t handle, dgx_ge_object_t *o, dgx_ge_rect_t place, int event, uint32_t at_ms)
+{
+    dgx_ge_thing_t       p    = {.scene = o->scene, .handle = handle};
+    const dgx_ge_anim_t *anim = dgx_ge_kind(t->kinds, o->kind);
+    if (!anim) return;
+    dgx_ge_object_actor(o, anim, &p.actor);
+    ground(t, &p);
+    dgx_ge_actor_rehearse_said(&p.actor, at_ms, vanished, NULL);
+    if (!p.gone && hangs(t, o->scene, &p.actor, place)) {
+        ground(t, &p);
+        dgx_ge_actor_event(&p.actor, event, at_ms, vanished, NULL);
+        if (!p.gone) keep(t, &p);
+    }
+    if (p.gone) dgx_ge_world_remove(t->world, handle);
+}
+
+void dgx_ge_things_ground_gone(dgx_ge_things_t *t, int scene, dgx_ge_rect_t place, int event, uint32_t at_ms, dgx_ge_anim_say_fn say, void *ctx)
+{
+    if (!t->places || event < 0) return;
+    const heard_t was = hears(t, say, ctx);
+    for (int32_t h = dgx_ge_world_next(t->world, scene, -1), next; h >= 0; h = next) {
+        dgx_ge_object_t o;
+        next = dgx_ge_world_next(t->world, scene, h);
+        if (!dgx_ge_world_get(t->world, h, &o) || (t->thing && !t->thing(&o, t->ctx)) || !dgx_ge_kind(t->kinds, o.kind)) continue;
+        int i = 0;
+        while (i < t->capacity && !(t->places[i].used && t->places[i].handle == h)) ++i;
+        const bool here = i < t->capacity;
+        if (!here && (i = take_place(t)) < 0) {
+            told_record(t, h, &o, place, event, at_ms);
+            continue;
+        }
+        dgx_ge_thing_t *p = &t->places[i];
+        if (!here && !make(t, i, h, &o, at_ms)) continue;
+        if (!p->gone && p->scene == scene && hangs(t, scene, &p->actor, place)) {
+            ground(t, p);
+            dgx_ge_actor_event(&p->actor, event, at_ms, said, t);
+            p->falls = moves(&p->actor) || p->actor.pending;
+            keep(t, p);
+        }
+        if (p->gone) dgx_ge_world_remove(t->world, h);
+        if (p->gone || (!here && !p->falls)) give_up(t, i);
+    }
+    if (t->terrain && t->scene >= 0) t->terrain(t->scene, t->ctx);
+    hears(t, was.say, was.ctx);
 }
 
 bool dgx_ge_things_items(dgx_ge_things_t *t, const uint8_t *const *maps, int layer, uint8_t color, dgx_ge_scene_t *scene)

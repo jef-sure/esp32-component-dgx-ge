@@ -35,6 +35,25 @@ typedef struct {
 } dgx_ge_its_t;
 extern const dgx_ge_its_t *dgx_ge_ask_its;
 
+/*
+ * The rooms the scripts ask of (dgx_ge_rooms_use): what is asked, with up to three numbers; asks NULL, there are none. So the
+ * commands do not bring the rooms into a game that has none.
+ */
+typedef enum {
+    DGX_GE_ASK_CELL_AT,
+    DGX_GE_ASK_CELL_TILE,
+    DGX_GE_ASK_CELL_MOD,
+    DGX_GE_ASK_CELL_PUT,
+    DGX_GE_ASK_CELL_FLOOR,
+    DGX_GE_ASK_SCENE_SHOWN,
+    DGX_GE_ASK_SCENE_BESIDE,
+} dgx_ge_ask_rooms_t;
+typedef struct {
+    int32_t (*asks)(void *ctx, dgx_ge_ask_rooms_t what, int32_t a, int32_t b, int32_t c);
+    void *ctx;
+} dgx_ge_ask_rooms_of_t;
+extern dgx_ge_ask_rooms_of_t dgx_ge_ask_rooms;
+
 /* The arrow forward of an actor as it faces now in the scene (DGX_GE_KEY_*), or back; NULL: 0. */
 uint32_t dgx_ge_ask_arrow(const dgx_ge_actor_t *who, bool back);
 

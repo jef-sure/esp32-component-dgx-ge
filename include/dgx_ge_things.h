@@ -48,6 +48,7 @@ typedef struct {
     bool            held;   /* it was in a hand at the last play */
     bool            used;   /* false: a free place, nothing else of it counts */
     bool            gone;   /* it vanished: the place is freed after the play */
+    bool            falls;  /* the ground went from under it: it has its place until it is at rest, in whichever scene */
 } dgx_ge_thing_t;
 
 typedef struct dgx_ge_things dgx_ge_things_t;
@@ -130,6 +131,15 @@ dgx_ge_actor_t *dgx_ge_things_release(dgx_ge_things_t *things, dgx_ge_actor_t *h
  */
 bool dgx_ge_things_said_held(dgx_ge_things_t *things, dgx_ge_actor_t *holder, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms,
                              dgx_ge_anim_say_fn say, void *ctx);
+
+/*
+ * The ground of a place of a scene is gone (a floor has fallen: a rectangle in points of the scene, that of its cell): the
+ * things at rest whose point is in it, or right over it, with nothing solid there or right under it now, are sent an event,
+ * those of a scene nobody looks at too. What they do is their script's: one that falls does so before the eyes, through the
+ * scenes under it too (leaves), and is a record where it comes to rest. With no place free for it, it falls as its record
+ * has it when its scene is shown. What the things say goes to say.
+ */
+void dgx_ge_things_ground_gone(dgx_ge_things_t *things, int scene, dgx_ge_rect_t place, int event, uint32_t at_ms, dgx_ge_anim_say_fn say, void *ctx);
 
 /*
  * The things of the scene shown that nobody holds, as actors of this frame of a scene: their pictures by the maps of

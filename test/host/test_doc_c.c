@@ -2,7 +2,8 @@
  * The C of docs/overview-en.md that answers the scripts ("What the game does for its scripts"), asks the rules of a map and
  * begins a dialog, as the document shows it: the blocks marked <!-- c --> are taken out of its text into build/doc_c.h,
  * compiled here and played with the kinds, the graph and the dialogs of docs/animation-en.md: a question answered, actors
- * that appear with params and go, a floor touched, a neighbour found, a hero led back, a knight who draws.
+ * that appear with params and go, a floor touched, a neighbour found, a hero led back, a knight who draws, a floor that
+ * falls and the things that lay on it.
  */
 #include "test_tcl.h"
 
@@ -13,6 +14,7 @@
 #include "dgx_ge_mask.h"
 #include "dgx_ge_pack.h"
 #include "dgx_ge_pockets.h"
+#include "dgx_ge_rooms.h"
 #include "dgx_ge_scripts.h"
 #include "dgx_ge_things.h"
 #include "dgx_ge_tiles.h"
@@ -36,6 +38,7 @@ static int number(const char *name)
 #define MYGAME_BLOB_BRIDGE      number("BLOB_BRIDGE")
 #define MYGAME_STYLE_TALK       number("STYLE_TALK")
 #define MYGAME_EVENT_THROWN     number("EVENT_THROWN")
+#define MYGAME_EVENT_UNFLOORED  number("EVENT_UNFLOORED")
 /* the places of an array: constants, and those of the header (talking, below) */
 #define MYGAME_BRIDGE_ROLE_KNIGHT 0
 #define MYGAME_BRIDGE_ROLE_HERO   1
@@ -207,6 +210,39 @@ static void led(void)
     CHECK(rules.anim && rules.params[number("LEVEL_PARAM_DEATHS")] == 0);
 }
 
+/* two loose floors, in the room shown and in the one beside it: each shakes, falls, and the dagger on it falls after it */
+static void falling(const dgx_ge_tileset_t *tiles)
+{
+    static uint8_t cells[2 * ROOM_ROWS * ROOM_COLS];
+    const int      dagger = number("BLOB_DAGGER"), cave = number("WORLD_MAP_CAVE"), below = 2 * ROOM_COLS, second = ROOM_ROWS * ROOM_COLS, loose = ROOM_COLS + 4;
+    dgx_ge_object_t o;
+    for (int i = 0; i < ROOM_COLS; i++) cells[below + i] = cells[second + below + i] = 1;
+    cells[loose] = cells[second + loose] = 2;
+    CHECK(things_begin() && rooms_begin(tiles, NULL) && dgx_ge_rooms_map(&rooms, cave, cells, NULL));
+    dgx_screen_t   *display = dgx_vscreen_init(COLS * CELL, ROWS * CELL, 16, DgxScreenRGB);
+    dgx_ge_frame_t *frame   = dgx_ge_frame_create(display, 0, 0, COLS * CELL, ROWS * CELL);
+    dgx_ge_scene_t *scene   = dgx_ge_scene_create(frame, 2, 8, 8);
+    int32_t         lies[2];
+    for (int i = 0; i < 2; i++)
+        lies[i] = dgx_ge_world_add(world, &(dgx_ge_object_t){.scene = (uint16_t)dgx_ge_graph_find(&graph, cave, 1 + i), .kind = (uint16_t)dagger,
+                                                             .script = (uint8_t)number("DAGGER_SCRIPT_LIES"), .x = 36 * 256, .y = (CELL - 1) * 256});
+    comes_to_room(dgx_ge_graph_find(&graph, cave, 1), scene, 0);
+    CHECK(dgx_ge_rooms_tell(&rooms, loose, number("EVENT_TRODDEN"), 0, 0) && dgx_ge_rooms_tell(&rooms, second + loose, number("EVENT_TRODDEN"), 0, 0));
+    for (uint32_t t = 0; t <= 300; t += 10) rooms_drawn(scene, t);
+    for (int i = 0; i < 2; i++) CHECK(dgx_ge_world_get(world, lies[i], &o) && o.y >> 8 == CELL - 1 && dgx_ge_rooms_tile(&rooms, i * second + loose) == 2);
+    for (uint32_t t = 310; t <= 1000; t += 10) rooms_drawn(scene, t);
+    for (int i = 0; i < 2; i++) {
+        CHECK(dgx_ge_world_get(world, lies[i], &o) && o.script == number("DAGGER_SCRIPT_LIES") && dgx_ge_rooms_tile(&rooms, i * second + loose) == 0);
+        CHECK(o.scene == dgx_ge_graph_find(&graph, cave, 1 + i) && o.y >> 8 >= 2 * CELL - 1 && o.y >> 8 <= 2 * CELL);
+    }
+    dgx_ge_scene_destroy(&scene);
+    dgx_ge_frame_destroy(&frame);
+    dgx_screen_destroy(&display);
+    dgx_ge_things_destroy(&things);
+    dgx_ge_world_destroy(&world);
+    dgx_ge_rooms_destroy(&rooms);
+}
+
 /* a trap that snaps rouses the knight, and the rules of the map lead away; with nobody under the names, nothing */
 static void by_name(void)
 {
@@ -299,6 +335,7 @@ int main(int argc, char **argv)
     thrown();
     sensing();
     led();
+    falling(&tiles);
     by_name();
     talking();
     CHECK(errors == 0);

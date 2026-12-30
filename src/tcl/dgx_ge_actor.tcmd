@@ -279,6 +279,22 @@ command cell tell {c int} {e event} {value int 0}
 command cell press {c int}
 command cell clear {c int}
 
+# The cells of the rooms of a map, in a game that gives them to the engine (dgx_ge_rooms.h); an error in one that does not.
+# A cell is a number, -1 one beyond the map; a room goes by its number in the map. All but cell put only ask.
+# the cell at a column and a row of a room, from 0; they may lie in the rooms around it: column -1 is the last of the room
+# on the left
+command cell at {room int} {column int} {row int}
+# its tile, a number of the tile set, 0 none; its modifier; both 0 beyond the map
+command cell tile {c int}
+command cell mod {c int}
+# another tile and modifier put into it, at once; what the old tile did there by itself is over
+command cell put {c int} {tile int} {mod int 0}
+# is there a floor in it to stand on
+command cell floor {c int}
+# the room shown, -1 none; the one beside a room by a side of it, -1 none
+command scene shown
+command scene beside {room int} {by enum left right up down}
+
 # Another actor of a kind appears and is sent e. x y is a point of the scene, not a way from this actor, rounded to
 # whole points; -left, it faces left. -with {name number ...} gives params of its kind by their names, whole numbers:
 # -with [list hp $n]. A name its kind has not is passed by, and the log says so once. Where the new actor lives is the

@@ -1412,6 +1412,61 @@ static void things_drawn(dgx_ge_scene_t *scene, uint32_t now) /* один про
   несколько вещей, она возьмёт одну: первую по местам в `things`, а не
   ближайшую. `things.judge` может отменить удар, и так игра выберет другую;
   `things.taken` узнаёт о взятом. Одно место занимает на ESP32 около 310 байт.
+- **Комнаты карты** (`dgx_ge_rooms.h`) — сцены одного размера в клетках, соединённые
+  сторонами графа. Сетка знает клетки одной сцены, а здесь лежат клетки всех комнат, и
+  то, что за краем одной, находится в следующей. Плитка у края рисуется по настоящим
+  соседям, решётка закрывается и в комнате, на которую никто не смотрит, а вещь, под
+  которой провалился пол, падает вслед за ним:
+
+<!-- c -->
+```c
+enum { ROOMS = 24, ROOM_COLS = 10, ROOM_ROWS = 3 };
+static dgx_ge_rooms_t rooms;
+
+static bool rooms_begin(const dgx_ge_tileset_t *tiles, const uint8_t *const *maps) /* один раз, после things_begin */
+{
+    if (!dgx_ge_rooms_create(&rooms, &graph, ROOMS, ROOM_COLS, ROOM_ROWS, false)) return false;
+    rooms.grid  = (dgx_ge_grid_t){.tileset = tiles, .maps = maps, .layer_of = {0, 1}}; /* 2.6 */
+    rooms.first = 1; /* первая комната карты — под номером 1 */
+    if (!dgx_ge_rooms_lives(&rooms, &kinds, 16)) return false;
+    dgx_ge_rooms_use(&rooms);              /* о них спрашивают скрипты: cell at, scene shown */
+    things.terrain = dgx_ge_rooms_terrain; /* и вещи лежат на их полах, вместо ground_of */
+    things.leaves  = dgx_ge_rooms_leaves;
+    things.ctx     = &rooms;
+    return true;
+}
+
+static void comes_to_room(int scene, dgx_ge_scene_t *into, uint32_t now) /* вместо comes_to_scene */
+{
+    place = scene;
+    dgx_ge_scene_reset(into, 0);
+    dgx_ge_rooms_show(&rooms, scene, into);
+    dgx_ge_things_show(&things, scene, now);
+}
+
+static void rooms_drawn(dgx_ge_scene_t *scene, uint32_t now) /* один проход, вместо things_drawn */
+{
+    dgx_ge_rooms_play(&rooms, now);
+    dgx_ge_rooms_fall(&rooms, &things, MYGAME_EVENT_UNFLOORED, now, hands_say, NULL);
+    things_drawn(scene, now);
+    dgx_ge_rooms_draw(&rooms, scene, now);
+}
+```
+
+  `dgx_ge_rooms_map` получает плитки и модификаторы карты, какими они бывают в начале, а
+  меняются они потом уже в памяти комнат: их меняют жизнь клетки, `cell put` в скрипте и
+  `dgx_ge_rooms_put`. Сохраняет их `dgx_ge_rooms_save`. Клетка — это номер, один ряд
+  номеров на всю карту: комнаты по их номерам, каждая ряд за рядом. `dgx_ge_rooms_at` даёт его по сцене, столбцу и ряду, в том числе за краем;
+  `dgx_ge_rooms_ground` говорит, что в сцене сплошное, — для тел актёров самой игры.
+  Какая плитка стоит там, где комнаты нет, сказано в `rooms.solid` для тел и в
+  `rooms.drawn` для рисования. `cell tell` скрипта выполняет `dgx_ge_rooms_said`, её
+  зовут из `say`. Если последним в `dgx_ge_rooms_create` передать `true`, вдоль верхнего
+  края будет виден нижний ряд комнаты сверху.
+
+  С углами осторожнее. Комнаты движок ищет по сторонам графа: сначала вбок, потом вверх
+  или вниз. Угол, куда ведёт только другой путь, рисуется, но тела и скрипты туда не
+  попадают. Память: 2 байта и ещё бит на клетку, 2 байта на комнату и около 8 байт на
+  каждую клетку показанной комнаты.
 - **Живые клетки** (`dgx_ge_cells.h`) — клетки, которые что-то делают
   сами: решётка поднимается и опускается, плита дрожит и падает, шипы
   выскакивают, факел горит. Что именно они делают, говорит скрипт,
