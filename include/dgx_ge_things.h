@@ -122,6 +122,15 @@ dgx_ge_actor_t *dgx_ge_things_release(dgx_ge_things_t *things, dgx_ge_actor_t *h
                                       void *ctx);
 
 /*
+ * What a script sends the thing in its hand (send <event> -held <point>), handed on in the say of the one who holds it:
+ * as dgx_ge_anim_said_held, and what the thing answers by is done here, as in a play: tell holder, vanish. The rest it says
+ * goes to say, all of it for one drawn out of the pockets and still in the hand, which is no place of these. False for
+ * anything else said, which is the game's.
+ */
+bool dgx_ge_things_said_held(dgx_ge_things_t *things, dgx_ge_actor_t *holder, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms,
+                             dgx_ge_anim_say_fn say, void *ctx);
+
+/*
  * The things of the scene shown that nobody holds, as actors of this frame of a scene: their pictures by the maps of
  * their sets, on a layer, those of 1 bit in a color, as dgx_ge_item_picture has it. False when there was no room for all.
  * A game that draws some of its own goes over the places itself: used, scene, actor.holder.

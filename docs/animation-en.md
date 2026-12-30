@@ -952,7 +952,7 @@ A flask lies on the floor. Whoever takes it holds it:
 
 <!-- file FLASK.tcl -->
 ```tcl
-enum event taken broken drink
+enum event taken broken drink swallowed
 
 oo::class create FLASK {
     method lies {} {
@@ -966,6 +966,10 @@ oo::class create FLASK {
         frame FLASK 1000
         hold
     }
+    method empty {} {
+        frame FLASK_EMPTY 1000
+        hold
+    }
     method shards {} {
         frame FLASK_SHARDS 3000
         vanish
@@ -974,6 +978,7 @@ oo::class create FLASK {
 }
 
 on taken lies held now
+on swallowed held empty now
 on broken held shards now
 take taken hand HAND -event drink
 ```
@@ -995,6 +1000,31 @@ event `taken` takes it:
 The game does the taking by one call, `dgx_ge_take`, or leaves it to the engine together
 with all else that is done with the things of a room, the throwing and the flight too
 ([overview-en.md, 2.10](overview-en.md#210-a-living-world)).
+
+The one who has taken the flask drinks of it, and it is empty at the moment of the
+swallow and not when it is taken:
+
+<!-- file DRINKER.tcl -->
+```tcl
+enum event drink swallowed
+
+oo::class create DRINKER {
+    method stand {} {frame DRINKER_STAND 500}
+    method drinks {} {
+        frame DRINKER_DRINKS_1 200
+        send swallowed -held HAND
+        frame DRINKER_DRINKS_2 300
+        goto stand
+    }
+}
+
+on drink stand drinks now
+```
+
+`send swallowed -held HAND` is an event for the thing held at that point. It takes the
+event at the moment of the step, by its own lines `on`; with nothing in the hand nothing
+happens. The other way, from the thing to the one who holds it, is `send … -to holder`
+(section 13).
 
 A thrower with daggers in the belt:
 
@@ -1058,6 +1088,7 @@ for one, for two and so on.
 | `[pocket count DAGGER]` | how many there are |
 | `release HAND 220 -40` | lets go of what the hand holds, at this speed, forward and down |
 | `shoot HAND DAGGER 220 0` | fires a shot of a kind. An actor with pockets takes it from them |
+| `send swallowed -held HAND` | an event for what the hand holds. Nothing there: nothing |
 | `carry HAND SWORD_3` | the held thing is shown by this picture from now on: a sword turns with the arm. `carry HAND none` ends that |
 
 An actor holds two things at a time, at two points. `world keep` asks the world
@@ -1264,13 +1295,14 @@ A script does not call the game's C. It says something, and the game's function
 | `release`, `shoot` | `DGX_GE_ANIM_RELEASE`, `DGX_GE_ANIM_SHOOT` | section 10 |
 | `send strike -to knight` | `DGX_GE_ANIM_SEND` | an event for another, by a name the pack gives |
 | `send drink -to holder`, or `tell holder drink` | `DGX_GE_ANIM_TELL` | an event for the one who holds this actor |
+| `send swallowed -held HAND` | `DGX_GE_ANIM_HELD` | an event for the thing this actor holds there (section 10) |
 | `talk bridge` | `DGX_GE_ANIM_TALK` | open this dialog of the pack |
 | `cell tell $c open`, `cell press $c`, `cell clear $c` | `DGX_GE_ANIM_CELL`, `_PRESS`, `_CLEAR` | a cell of the map, by its number (section 15) |
 | a param changed | `DGX_GE_ANIM_PARAM`, its number | the hero got drunk, the world changes color |
 | a variable of the game changed | `DGX_GE_ANIM_VAR`, its number | section 14 |
 
 Much of it the engine does itself when the game passes it on:
-`dgx_ge_anim_said_sound`, `dgx_ge_anim_said_send`, `dgx_ge_frame_said`,
+`dgx_ge_anim_said_sound`, `dgx_ge_anim_said_send`, `dgx_ge_anim_said_held`, `dgx_ge_frame_said`,
 `dgx_ge_timers_said`. What the game writes for `appear`, `vanish` and `send … -to` is in
 [overview-en.md, 2.7](overview-en.md#what-the-game-does-for-its-scripts).
 
@@ -1323,7 +1355,7 @@ has to be in the table before a script sends it anything. The other one takes th
 event at the moment of the step that sends it, by its own lines `on`, before the
 script here goes on.
 
-Without `-to` an event is for the actor itself, and only the method of `keys` may send
+Without `-to` or `-held` an event is for the actor itself, and only the method of `keys` may send
 one: a step has `goto` for that. A dialog has `role tell` (section 18).
 
 **A line said in passing**, "Who is there?", is a dialog of one line (section 18), and

@@ -931,7 +931,7 @@ one is in [animation-en.md](animation-en.md), every command with its limits in
 | `contact on landed -beside bumped` | watch for touching the floor and walls, and send an event, for a wall another one |
 | `sense find WOLF 80 saw` | look for the nearest one of a kind |
 | `timer start bomb` | start a timer |
-| `tell`, `cell press`, `appear`, `vanish` | tell another actor, press a button on the map, call in an actor, disappear |
+| `send`, `cell press`, `appear`, `vanish` | send an event to another actor, press a button on the map, call in an actor, disappear |
 
 A script that comes to its end begins again.
 
@@ -1316,7 +1316,9 @@ board). A fight with rules of its own, a parry before the wound, still asks
 - **Pockets** (`dgx_ge_pockets.h`) are what a character carries besides its
   hands: a sword in its sheath, daggers in a belt. A thing in a pocket does
   nothing, so it is not an actor but a 12-byte record. The script takes
-  things out and puts them away (`pocket draw HAND SWORD`, `pocket stow HAND`).
+  things out and puts them away (`pocket draw HAND SWORD`, `pocket stow HAND`). When
+  the player chooses a thing on the screen, the game takes it out by its place:
+  `dgx_ge_pockets_draw_place`.
 - **Shots** (`dgx_ge_shots.h`) are bullets and arrows. There are many of
   them and they live briefly, so they are not actors either, but records of
   16 bytes each. Where a shot is now is computed by a formula. The engine
@@ -1385,7 +1387,8 @@ static bool rules_told(int event, uint32_t now, dgx_ge_go_t *way)
   scripts, and go back into the world when another scene is shown. A thing met by a
   hand goes into it or into the pockets, as its line `take` says, or stays when there
   is no room. A thing thrown flies, into the next room too, and lies where it has come
-  to rest. What is left to the game is to say what is solid and to pass a throw on:
+  to rest. What is left to the game is to say what is solid and to pass on a throw and
+  an event for what a hand holds:
 
 <!-- c -->
 ```c
@@ -1408,9 +1411,10 @@ static bool things_begin(void) /* once, after begin */
     return true;
 }
 
-/* what those who take and throw say: play gives it to their dgx_ge_actor_advance in place of say */
+/* what those who take, use and throw say: play gives it to their dgx_ge_actor_advance in place of say */
 static void hands_say(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
 {
+    if (dgx_ge_things_said_held(&things, actor, what, value, at_ms, say, ctx)) return; /* a send … -held */
     if (what == DGX_GE_ANIM_RELEASE) dgx_ge_things_release(&things, actor, place, MYGAME_EVENT_THROWN, at_ms, say, ctx);
     else say(actor, what, value, at_ms, ctx);
 }

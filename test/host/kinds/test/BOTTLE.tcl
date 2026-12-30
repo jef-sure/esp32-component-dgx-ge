@@ -1,5 +1,5 @@
 # a thing of a room: lying, taken into the hand, let go to fly; a wall drops it down along itself, a floor breaks it
-enum event picked thrown landed bumped knocked
+enum event picked thrown landed bumped knocked drained crushed sated
 
 oo::class create BOTTLE {
     variable vx vy fill
@@ -54,6 +54,20 @@ oo::class create BOTTLE {
         frame ONE 1000
         hold
     }
+
+    # drunk of in the hand: the holder is told, and it is gone a little later
+    method empty {} {
+        incr fill -1
+        send sated -to holder
+        frame EIGHT 100
+        vanish
+        hold
+    }
+
+    method crumbs {} {
+        vanish
+        hold
+    }
 }
 
 take picked hand hand -event drink
@@ -63,3 +77,5 @@ on bumped flying drops now
 group in_air flying drops
 on landed in_air broken now
 on knocked lying slides now
+on drained held empty now
+on crushed held crumbs now

@@ -903,7 +903,7 @@ dgx_ge_actor_event(&hero, MYGAME_HERO_EVENT_JUMP, now_ms, say, ctx);
 | `contact on landed -beside bumped` | следить за касанием пола и стен и прислать событие, для стены — другое |
 | `sense find WOLF 80 saw` | найти ближайшего актёра этого вида |
 | `timer start bomb` | запустить таймер |
-| `tell`, `cell press`, `appear`, `vanish` | сказать другому, нажать кнопку на карте, позвать актёра, исчезнуть |
+| `send`, `cell press`, `appear`, `vanish` | послать событие другому, нажать кнопку на карте, позвать актёра, исчезнуть |
 
 Дойдя до конца, скрипт начинается сначала.
 
@@ -1288,7 +1288,8 @@ dgx_ge_collisions_hits(bodies, now, still_playing, say, &game);
 - **Карманы** (`dgx_ge_pockets.h`) — то, что у персонажа есть кроме рук:
   меч в ножнах, кинжалы за поясом. Вещь в кармане ничего не делает,
   поэтому это не актёр, а запись в 12 байт. Скрипт достаёт и убирает вещи
-  (`pocket draw HAND SWORD`, `pocket stow HAND`).
+  (`pocket draw HAND SWORD`, `pocket stow HAND`). Если вещь выбирает игрок на
+  экране, игра достаёт её по номеру места: `dgx_ge_pockets_draw_place`.
 - **Снаряды** (`dgx_ge_shots.h`) — пули, стрелы. Их много, и живут они
   мало, поэтому это тоже не актёры, а записи по 16 байт. Где снаряд
   сейчас, считается формулой. Движок сам находит, во что снаряд попал
@@ -1357,7 +1358,7 @@ static bool rules_told(int event, uint32_t now, dgx_ge_go_t *way)
   дотянулась рука, уходит в руку или в карманы, как сказано в её строке
   `take`, а если места нет, остаётся на месте. Брошенная вещь летит, в том
   числе в соседнюю комнату, и лежит там, где остановилась. Игре остаётся
-  сказать, что сплошное, и передать бросок:
+  сказать, что сплошное, и передать бросок и событие вещи в руке:
 
 <!-- c -->
 ```c
@@ -1380,9 +1381,10 @@ static bool things_begin(void) /* один раз, после begin */
     return true;
 }
 
-/* что говорят те, кто берёт и бросает: play даёт её их dgx_ge_actor_advance вместо say */
+/* что говорят те, кто берёт вещи, пользуется ими и бросает: play даёт её их dgx_ge_actor_advance вместо say */
 static void hands_say(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
 {
+    if (dgx_ge_things_said_held(&things, actor, what, value, at_ms, say, ctx)) return; /* send … -held */
     if (what == DGX_GE_ANIM_RELEASE) dgx_ge_things_release(&things, actor, place, MYGAME_EVENT_THROWN, at_ms, say, ctx);
     else say(actor, what, value, at_ms, ctx);
 }

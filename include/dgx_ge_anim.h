@@ -494,12 +494,18 @@ typedef enum {
      */
     DGX_GE_ANIM_SEND = 19,
     DGX_GE_ANIM_TALK = 20, /* a dialog asked for (talk): dgx_ge_anim_said(0) its blob of the pack; the game opens it */
+    /*
+     * an event (the value) for the thing this actor holds (send <event> -held <point>), dgx_ge_anim_said(0) the point:
+     * dgx_ge_anim_said_held sends it on, or dgx_ge_things_said_held where the things are the engine's care. With nothing
+     * held there it is not said
+     */
+    DGX_GE_ANIM_HELD = 21,
 } dgx_ge_anim_say_t;
 
 /*
  * The numbers of the step being said (tell cell: 0 the cell, 1 the value; press, clear: 0 the cell; appear: x, y,
- * kind, left; music, its level: 0 the ms; send: 0 the name; talk: 0 the dialog), worked out as it is made; good only
- * in the say of it, and there to be read before the game steps another actor (dgx_ge_actor_advance, dgx_ge_actor_event): the step of that one may write its own.
+ * kind, left; music, its level: 0 the ms; send: 0 the name, or the point; talk: 0 the dialog), worked out as it is made;
+ * good only in the say of it, and there to be read before the game steps another actor (dgx_ge_actor_advance, dgx_ge_actor_event): the step of that one may write its own.
  */
 int32_t dgx_ge_anim_said(int i);
 
@@ -544,6 +550,12 @@ struct dgx_ge_who {
     dgx_ge_anim_say_fn say;
     void              *ctx;
 };
+
+/*
+ * send <event> -held <point> handed on, in the say of it: the event sent to what the actor that says it holds there, at
+ * the moment of the step, and what that one says told to say. False for anything else said, which is the game's.
+ */
+bool dgx_ge_anim_said_held(dgx_ge_actor_t *holder, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, dgx_ge_anim_say_fn say, void *ctx);
 
 /*
  * The dice of the game: rnd of a script casts the next of their

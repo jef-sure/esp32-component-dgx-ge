@@ -344,7 +344,10 @@ command key use {keys args button}
 # With -to, an event to another, by the name the pack gives it, at the moment of the step or of the tick: in the steps of
 # a script as well. Who has the name now is the game's to say, and with nobody under it nothing happens. Not in a dialog,
 # which has role tell.
-command send {e event} {-to who -2}
+#
+# With -held, an event to the thing this one holds at a point: what send <event> -to holder is the other way. With none
+# there nothing happens. One of the two, -to or -held.
+command send {e event} {-to who -2} {-held point -2147483648}
 
 # --- declarations -----------------------------------------------------------------------------------------------
 # Lines of a file after the class they are about. They do not run: dgx_tclc checks them and writes them out (-p), for

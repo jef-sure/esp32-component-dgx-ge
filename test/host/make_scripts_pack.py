@@ -28,10 +28,12 @@ oo::class create MOUSE {
     method calls {} {appear CAT push 1 2 -with {naps 3}; frame CAT_SIT 100; hold}
     method waits {} {frame CAT_SIT 100; hold}
     method warns {} {set cat 7; send purr -to cat; send push -to level; send push -to holder; talk page; frame CAT_SIT $cat; hold}
-    method buttons {} {if {[key held a]} {send purr -to cat; send push -to holder; talk page; send push}}
+    method buttons {} {if {[key held a]} {send purr -to cat; send push -to holder; talk page; send push}; if {[key held b]} {send purr -held 3}}
+    method pets {} {send purr -held 3; frame CAT_SIT 100; hold}
 }
 on push looks calls now
 on push waits warns now
+on purr waits pets now
 keys buttons waits
 """
 

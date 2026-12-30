@@ -71,6 +71,7 @@ static int             taken_times, taken_how, taken_count;
 static int32_t         taken_handle;
 static int             released_event = TEST_EVENT_THROWN;
 static dgx_ge_actor_t *thrown;
+static int             unheard; /* what the things are to do themselves, and the game was told */
 
 static void was_taken(dgx_ge_things_t *t, const dgx_ge_actor_t *thing, int32_t handle, dgx_ge_actor_t *taker, const dgx_ge_taken_t *taken, uint32_t now_ms, void *ctx)
 {
@@ -82,6 +83,8 @@ static void was_taken(dgx_ge_things_t *t, const dgx_ge_actor_t *thing, int32_t h
 static void hero_says(dgx_ge_actor_t *a, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
 {
     (void)value;
+    if (dgx_ge_things_said_held(&things, a, what, value, at_ms, hero_says, ctx)) return;
+    unheard += what == DGX_GE_ANIM_HELD || what == DGX_GE_ANIM_VANISH || what == DGX_GE_ANIM_TELL;
     if (what == DGX_GE_ANIM_RELEASE) thrown = dgx_ge_things_release(&things, a, LEFT, released_event, at_ms, hero_says, ctx);
 }
 
@@ -395,6 +398,32 @@ int main(int argc, char **argv)
         }
         dgx_ge_world_clear(w);
         PLAY(23330 + 100 * way);
+    }
+
+    /* ---- in the hand and told by its holder: it answers him in the middle of his step, and vanishes in his hand ---- */
+    for (int way = 0; way < 2; ++way) {
+        const uint32_t at = 23600 + 200 * (uint32_t)way;
+        hero_at(&hero, reacher, TEST_REACHER_SCRIPT_REACHING, 48, FLOOR, at);
+        hero.params[TEST_REACHER_PARAM_GLAD] = 0;
+        lay(w, LEFT, TEST_BLOB_BOTTLE, TEST_BOTTLE_SCRIPT_LYING, 50, 1, at);
+        dgx_ge_collisions_remove(bodies, 0);
+        PLAY(at);
+        held = dgx_ge_actor_held(&hero, TEST_POINT_HAND);
+        CHECK(held && hero.script == TEST_REACHER_SCRIPT_IDLE && hero.params[TEST_REACHER_PARAM_GLAD] == 1);
+        dgx_ge_actor_event(&hero, way ? TEST_EVENT_CRUSH : TEST_EVENT_SIP, at + 5, hero_says, NULL);
+        if (way == 0) {
+            CHECK(held->script == TEST_BOTTLE_SCRIPT_EMPTY && held->entered_ms == at + 5 && held->params[TEST_BOTTLE_PARAM_FILL] == -1);
+            CHECK(hero.script == TEST_REACHER_SCRIPT_IDLE && hero.params[TEST_REACHER_PARAM_GLAD] == 2);
+            dgx_ge_things_play(&things, at + 60, hero_says, NULL);
+            CHECK(dgx_ge_actor_held(&hero, TEST_POINT_HAND) == held);
+            dgx_ge_things_play(&things, at + 99, hero_says, NULL);
+            CHECK(dgx_ge_actor_held(&hero, TEST_POINT_HAND) == held);
+        }
+        dgx_ge_things_play(&things, at + 110, hero_says, NULL);
+        CHECK(!dgx_ge_actor_held(&hero, TEST_POINT_HAND) && used() == 0 && records(w, LEFT) == 0 && !unheard);
+        /* an empty hand: nothing */
+        hero_at(&hero, reacher, TEST_REACHER_SCRIPT_IDLE, 48, FLOOR, at + 110);
+        CHECK(dgx_ge_actor_event(&hero, TEST_EVENT_SIP, at + 110, hero_says, NULL) && hero.script == TEST_REACHER_SCRIPT_SIPS && !unheard);
     }
 
     /* ---- drawn out of the pockets and thrown: the hand is free for the next ---- */

@@ -841,20 +841,27 @@ DGX_GE_STEP static dgx_tcl_status_t tell_from(dgx_tcl_call_t *call, dgx_ge_anim_
     return DGX_TCL_OK;
 }
 
-#define WHO_ITSELF (-2) /* send with no -to */
+#define WHO_ITSELF (-2)              /* send with no -to */
+#define NOT_HELD   (-2147483647 - 1) /* send with no -held */
 
 /* to itself, the steps of the script the event leads to are made here, inside the method, which goes on after them */
-DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_send(dgx_tcl_call_t *call, int32_t e, int32_t to)
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_send(dgx_tcl_call_t *call, int32_t e, int32_t to, int32_t held)
 {
     int32_t          event;
     dgx_tcl_status_t end;
-    if (to == WHO_ITSELF) {
+    if (to == WHO_ITSELF && held == NOT_HELD) {
         if (!of_keys(call, "send") || !told_event(call, "send", e, &event)) return DGX_TCL_ERROR;
         dgx_ge_actor_tcl_send(call->owner, event);
         return DGX_TCL_OK;
     }
     if (!in_keys(call) && !begins(call, "send", &end)) return end;
-    if (!told_event(call, "send", e, &event) || !within(call, "send: -to", to, DGX_GE_TCL_WHO_HOLDER, 254)) return DGX_TCL_ERROR;
+    if (!told_event(call, "send", e, &event)) return DGX_TCL_ERROR;
+    if (held != NOT_HELD) {
+        if (to != WHO_ITSELF) return dgx_tcl_errorf(call, "send: both -to and -held");
+        if (!a_point(call, "send: -held", held)) return DGX_TCL_ERROR;
+        return dgx_ge_actor_held(call->owner, held) ? tell_from(call, DGX_GE_ANIM_HELD, (uint8_t)event, held) : DGX_TCL_OK;
+    }
+    if (!within(call, "send: -to", to, DGX_GE_TCL_WHO_HOLDER, 254)) return DGX_TCL_ERROR;
     return to == DGX_GE_TCL_WHO_HOLDER ? tell_from(call, DGX_GE_ANIM_TELL, (uint8_t)event, 0) : tell_from(call, DGX_GE_ANIM_SEND, (uint8_t)event, to);
 }
 

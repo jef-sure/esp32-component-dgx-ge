@@ -94,6 +94,19 @@ static void said(dgx_ge_actor_t *a, dgx_ge_anim_say_t what, uint8_t value, uint3
     if (t->say) t->say(a, what, value, at_ms, t->say_ctx);
 }
 
+typedef struct {
+    dgx_ge_anim_say_fn say;
+    void              *ctx;
+} heard_t;
+
+/* Who hears what the things say from now on; the one before, to be put back: this may be inside a play. */
+static heard_t hears(dgx_ge_things_t *t, dgx_ge_anim_say_fn say, void *ctx)
+{
+    const heard_t was = {t->say, t->say_ctx};
+    t->say = say, t->say_ctx = ctx;
+    return was;
+}
+
 /* a thing caught up from its record says nothing, but may have vanished meanwhile */
 static void vanished(dgx_ge_actor_t *a, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
 {
@@ -288,12 +301,19 @@ dgx_ge_actor_t *dgx_ge_things_release(dgx_ge_things_t *t, dgx_ge_actor_t *holder
     ground(t, p);
     dgx_ge_actor_restart(a, at_ms, a->x, a->y, a->vx, a->vy);
     enter_here(a, at_ms);
-    const dgx_ge_anim_say_fn say_was = t->say;
-    void *const              ctx_was = t->say_ctx;
-    t->say = say, t->say_ctx = ctx;
+    const heard_t was = hears(t, say, ctx);
     if (event >= 0) dgx_ge_actor_event(a, event, at_ms, said, t);
-    t->say = say_was, t->say_ctx = ctx_was;
+    hears(t, was.say, was.ctx);
     return a;
+}
+
+bool dgx_ge_things_said_held(dgx_ge_things_t *t, dgx_ge_actor_t *holder, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, dgx_ge_anim_say_fn say, void *ctx)
+{
+    if (what != DGX_GE_ANIM_HELD) return false;
+    const heard_t was = hears(t, say, ctx);
+    dgx_ge_anim_said_held(holder, what, value, at_ms, said, t);
+    hears(t, was.say, was.ctx);
+    return true;
 }
 
 /* ---- taking ---- */

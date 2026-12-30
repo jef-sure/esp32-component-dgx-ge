@@ -344,6 +344,7 @@ oo::class create PATHS {
     method endless {t} {expr {1 / 0.0}}
     method sends {t} {send hit}
     method sends_far {t} {send hit -to holder}
+    method sends_held {t} {send hit -held 1}
     method talks {t} {talk 1}
     method uses {t} {key use a}
     method converses {t} {say kid "Hello."}
@@ -505,6 +506,10 @@ oo::class create KEYS {
     method keys_no_event {} {send 3}
     method keys_none {} {send -1}
     method keys_nobody {} {send hit -to 255}
+    method keys_two_ways {} {send hit -to 1 -held 1}
+    method keys_no_point {} {send hit -held 256}
+    method keys_below_point {} {send hit -held -1}
+    method keys_held_no_event {} {send 3 -held 1}
     method keys_no_talk {} {talk 65535}
     method keys_taps {} {key use a tap}
     method keys_past {} {key use a 33}

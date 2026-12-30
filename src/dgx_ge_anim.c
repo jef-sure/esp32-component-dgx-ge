@@ -109,6 +109,14 @@ bool dgx_ge_anim_said_send(const dgx_ge_who_t *who, int count, dgx_ge_anim_say_t
     return true;
 }
 
+bool dgx_ge_anim_said_held(dgx_ge_actor_t *holder, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, dgx_ge_anim_say_fn say, void *ctx)
+{
+    if (what != DGX_GE_ANIM_HELD) return false;
+    dgx_ge_actor_t *thing = dgx_ge_actor_held(holder, said_args[0]);
+    if (thing) dgx_ge_actor_event(thing, value, at_ms, say, ctx);
+    return true;
+}
+
 #define HEADER_BYTES 28u
 /* so many times one after another a script may end, or lead into another, at one moment before the actor holds */
 #define MAX_ENTRIES 256

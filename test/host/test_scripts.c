@@ -71,6 +71,7 @@ static bool vars_of(dgx_ge_vars_t *vars, const loaded_t *l)
 /* what the actors tell the game */
 typedef struct {
     int             vars, last_var, appeared, appeared_event;
+    int             sent; /* for the one held */
     int             given; /* the params given to those that appeared, and the last of them */
     dgx_ge_kinds_t *kinds;
     dgx_ge_actor_t  child;
@@ -305,6 +306,45 @@ static void to_others(void)
 
     /* a table shorter than the names of the pack, none at all */
     CHECK(dgx_ge_anim_said_send(NULL, 0, DGX_GE_ANIM_SEND, SCRIPTS_EVENT_PURR, 0));
+    game_ends(&g);
+}
+
+/* what the mouse says is for the one it holds, or is written down */
+static void hand_on(dgx_ge_actor_t *a, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
+{
+    game_t *g = ctx;
+    if (what == DGX_GE_ANIM_HELD) CHECK(value == SCRIPTS_EVENT_PURR && dgx_ge_anim_said(0) == 3);
+    g->heard.sent += what == DGX_GE_ANIM_HELD;
+    CHECK(dgx_ge_anim_said_held(a, what, value, at_ms, hear, &g->heard) == (what == DGX_GE_ANIM_HELD));
+}
+
+/* an event sent to the one held at a point, from a step and from the rules of keys; with nobody there nothing is said */
+static void to_held(void)
+{
+    game_t         g;
+    dgx_ge_actor_t cat, mouse;
+    dgx_ge_input_t in = {0};
+
+    game_begins(&g);
+    const dgx_ge_anim_t *cats = dgx_ge_kind(&g.kinds, SCRIPTS_BLOB_CAT), *mice = dgx_ge_kind(&g.kinds, SCRIPTS_BLOB_MOUSE);
+    CHECK(cats && mice);
+    dgx_ge_input_update(&in, DGX_GE_KEY_B);
+    for (int way = 0; way < 6; ++way) {
+        const bool     keys = way & 1;
+        const int      at   = way < 2 ? 3 : 2; /* held where it is sent, elsewhere, not at all */
+        const uint32_t t    = 100 * (uint32_t)way;
+        dgx_ge_actor_start(&cat, cats, SCRIPTS_CAT_SCRIPT_SIT, 0, 0, t);
+        dgx_ge_actor_start(&mouse, mice, SCRIPTS_MOUSE_SCRIPT_WAITS, 0, 40, t);
+        dgx_ge_actor_advance(&cat, t, hear, &g.heard);
+        dgx_ge_actor_advance(&mouse, t, hand_on, &g);
+        if (way < 4) CHECK(dgx_ge_actor_hold(&mouse, at, &cat));
+        g.heard.sent = 0;
+        if (keys) dgx_ge_actor_control(&mouse, &in, t + 30, hand_on, &g);
+        else CHECK(dgx_ge_actor_event(&mouse, SCRIPTS_EVENT_PURR, t + 30, hand_on, &g));
+        CHECK(g.heard.sent == (at == 3) && (cat.script != SCRIPTS_CAT_SCRIPT_SIT) == (at == 3));
+        if (at == 3) CHECK(cat.entered_ms == t + 30);
+        CHECK(mouse.script == (keys ? SCRIPTS_MOUSE_SCRIPT_WAITS : SCRIPTS_MOUSE_SCRIPT_PETS));
+    }
     game_ends(&g);
 }
 
@@ -744,6 +784,7 @@ int main(int argc, char **argv)
     again();
     one_another();
     to_others();
+    to_held();
     control();
     two_ways();
     rules_of_maps();

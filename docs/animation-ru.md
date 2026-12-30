@@ -975,7 +975,7 @@ on letgo climbs falls now
 
 <!-- file FLASK.tcl -->
 ```tcl
-enum event taken broken drink
+enum event taken broken drink swallowed
 
 oo::class create FLASK {
     method lies {} {
@@ -989,6 +989,10 @@ oo::class create FLASK {
         frame FLASK 1000
         hold
     }
+    method empty {} {
+        frame FLASK_EMPTY 1000
+        hold
+    }
     method shards {} {
         frame FLASK_SHARDS 3000
         vanish
@@ -997,6 +1001,7 @@ oo::class create FLASK {
 }
 
 on taken lies held now
+on swallowed held empty now
 on broken held shards now
 take taken hand HAND -event drink
 ```
@@ -1018,6 +1023,30 @@ take taken hand HAND -event drink
 начать. Со стороны игры всё это один вызов, `dgx_ge_take`. А можно отдать движку всё,
 что бывает с вещами комнаты, вместе с броском и полётом ([обзор,
 2.10](overview-ru.md#210-живой-мир)).
+
+Тот, кто взял колбу, пьёт из неё. Пустеет она в миг глотка, а не когда её взяли:
+
+<!-- file DRINKER.tcl -->
+```tcl
+enum event drink swallowed
+
+oo::class create DRINKER {
+    method stand {} {frame DRINKER_STAND 500}
+    method drinks {} {
+        frame DRINKER_DRINKS_1 200
+        send swallowed -held HAND
+        frame DRINKER_DRINKS_2 300
+        goto stand
+    }
+}
+
+on drink stand drinks now
+```
+
+`send swallowed -held HAND` — событие вещи, которую актёр держит в этой точке. Она
+получит его в момент того же шага и ответит по своим строкам `on`. Если рука пуста, ничего
+не произойдёт. В обратную сторону, от вещи к тому, кто её держит, событие шлёт
+`send … -to holder` (раздел 13).
 
 Метатель с кинжалами за поясом:
 
@@ -1081,6 +1110,7 @@ stack 10
 | `[pocket count DAGGER]` | сколько их там |
 | `release HAND 220 -40` | отпускает то, что в руке, с такой скоростью вперёд и вниз |
 | `shoot HAND DAGGER 220 0` | выпускает снаряд этого вида. Если у актёра есть карманы, снаряд берётся оттуда |
+| `send swallowed -held HAND` | событие тому, что в руке. Рука пуста — ничего не происходит |
 | `carry HAND SWORD_3` | с этого момента вещь в руке показана этой картинкой: меч поворачивается вместе с рукой. `carry HAND none` это отменяет |
 
 Держать можно две вещи сразу, в двух точках. `world keep` просит мир сохранить
@@ -1291,13 +1321,14 @@ on flies waits flight now
 | `release`, `shoot` | `DGX_GE_ANIM_RELEASE`, `DGX_GE_ANIM_SHOOT` | раздел 10 |
 | `send strike -to knight` | `DGX_GE_ANIM_SEND` | событие другому, по имени из пакета |
 | `send drink -to holder` или `tell holder drink` | `DGX_GE_ANIM_TELL` | событие тому, кто держит этого актёра |
+| `send swallowed -held HAND` | `DGX_GE_ANIM_HELD` | событие вещи, которую этот актёр держит в этой точке (раздел 10) |
 | `talk bridge` | `DGX_GE_ANIM_TALK` | открыть этот диалог из пакета |
 | `cell tell $c open`, `cell press $c`, `cell clear $c` | `DGX_GE_ANIM_CELL`, `_PRESS`, `_CLEAR` | клетка карты, по её номеру (раздел 15) |
 | изменился параметр | `DGX_GE_ANIM_PARAM`, его номер | герой опьянел, и мир меняет цвета |
 | изменилась переменная игры | `DGX_GE_ANIM_VAR`, её номер | раздел 14 |
 
 Многое из этого движок делает сам, если игра передаст ему услышанное:
-`dgx_ge_anim_said_sound`, `dgx_ge_anim_said_send`, `dgx_ge_frame_said`,
+`dgx_ge_anim_said_sound`, `dgx_ge_anim_said_send`, `dgx_ge_anim_said_held`, `dgx_ge_frame_said`,
 `dgx_ge_timers_said`. Что игра пишет для `appear`, `vanish` и `send … -to`, показано в [обзоре,
 2.7](overview-ru.md#что-игра-делает-для-своих-скриптов).
 
@@ -1350,7 +1381,7 @@ on touched lies snaps now
 момент того же шага и ответит на него по своим строкам `on`, а потом продолжится этот
 скрипт.
 
-Без `-to` событие идёт самому актёру, и послать его может только метод из `keys`: в
+Без `-to` и `-held` событие идёт самому актёру, и послать его может только метод из `keys`: в
 обычном шаге для этого есть `goto`. В диалоге вместо этого `role tell` (раздел 18).
 
 **Реплика на ходу**, вроде «Кто здесь?», — это диалог из одной строки (раздел 18).

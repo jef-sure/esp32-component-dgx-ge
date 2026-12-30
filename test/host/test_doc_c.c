@@ -152,6 +152,15 @@ static void thrown(void)
     comes_to_scene(3, 1100);
     things_drawn(scene, 1100);
     CHECK(scene->actor_count == 1 && scene->actors[0].x == o.x >> 8);
+    /* one drinks of what it holds: empty at the swallow, 200 ms after it has begun */
+    dgx_ge_actor_t *drinker = put(1, "DRINKER", "STAND", 30, 20), *flask = put(2, "FLASK", "HELD", 30, 20);
+    CHECK(dgx_ge_actor_hold(drinker, number("POINT_HAND"), flask));
+    dgx_ge_actor_event(drinker, number("EVENT_DRINK"), 1200, hands_say, NULL);
+    dgx_ge_actor_advance(drinker, 1390, hands_say, NULL);
+    CHECK(flask->script == number("FLASK_SCRIPT_HELD"));
+    dgx_ge_actor_advance(drinker, 1410, hands_say, NULL);
+    CHECK(flask->script == number("FLASK_SCRIPT_EMPTY") && flask->entered_ms == 1400 && flask->holder == drinker);
+    dgx_ge_actor_drop(flask);
     dgx_ge_scene_destroy(&scene);
     dgx_ge_frame_destroy(&frame);
     dgx_screen_destroy(&display);

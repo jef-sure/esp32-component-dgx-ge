@@ -2,10 +2,10 @@
 
 ## 0.9.2 - not released yet
 
-The pack has to be made again: the command `contact on` has a new word, and scripts that
-use it, compiled before, are refused by name in the log. A build that makes the pack
-itself does so. A pack in a partition of its own has to be flashed together with the
-program.
+The pack has to be made again: the commands `contact on` and `send` have a new word
+each, and scripts that use one of them, compiled before, are refused by name in the log.
+A build that makes the pack itself does so. A pack in a partition of its own has to be
+flashed together with the program.
 
 ### Added
 
@@ -15,12 +15,22 @@ program.
   line `take` says, and is left where it lies when there is no room. One thrown flies,
   through the scenes beside too, and is a record again where it comes to rest. A saved
   world has the things as they are at that moment. The game says what is solid and
-  passes a throw on. Chapter 2.10 of `docs/overview-en.md` has an example. A game that
-  does not use it has none of its code; one that does has about 4 KB on an ESP32, and
-  about 310 bytes of RAM for each thing shown at once.
+  passes on a throw and an event for what a hand holds. Chapter 2.10 of
+  `docs/overview-en.md` has an example. A game that does not use it has none of its
+  code; one that does has about 4 KB on an ESP32, and about 310 bytes of RAM for each
+  thing shown at once.
 - `contact on landed -beside bumped`: a wall sends an event of its own, so that a thing
   thrown bounces off it, or slides down along it, and lies on the floor. Chapter 9 of
   `docs/animation-en.md` has an example.
+- A script sends an event to the thing it holds: `send swallowed -held HAND`, the other way
+  of `send … -to holder`. A flask is empty at the moment its holder swallows. A step may
+  say it and the rules of keys too. The game hears `DGX_GE_ANIM_HELD`, which
+  `dgx_ge_things_said_held()` passes on, or `dgx_ge_anim_said_held()` in a game that keeps
+  its things itself. Chapter 10 of `docs/animation-en.md` has an example.
+- `dgx_ge_pockets_draw_place()` draws a thing out of the pockets by the number of its
+  place, for a game whose player chooses it: two potions of one kind may differ in their
+  params, and the hand gets the chosen one. `dgx_ge_pockets_draw()` takes the first of a
+  kind, as before.
 
 ### Changed
 
