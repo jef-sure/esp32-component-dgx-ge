@@ -1,6 +1,6 @@
 # Changes
 
-## 0.9.2 - not released yet
+## 0.9.2 - 2026-12-30
 
 The pack has to be made again: the commands `contact on` and `send` have a new word
 each, and scripts that use one of them, compiled before, are refused by name in the log.
