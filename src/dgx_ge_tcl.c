@@ -639,7 +639,7 @@ dgx_tcl_status_t dgx_ge_tcl_cell_put(dgx_tcl_call_t *call, int32_t c, int32_t ti
 {
     int32_t          v;
     dgx_tcl_status_t end;
-    if (!begins(call, "cell put", &end)) return end;
+    if (!in_keys(call) && !begins(call, "cell put", &end)) return end;
     if (!within(call, "cell put", tile, 0, 255) || !within(call, "cell put", mod, 0, 255)) return DGX_TCL_ERROR;
     return rooms_asked(call, "cell put", DGX_GE_ASK_CELL_PUT, c, tile, mod, &v) ? DGX_TCL_OK : DGX_TCL_ERROR;
 }

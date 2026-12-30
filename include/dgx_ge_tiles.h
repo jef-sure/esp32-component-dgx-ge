@@ -144,6 +144,9 @@ uint8_t dgx_ge_tile_closes(const dgx_ge_tileset_t *set, int tile);
 /* The life of a tile: an animation of the pack (dgx_ge_cells.h), 0xFFFF none. */
 uint16_t dgx_ge_tile_life(const dgx_ge_tileset_t *set, int tile);
 
+/* Do the bodies of a tile change by the modifier of its cell? false: they are the same in every state, or it has none. */
+bool dgx_ge_tile_bodies_change(const dgx_ge_tileset_t *set, int tile);
+
 /* Whether the tiles draw with a set of the pack: pictures of it, or its colors for cards and
  * silhouettes. The grid needs the map of colors (maps) of every such set. */
 bool dgx_ge_tileset_uses_set(const dgx_ge_tileset_t *set, int pack_set);

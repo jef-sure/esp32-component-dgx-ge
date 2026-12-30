@@ -226,6 +226,23 @@ bool dgx_ge_tileset_uses_set(const dgx_ge_tileset_t *set, int pack_set)
     return false;
 }
 
+bool dgx_ge_tile_bodies_change(const dgx_ge_tileset_t *set, int tile)
+{
+    if (!set || tile < 1 || tile > set->tiles) return false;
+    const uint8_t *t = set->table + (tile - 1) * TILE_BYTES;
+    for (unsigned i = 0; i < t[7]; ++i) {
+        const uint8_t *b = set->body_table + (u16_at(t + 8) + i) * BODY_BYTES;
+        for (int k = 0; k < 5; ++k) { /* its place, its size, whether it is there */
+            const uint16_t x = u16_at(b + 8 + 2 * k);
+            if (x == NO_EXPR) continue;
+            const uint8_t *r = set->exprs + x;
+            for (unsigned f = 0; f < r[0]; ++f)
+                if (!r[4 + 3 * f]) return true; /* a field of the modifier */
+        }
+    }
+    return false;
+}
+
 uint16_t dgx_ge_tile_life(const dgx_ge_tileset_t *set, int tile)
 {
     return set && tile >= 1 && tile <= set->tiles ? u16_at(set->table + (tile - 1) * TILE_BYTES + 10) : 0xFFFF;

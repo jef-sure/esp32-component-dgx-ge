@@ -540,11 +540,28 @@ def cells_of(kinds, dialogs, module, commands=()):
     method a goto leads to) or a procedure a tailcall calls; and of what a dialog is in, any method of it, since an answer
     leads to one. commands: the .tcmd files of the game.
     """
-    names = _goes_to(module.texts.values(), commands)
+    classes, texts = module.procs.classes, module.texts
+    goes = {file: _goes_to([text], commands) for file, text in texts.items()}
+    # what a procedure goes to is a method of whatever kind has called it
+    shared = {file for file, text in texts.items() if re.search(r"(?m)^\s*(?:::)?(?:proc|namespace)\b", text)}
+
+    def led(files):
+        """The names the scripts of these files go to; None: any."""
+        names = [goes[file] for file in files]
+        return None if None in names else set().union(*names)
+
     cells = {number: count for _, number, count in module.procs.procs}
     entered = {proc for kind in kinds for _, proc in scripts_of(kind, module)}
-    entered |= {number for name, number, _ in module.procs.procs if names is None or name in names}
-    entered |= {proc for dialog in dialogs for _, proc, _ in module.procs.classes[dialog].methods}
+    entered |= {proc for dialog in dialogs for _, proc, _ in classes[dialog].methods}
+    for kind in kinds:
+        files, cls = set(shared), kind
+        while cls in classes:  # a goto of its base leads to a method of its own of that name
+            files.add(module.homes[cls])
+            cls = classes[cls].base
+        names = led(files)
+        entered |= {proc for name, proc, _ in classes[kind].methods if names is None or name in names}
+    names, methods = led(texts), {proc for cls in classes.values() for _, proc, _ in cls.methods}
+    entered |= {number for name, number, _ in module.procs.procs if number not in methods and (names is None or name in names)}
     return max(1, *(cells[proc] for proc in entered))
 
 

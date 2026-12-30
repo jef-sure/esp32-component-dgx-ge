@@ -11,6 +11,7 @@
 
 #include "check.h"
 #include "pack_scripts.h"
+#include "dgx_ge_input.h"
 #include "dgx_ge_rooms.h"
 #include "dgx_ge_save.h"
 #include "dgx_vscreen.h"
@@ -31,7 +32,7 @@ static uint8_t *read_file(const char *path, size_t *size)
 
 enum { COLS = 4, ROWS = 3, ROOM = COLS * ROWS, TOP = 8 /* the strip is over it */ };
 enum { AIR, WALL = RM_TILES_TILE_WALL, FLOOR = RM_TILES_TILE_FLOOR, GATE = RM_TILES_TILE_GATE, LOOSE = RM_TILES_TILE_LOOSE, SHELF = RM_TILES_TILE_SHELF, MOSS = RM_TILES_TILE_MOSS,
-       POST = RM_TILES_TILE_POST, WATER = RM_TILES_TILE_WATER };
+       POST = RM_TILES_TILE_POST, WATER = RM_TILES_TILE_WATER, HATCH = RM_TILES_TILE_HATCH };
 
 /* the cell of a room (1..5) at a column and a row of its own */
 #define CELL(room, col, row) (((room) - 1) * ROOM + (row) * COLS + (col))
@@ -195,6 +196,9 @@ int main(int argc, char **argv)
     CHECK(AT(1, -1, 0) == -1 && AT(1, 0, -1) == -1 && AT(3, 0, 3) == -1); /* under 3 is a room of another map */
     CHECK(AT(3, 4, -1) == -1);                                          /* no way across from 3, though 2 is over there */
     CHECK(dgx_ge_rooms_at(&rooms, 99, 0, 0) == -1 && dgx_ge_rooms_at(&rooms, -1, 0, 0) == -1);
+    for (int n = 1; n <= 5; ++n) CHECK(dgx_ge_rooms_numbered(&rooms, n) == scene_of[n] && dgx_ge_rooms_number(&rooms, scene_of[n]) == n);
+    CHECK(dgx_ge_rooms_numbered(&rooms, 0) == -1 && dgx_ge_rooms_numbered(&rooms, 6) == -1);
+    CHECK(dgx_ge_rooms_number(&rooms, -1) == -1 && dgx_ge_rooms_number(&rooms, dgx_ge_graph_find(&graph, 1, 0)) == -1);
     int col, row;
     CHECK(dgx_ge_rooms_scene(&rooms, CELL(4, 3, 1), &col, &row) == scene_of[4] && col == 3 && row == 1);
     CHECK(dgx_ge_rooms_scene(&rooms, -1, NULL, NULL) == -1 && dgx_ge_rooms_scene(&rooms, 60, NULL, NULL) == -1);
@@ -291,7 +295,7 @@ int main(int argc, char **argv)
                 dice = dice * 214013u + 2531011u;
                 const int cell = (int)(dice >> 16) % (5 * ROOM), at = cell / ROOM + 1;
                 dice = dice * 214013u + 2531011u;
-                const int tile = (int)(dice >> 16) % 9, mod = (int)(dice >> 20) % 6;
+                const int tile = (int)(dice >> 16) % 10, mod = (int)(dice >> 20) % 6;
                 dgx_ge_rooms_put(&rooms, cell, tile, mod);
                 CHECK(frame->dirty_count == 0);
                 CHECK(dgx_ge_rooms_draw(&rooms, scene, 0));
@@ -417,8 +421,40 @@ int main(int argc, char **argv)
         if (things.places[i].used && things.places[i].handle == rolled) dgx_ge_actor_event(&things.places[i].actor, RM_EVENT_PUSHED, 4440, NULL, NULL);
     for (uint32_t ms = 4460; ms <= 4800; ms += 20) PLAY(ms);
     CHECK(dgx_ge_world_get(w, rolled, &o) && o.scene == scene_of[2]);
+    /* recorded over the edge of its scene: on the floor of the room beside, on that of the one above, over the corner */
     dgx_ge_things_destroy(&things);
     dgx_ge_world_destroy(&w);
+    w = dgx_ge_world_create(16);
+    CHECK(w && dgx_ge_things_create(&things, w, &kinds, 4) && dgx_ge_rooms_map(&rooms, 0, house, house_mods));
+    things.ctx = &rooms, things.terrain = dgx_ge_rooms_terrain, things.leaves = dgx_ge_rooms_leaves;
+    dgx_ge_things_show(&things, scene_of[5], 4900);
+    const int32_t past = lay(w, 1, RM_BLOB_POT, RM_POT_SCRIPT_LYING, 33, on), over = lay(w, 3, RM_BLOB_POT, RM_POT_SCRIPT_LYING, 12, TOP - 8),
+                  corner = lay(w, 4, RM_BLOB_POT, RM_POT_SCRIPT_LYING, -6, on), firm = lay(w, 1, RM_BLOB_POT, RM_POT_SCRIPT_LYING, 49, on);
+    PLAY(4910);
+    dgx_ge_rooms_put(&rooms, CELL(2, 0, 2), AIR, 0), dgx_ge_rooms_put(&rooms, CELL(1, 1, 2), AIR, 0);
+    for (uint32_t ms = 4920; ms <= 5900; ms += 20) PLAY(ms);
+    CHECK(lies(w, past, 4, 1, on) && lies(w, over, 3, 12, on));
+    CHECK(dgx_ge_world_get(w, corner, &o) && o.script == RM_POT_SCRIPT_LYING && dgx_ge_world_get(w, firm, &o) && o.scene == scene_of[1]);
+    /* a floor that opens by its modifier, the tile the same; one whose modifier is its look alone is firm */
+    dgx_ge_rooms_put(&rooms, CELL(1, 1, 2), HATCH, 0);
+    const int32_t onto = lay(w, 1, RM_BLOB_POT, RM_POT_SCRIPT_LYING, 12, on);
+    dgx_ge_rooms_put(&rooms, CELL(1, 1, 2), HATCH, 1);
+    for (uint32_t ms = 5920; ms <= 6000; ms += 20) PLAY(ms);
+    CHECK(lies(w, onto, 1, 12, on));
+    dgx_ge_rooms_put(&rooms, CELL(1, 1, 2), HATCH, 2);
+    for (uint32_t ms = 6020; ms <= 7000; ms += 20) PLAY(ms);
+    CHECK(lies(w, onto, 3, 12, on));
+    CHECK(dgx_ge_tile_bodies_change(&tiles, HATCH) && dgx_ge_tile_bodies_change(&tiles, GATE) && !dgx_ge_tile_bodies_change(&tiles, FLOOR));
+    CHECK(!dgx_ge_tile_bodies_change(&tiles, AIR) && !dgx_ge_tile_bodies_change(&tiles, WALL) && !dgx_ge_tile_bodies_change(&tiles, 99));
+    dgx_ge_things_destroy(&things);
+    dgx_ge_world_destroy(&w);
+
+    /* the empty tile of a set that has one of its own */
+    rooms.empty_tile = MOSS;
+    dgx_ge_rooms_put(&rooms, CELL(1, 0, 0), MOSS, 3);
+    dgx_ge_rooms_put(&rooms, CELL(1, 1, 0), AIR, 3);
+    CHECK(dgx_ge_rooms_mod(&rooms, CELL(1, 0, 0)) == 7 && dgx_ge_rooms_mod(&rooms, CELL(1, 1, 0)) == 3);
+    rooms.empty_tile = AIR;
 
     /* ---- the questions of scripts ---- */
     CHECK(dgx_ge_rooms_map(&rooms, 0, house, house_mods));
@@ -435,6 +471,16 @@ int main(int argc, char **argv)
     CHECK(p[0] == -1 && p[1] == 0 && p[2] == 0 && p[3] == -1 && p[4] == 0);
     p = ask(&kinds, &asker, RM_EVENT_PUTS, 0);
     CHECK(p[0] == GATE && p[1] == 2 && dgx_ge_rooms_tile(&rooms, CELL(2, 1, 1)) == GATE);
+    /* in the rules of keys too */
+    {
+        dgx_ge_input_t in = {0};
+        dgx_ge_rooms_put(&rooms, CELL(2, 1, 1), MOSS, 0);
+        ask(&kinds, &asker, RM_EVENT_KEYS, 0);
+        dgx_ge_input_update(&in, DGX_GE_KEY_A);
+        dgx_ge_actor_control(&asker, &in, 0, nothing_said, NULL);
+        CHECK(dgx_ge_rooms_tile(&rooms, CELL(2, 1, 1)) == GATE && dgx_ge_rooms_mod(&rooms, CELL(2, 1, 1)) == 1);
+        dgx_ge_rooms_put(&rooms, CELL(2, 1, 1), GATE, 2);
+    }
     p = ask(&kinds, &asker, RM_EVENT_WRONG, 0);
     CHECK(p[0] == -1 && p[1] == -1);
 

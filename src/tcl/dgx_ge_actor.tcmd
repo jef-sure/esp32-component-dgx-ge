@@ -287,7 +287,7 @@ command cell at {room int} {column int} {row int}
 # its tile, a number of the tile set, 0 none; its modifier; both 0 beyond the map
 command cell tile {c int}
 command cell mod {c int}
-# another tile and modifier put into it, at once; what the old tile did there by itself is over
+# another tile and modifier put into it, at once; what the old tile did there by itself is over. In the rules of keys too
 command cell put {c int} {tile int} {mod int 0}
 # is there a floor in it to stand on
 command cell floor {c int}

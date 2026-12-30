@@ -779,7 +779,10 @@ until it has been out. `contact on -beside bumped` alone tells of walls only.
 
 Take short frames in flight. The engine looks at the ends of steps and at each
 picture of the display. A thing that flies through a thin wall between two looks
-does not notice it.
+does not notice it. So a step in flight is to last less than the thickness divided by the
+speed. With `accel 0 400` a thing that has fallen 128 points falls at 320 points a second
+(the root of 2 * 400 * 128); a floor 8 points thick is crossed in 25 ms, and
+`frame DAGGERS 20` is short enough. A deeper fall wants shorter steps.
 
 For feet, a head, a side, watch a **mask**, a shape drawn over the picture
 (section 2.8 of [overview-en.md](overview-en.md#28-collisions)):
@@ -1066,7 +1069,7 @@ oo::class create DAGGER {
     method flies {} {
         contact on landed
         accel 0 400
-        while {1} {frame DAGGERS 40}
+        while {1} {frame DAGGERS 20}
     }
 }
 
@@ -1493,7 +1496,7 @@ if {![cell floor $ahead]} {flip}
 | `[cell at $room 3 1]` | the number of the cell in that column and row of the room, from 0; -1 beyond the map |
 | `[cell tile $c]`, `[cell mod $c]` | the tile in a cell and its modifier; beyond the map both are 0 |
 | `[cell floor $c]` | is there a floor in it to stand on |
-| `cell put $c 0` | puts another tile into it, `cell put $c 5 2` with a modifier. A life the old tile had there is over |
+| `cell put $c 0` | puts another tile into it, `cell put $c 5 2` with a modifier. A life the old tile had there is over. The rules of keys may do it too |
 
 A column or a row may lie past the edge of the room. Column -1 is the last one of the
 room on the left, so the example works at the edge too. In a game that has not given
@@ -1524,7 +1527,8 @@ What lies on it is not left in the air. The game names an event for it, and each
 under which there is no floor any more is sent that event, in a room nobody looks at too.
 The rest is in its script. A dagger lies until its floor is gone, then flies as one
 thrown does, straight down, and lies where it lands, in the room below if there is no
-floor nearer (section 10):
+floor nearer (section 10). Its steps are short, so that it does not fall through a floor
+(section 9):
 
 ```tcl
 on unfloored lies flies now

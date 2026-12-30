@@ -861,6 +861,17 @@ def header():
     p = new_pack()
     p.add_kinds(files("header", DOOR=jumps.replace("%s", "my Lab")))
     check("#define K_ACTOR_CELLS 1\n" in p.header("K"), "a method called, and a word goto in a comment, count for nothing")
+    # a goto of one kind leads to a method of its own, not to that of the same name in another, which is only called there
+    called = ("oo::class create CART {\n    method stand {} {my Falling; frame A 100}\n"
+              "    method Falling {} {set a 1; set b 2; set c 3; set d 4; set e 5}\n}\n")
+    goes = ("oo::class create POT {\n%s    method stand {} {frame A 100; goto Falling}\n    method Falling {} {frame A 100}\n}\n")
+    for cells, kinds in ((1, {"POT": goes % "", "CART": called}), (5, {"POT": goes % "    superclass LID\n", "CART": called, "LID": (
+            "oo::class create LID {\n    method lies {} {frame A 100; goto Low}\n    method Low {} {frame A 1}\n}\n")})):
+        if cells == 5:  # the goto of the base leads to the method its heir has in its place
+            kinds["POT"] = kinds["POT"].replace("method Falling {} {frame A 100}", "method Falling {} {frame A 100}\n    method Low {} {set a 1; set b 2; set c 3; set d 4; set e 5; frame A 1}")
+        p = new_pack()
+        p.add_kinds(files("header", **kinds))
+        check(f"#define K_ACTOR_CELLS {cells}" in p.header("K").splitlines(), f"the cells of a goto are those of its own kind: {cells}")
     # as C reads it, with a header of the engine that says only what is asked of it
     p = new_pack()
     p.add_kinds(files("header", DOOR=text))

@@ -43,6 +43,8 @@ pack.add_tileset("TILES", 8, 8, [
         {"image": lip, "slot": 0, "around": {"up_right": "wall"}},
         {"image": lip, "dx": 8, "slot": 0, "with": "right", "around": {"left": "wall"}},
     ]},
+    # a floor that opens by its modifier, the tile the same
+    {"name": "hatch", "bodies": [{**SLAB, "when": "$mod < 2"}], "pieces": [{"image": slab, "dy": -6, "slot": 0, "when": "$mod < 2"}]},
     {"name": "water", "pieces": [{"cycle": [(dot, 100), (slab, 100)], "slot": 0}]},
 ], ["back", "front"], fields={"shade": ("variant", 0, 2)})
 

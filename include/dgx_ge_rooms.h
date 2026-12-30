@@ -56,7 +56,7 @@ typedef struct dgx_ge_rooms dgx_ge_rooms_t;
  */
 typedef struct {
     const dgx_ge_rooms_t *rooms;
-    int                   scene;
+    int                   scene, map, room; /* the room it is in that map, from 0 */
     unsigned              asking;  /* the masks asked for, a bit each (dgx_ge_grid_solid_for); 0: those of the actor that are active, with none every one */
     dgx_ge_grid_t         grid;
     dgx_ge_terrain_t      terrain;
@@ -64,14 +64,17 @@ typedef struct {
 
 struct dgx_ge_rooms {
     /*
-     * The game's, set after the create. How the room is drawn: tileset, maps, layer_of, steps, bottom_up, edge, draw of the
-     * grid, and x, y, where the cells of a room begin in its scene; one may give the whole grid with these alone. The tileset
-     * may be another one for each map.
+     * The game's, set after the create, which clears them all: first before the map, the grid before the lives play or a room
+     * is shown; the rest at any time, for what is drawn or asked from then on.
+     *
+     * How the room is drawn: tileset, maps, layer_of, steps, bottom_up, edge, draw of the grid, and x, y, where the cells of a
+     * room begin in its scene; one may give the whole grid with these alone. The tileset may be another one for each map.
      */
     dgx_ge_grid_t   grid;
     uint32_t        strip_skip;      /* the steps the strip of the room above is laid without (skip of a grid) */
     uint8_t         strip_tile;      /* the strip where there is no room above: this tile */
     uint8_t         first;           /* the number in its map of the room the cells begin with */
+    uint8_t         empty_tile;      /* the tile that is an empty cell: 0, or one of the set that has nothing in it */
     uint8_t         empty_mod;       /* the modifier a cell gets when it becomes empty */
     dgx_ge_beyond_t solid;           /* what stands beyond the map: for the bodies */
     dgx_ge_beyond_t drawn;           /* and as the edge of a room is drawn */
@@ -148,6 +151,10 @@ static inline int dgx_ge_rooms_mod(const dgx_ge_rooms_t *rooms, int cell)
 /* The scene a cell is in, and where in it; -1 beyond the map. */
 int dgx_ge_rooms_scene(const dgx_ge_rooms_t *rooms, int cell, int *col, int *row);
 
+/* The scene of a room by its number in the map, as scripts name it; -1 there is none. And back, -1: the scene is not of this map. */
+int dgx_ge_rooms_numbered(const dgx_ge_rooms_t *rooms, int number);
+int dgx_ge_rooms_number(const dgx_ge_rooms_t *rooms, int scene);
+
 /* Another tile and modifier put into a cell, not by its life: a life of another tile's ends there. */
 void dgx_ge_rooms_put(dgx_ge_rooms_t *rooms, int cell, int tile, int mod);
 
@@ -160,7 +167,8 @@ bool dgx_ge_rooms_floor(const dgx_ge_rooms_t *rooms, int cell);
 void dgx_ge_rooms_ground(const dgx_ge_rooms_t *rooms, dgx_ge_ground_t *g, int scene, unsigned asking);
 
 /*
- * For the things of a scene, whose ctx is then the rooms: things.terrain, things.leaves. A thing past the edge is in the room
+ * For the things of a scene, whose ctx is then the rooms: things.terrain, things.leaves. A game whose own functions of the
+ * things (judge, taken) want another ctx calls these two from functions of its own. A thing past the edge is in the room
  * the point of it is in; where the map has none it is lost.
  */
 const dgx_ge_terrain_t *dgx_ge_rooms_terrain(int scene, void *rooms);

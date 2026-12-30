@@ -20,6 +20,14 @@ A pack made for 0.9.2 goes on working.
 - A thing whose floor has fallen is sent an event and does what its script says: falls
   to the floor below, into the next room too, or is gone. `dgx_ge_rooms_fall()` does it
   for the rooms, `dgx_ge_things_ground_gone()` for a game that keeps its cells itself.
+- `dgx_ge_tile_bodies_change()` tells whether what is solid in a tile changes by the
+  modifier of its cell.
+
+### Changed
+
+- The packer counts the local variables an actor keeps (`<PREFIX>_ACTOR_CELLS`) more
+  closely: a `goto` leads to a method of its own kind, and one of the same name in another
+  kind no longer adds to them. A game may take less memory for each actor.
 
 ## 0.9.2 - 2026-12-30
 

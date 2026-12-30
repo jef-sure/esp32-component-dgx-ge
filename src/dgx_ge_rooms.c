@@ -164,7 +164,7 @@ static uint16_t ground_cell(const dgx_ge_grid_t *grid, int col, int row, uint8_t
 {
     const dgx_ge_ground_t *g    = ctx;
     const dgx_ge_rooms_t  *r    = g->rooms;
-    const int              cell = cell_at(r, room_of(r, g->scene), col, row, true);
+    const int              cell = cell_at(r, g->map == r->map ? g->room : room_of(r, g->scene), col, row, true);
     (void)grid;
     *variant = 0;
     *mod     = cell < 0 ? 0 : r->mods[cell];
@@ -183,6 +183,8 @@ void dgx_ge_rooms_ground(const dgx_ge_rooms_t *r, dgx_ge_ground_t *g, int scene,
     g->rooms  = r;
     g->scene  = scene;
     g->asking = asking;
+    g->map    = r->map;
+    g->room   = room_of(r, scene);
     /* a window of no cells: every one is asked for */
     g->grid    = (dgx_ge_grid_t){.tileset = r->grid.tileset, .x = r->grid.x, .y = r->grid.y, .edge = r->grid.edge, .outside = ground_cell, .ctx = g};
     g->terrain = (dgx_ge_terrain_t){.touches = ground_touches, .ctx = g};
@@ -360,9 +362,10 @@ bool dgx_ge_rooms_draw(dgx_ge_rooms_t *r, dgx_ge_scene_t *into, uint32_t now_ms)
 static void write_cell(dgx_ge_rooms_t *r, int cell, int tile, int mod)
 {
     const int  tile_was = r->tiles[cell], mod_was = r->mods[cell];
-    if (!tile) mod = r->empty_mod;
+    if (tile == r->empty_tile) mod = r->empty_mod;
     if (tile == tile_was && (uint8_t)mod == mod_was) return;
-    const bool floor = dgx_ge_rooms_floor(r, cell);
+    /* a torch burns by its modifier many times a second: a floor is asked for only where there may be another one */
+    const bool floor = (tile != tile_was || dgx_ge_tile_bodies_change(r->grid.tileset, tile)) && dgx_ge_rooms_floor(r, cell);
     r->tiles[cell]   = (uint8_t)tile;
     r->mods[cell]    = (uint8_t)mod;
     if (floor && !dgx_ge_rooms_floor(r, cell)) r->gone[cell / 8] |= (uint8_t)(1u << cell % 8), r->lost = true;
@@ -377,11 +380,31 @@ void dgx_ge_rooms_put(dgx_ge_rooms_t *r, int cell, int tile, int mod)
     if (dgx_ge_rooms_life_of((uint16_t)cell, r) != life) dgx_ge_cells_stop(&r->lives, (uint16_t)cell);
 }
 
+/*
+ * A cell of a room has lost its floor: the things over it. Those recorded in another room, a little past its edge (a cell),
+ * lie there too.
+ */
+static void unfloored(dgx_ge_rooms_t *r, int cell, dgx_ge_things_t *things, int event, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx)
+{
+    const int w = r->grid.tileset->cell_w, h = r->grid.tileset->cell_h;
+    int       col = 0, row = 0;
+    const int own = dgx_ge_rooms_scene(r, cell, &col, &row);
+    dgx_ge_things_ground_gone(things, own, dgx_ge_rect(r->grid.x + col * w, r->grid.y + row * h, w, h), event, now_ms, say, ctx);
+    for (int dr = -1; dr <= 1; ++dr)
+        for (int dc = -1; dc <= 1; ++dc) {
+            const int c = col + dc * r->cols, l = row + dr * r->rows;
+            if ((!dr && !dc) || c < -1 || c > r->cols || l < -1 || l > r->rows) continue;
+            for (int room = 0; room < r->count; ++room)
+                if (cell_at(r, room, c, l, true) == cell)
+                    dgx_ge_things_ground_gone(things, r->scenes[room], dgx_ge_rect(r->grid.x + c * w, r->grid.y + l * h, w, h), event, now_ms, say, ctx);
+        }
+}
+
 void dgx_ge_rooms_fall(dgx_ge_rooms_t *r, dgx_ge_things_t *things, int event, uint32_t now_ms, dgx_ge_anim_say_fn say, void *ctx)
 {
     if (!r->lost || !r->grid.tileset) return;
-    r->lost     = false;
-    const int w = r->grid.tileset->cell_w, h = r->grid.tileset->cell_h, all = r->count * room_cells(r);
+    r->lost       = false;
+    const int all = r->count * room_cells(r);
     for (int cell = 0; cell < all; ++cell) {
         if (!(r->gone[cell / 8] >> cell % 8 & 1)) continue;
         r->gone[cell / 8] &= (uint8_t)~(1u << cell % 8);
@@ -389,9 +412,8 @@ void dgx_ge_rooms_fall(dgx_ge_rooms_t *r, dgx_ge_things_t *things, int event, ui
         const int scene = dgx_ge_rooms_scene(r, cell, &col, &row);
         /* a floor may reach into the cells beside its own */
         for (int c = col - 1; c <= col + 1; ++c) {
-            int       at_col = 0, at_row = 0;
-            const int at = dgx_ge_rooms_scene(r, dgx_ge_rooms_at(r, scene, c, row), &at_col, &at_row);
-            if (at >= 0) dgx_ge_things_ground_gone(things, at, dgx_ge_rect(r->grid.x + at_col * w, r->grid.y + at_row * h, w, h), event, now_ms, say, ctx);
+            const int at = dgx_ge_rooms_at(r, scene, c, row);
+            if (at >= 0) unfloored(r, at, things, event, now_ms, say, ctx);
         }
     }
 }
@@ -457,12 +479,12 @@ bool dgx_ge_rooms_said(dgx_ge_rooms_t *r, dgx_ge_anim_say_t what, uint8_t value,
 
 /* ---- the questions of scripts: a room by its number in the map ---- */
 
-static int scene_numbered(const dgx_ge_rooms_t *r, int32_t number)
+int dgx_ge_rooms_numbered(const dgx_ge_rooms_t *r, int number)
 {
     return number >= r->first && number - r->first < r->count ? r->scenes[number - r->first] : -1;
 }
 
-static int32_t number_of(const dgx_ge_rooms_t *r, int scene)
+int dgx_ge_rooms_number(const dgx_ge_rooms_t *r, int scene)
 {
     const int room = room_of(r, scene);
     return room < 0 ? -1 : room + r->first;
@@ -472,13 +494,13 @@ static int32_t asks(void *ctx, dgx_ge_ask_rooms_t what, int32_t a, int32_t b, in
 {
     dgx_ge_rooms_t *r = ctx;
     switch (what) {
-    case DGX_GE_ASK_CELL_AT: return dgx_ge_rooms_at(r, scene_numbered(r, a), b, c);
+    case DGX_GE_ASK_CELL_AT: return dgx_ge_rooms_at(r, dgx_ge_rooms_numbered(r, a), b, c);
     case DGX_GE_ASK_CELL_TILE: return dgx_ge_rooms_tile(r, a);
     case DGX_GE_ASK_CELL_MOD: return dgx_ge_rooms_mod(r, a);
     case DGX_GE_ASK_CELL_PUT: dgx_ge_rooms_put(r, a, b, c); return 0;
     case DGX_GE_ASK_CELL_FLOOR: return dgx_ge_rooms_floor(r, a);
-    case DGX_GE_ASK_SCENE_SHOWN: return number_of(r, r->scene);
-    case DGX_GE_ASK_SCENE_BESIDE: return number_of(r, dgx_ge_graph_side(r->graph, scene_numbered(r, a), b));
+    case DGX_GE_ASK_SCENE_SHOWN: return dgx_ge_rooms_number(r, r->scene);
+    case DGX_GE_ASK_SCENE_BESIDE: return dgx_ge_rooms_number(r, dgx_ge_graph_side(r->graph, dgx_ge_rooms_numbered(r, a), b));
     }
     return 0;
 }
