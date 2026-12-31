@@ -305,7 +305,7 @@ pack.write("main/assets/mygame.pack", "main/assets/mygame_pack.h")
 | `styles` | стили разговоров | `add_style` |
 | `screen` | `{width, height}`: экран игры | `<P>_SCREEN_WIDTH`, `_HEIGHT` |
 | `scenes` | сцены: бумага (`background`, `"#rrggbb"`; без него бумаги у сцены нет), музыка (`music` — имя мелодии или `"stop"` — тишина; без него играющая продолжается; `musicFade` — мс затухания, без него 500), слои с объектами `picture`, `actor` (у каждого `flip` и `rotation`), `zone`, `entry`; сетки плиток; выходы; связи | блоб `SCENE_<ИМЯ>` (формат — в `include/dgx_ge_layout.h`) и имена его объектов в заголовке |
-| `graph`, `maps` | граф сцен и его карты | `Graph` и `add_graph`; связи карты — `add_links` |
+| `graph`, `maps` | граф сцен и его карты; выход сцены или карты с `"newGame": true` начинает всю игру сначала | `Graph` и `add_graph` (`exit(…, new_game=True)`); связи карты — `add_links` |
 | `game`, `timers`, `sounds`, `crops`, `shows`, `chases` | игра целиком | `add_game`, `add_timer`, `add_sound` (имя; отсчёты — из `sounds/<имя>.wav` рядом с документом, если такой файл есть), `add_crop`, `add_show`, `add_chase` |
 | `music` | имена мелодий | `add_music` с текстом из `music/<имя>.mml` рядом с документом; нет такого файла — только имя. `#set <имя>` мелодии берёт набор `music/sets/<имя>.mml` рядом с документом или готовый набор fm-synthesizer |
 | `synth` | синтезатор музыки проекта: `"fm"` (без указания), `"chip"` или `"nes"` | `set_music_synth`; мелодия может назвать свой (`#synth`) |

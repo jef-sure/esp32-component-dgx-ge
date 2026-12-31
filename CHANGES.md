@@ -15,6 +15,19 @@ does so. A pack in a partition of its own has to be flashed together with the pr
   it is seen. They hit nobody, and are not saved. Chapter 2.10 of `docs/overview-en.md` has
   an example. A game that does not use it has none of its code; one that does has about
   2 KB on an ESP32, and about 330 bytes of RAM for each actor while it lives.
+- The course of a game is the engine's care, if the game wants it: `dgx_ge_course.h`. From
+  the titles to a map, to the next one, to the start of the map when the hero dies: by the
+  graph of scenes, with the transitions, the shows, the rules of the game and of its maps,
+  the timers, and the pockets as they were when the map began. It writes the place of the
+  game into a save, and takes it. Chapter 2.10 of `docs/overview-en.md` has an example. A
+  game that does not use it has none of its code; one that does has about 5 KB on an
+  ESP32, and about 470 bytes of RAM, with 270 more for each of its rules.
+- The ticks of a game whose steps are all of one length: `dgx_ge_ticks.h`. Those missed are
+  played one by one, each at its own moment, and the last is drawn; the time of the world
+  stands while a dialog stops the game.
+- An exit by which the whole game begins from its start: `exit(…, new_game=True)` of the
+  graph, `"newGame": true` in a document of the editor. `dgx_ge_go_t` tells it, `new_game`,
+  and whether the exit is of the whole map, `of_map`. Packs made before have no such exits.
 - Scripts know their room and go to another: `scene here`, `scene enter $room`,
   `appear … -in $room`. The life of a cell asks which cell it is: `cell here`. Chapter 15 of
   `docs/animation-en.md` has them.

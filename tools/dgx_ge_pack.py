@@ -1042,13 +1042,13 @@ class Pack:
                             g.side(a, ex["edge"], scene_of(ex["scene"], f"exit {ex['edge']} of {sc['name']}"))
                     else:
                         g.exit(a, ex["name"], scene_of(ex["scene"], f"exit {ex.get('name')} of {sc['name']}"), ex["entry"], ex.get("transition", "cut"),
-                               ex.get("ms"))
+                               ex.get("ms"), bool(ex.get("newGame")))
                 for side, event in (sc.get("leave") or {}).items():
                     if event:
                         g.leave(a, side, event)
             for ex in m.get("exits", []):
                 g.exit(m["name"], ex["name"], scene_of(ex["scene"], f"exit {ex['name']} of map {m['name']}"), ex["entry"], ex.get("transition", "cut"),
-                       ex.get("ms"))
+                       ex.get("ms"), bool(ex.get("newGame")))
         start = gd.get("start") or {}
         if start.get("scene"):
             g.start(scene_of(start["scene"], "the start"), start["entry"])

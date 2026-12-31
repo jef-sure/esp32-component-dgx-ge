@@ -3,11 +3,13 @@
  * begins a dialog, as the document shows it: the blocks marked <!-- c --> are taken out of its text into build/doc_c.h,
  * compiled here and played with the kinds, the graph and the dialogs of docs/animation-en.md: a question answered, actors
  * that appear with params and go, a floor touched, a neighbour found, a hero led back, a knight who draws, a floor that
- * falls and the things that lay on it, an actor of the map that falls through its rooms.
+ * falls and the things that lay on it, an actor of the map that falls through its rooms, a game led from its start through
+ * two deaths into another map.
  */
 #include "test_tcl.h"
 
 #include "dgx_ge_anim.h"
+#include "dgx_ge_course.h"
 #include "dgx_ge_dialog.h"
 #include "dgx_ge_game.h"
 #include "dgx_ge_graph.h"
@@ -18,6 +20,7 @@
 #include "dgx_ge_rooms.h"
 #include "dgx_ge_scripts.h"
 #include "dgx_ge_things.h"
+#include "dgx_ge_ticks.h"
 #include "dgx_ge_tiles.h"
 #include "dgx_vscreen.h"
 
@@ -36,6 +39,7 @@ static int number(const char *name)
 
 #define MYGAME_BLOB_COIN        number("BLOB_COIN")
 #define MYGAME_COIN_GAME_DANGER number("COIN_GAME_DANGER")
+#define MYGAME_BLOB_HERO        number("BLOB_HERO")
 #define MYGAME_BLOB_BRIDGE      number("BLOB_BRIDGE")
 #define MYGAME_STYLE_TALK       number("STYLE_TALK")
 #define MYGAME_EVENT_THROWN     number("EVENT_THROWN")
@@ -282,6 +286,44 @@ static void through_rooms(const dgx_ge_tileset_t *tiles)
     dgx_ge_rooms_destroy(&rooms);
 }
 
+static uint8_t        level_cells[2 * ROOM_ROWS * ROOM_COLS];
+static const uint8_t *tiles_of(int map) { return (void)map, level_cells; }
+
+/* the game led by its graph: begun, back at the gate after a death, all of the map as it was; the next map */
+static void course_led(const dgx_ge_tileset_t *tiles)
+{
+    const int cave = number("WORLD_MAP_CAVE"), tower = number("WORLD_MAP_TOWER"), dagger = number("BLOB_DAGGER");
+    CHECK(things_begin() && rooms_begin(tiles, NULL) && roamers_begin());
+    dgx_screen_t   *display = dgx_vscreen_init(COLS * CELL, ROWS * CELL, 16, DgxScreenRGB);
+    dgx_ge_frame_t *frame   = dgx_ge_frame_create(display, 0, 0, COLS * CELL, ROWS * CELL);
+    dgx_ge_scene_t *scene   = dgx_ge_scene_create(frame, 2, 8, 8);
+    CHECK(course_begins(frame, scene, 1000) && course.map == cave && place == dgx_ge_graph_find(&graph, cave, 1));
+    CHECK(actors[0].anim && dgx_ge_actor_x(&actors[0]) == 40 && who[MYGAME_WHO_LEVEL].actor == &course.map_rules);
+    CHECK(dgx_ge_ticks_frame(&ticks, 1000) && !dgx_ge_ticks_frame(&ticks, 1019) && dgx_ge_ticks_frame(&ticks, 1100));
+    dgx_ge_rooms_put(&rooms, 3, 1, 1100);
+    dgx_ge_world_add(world, &(dgx_ge_object_t){.scene = (uint16_t)place, .kind = (uint16_t)dagger, .x = 36 * 256, .y = 7 * 256});
+    dgx_ge_course_event(&course, -1, number("EVENT_DEATH"), 1100);
+    CHECK(course.going.going && place == dgx_ge_graph_find(&graph, cave, 1));
+    for (uint32_t t = 1110; course.going.going && t < 5000; t += 10) dgx_ge_ticks_frame(&ticks, t);
+    CHECK(place == dgx_ge_graph_find(&graph, cave, 2) && dgx_ge_actor_x(&actors[0]) == 160);
+    CHECK(dgx_ge_rooms_tile(&rooms, 3) == 0 && dgx_ge_world_next(world, dgx_ge_graph_find(&graph, cave, 1), -1) < 0);
+    CHECK(course.map_rules.params[number("LEVEL_PARAM_DEATHS")] == 1);
+    dgx_ge_course_event(&course, -1, number("EVENT_END"), 5000);
+    for (uint32_t t = 5000; t < 9000; t += 10) dgx_ge_ticks_frame(&ticks, t);
+    CHECK(!course.going.going && course.map == tower && dgx_ge_actor_x(&actors[0]) == 20 && course.map_rules.params[number("LEVEL_PARAM_DEATHS")] == 0);
+    clear();
+    named(NULL, NULL);
+    dgx_ge_course_destroy(&course);
+    dgx_ge_timers_free(&timers);
+    dgx_ge_roamers_destroy(&roamers);
+    dgx_ge_scene_destroy(&scene);
+    dgx_ge_frame_destroy(&frame);
+    dgx_screen_destroy(&display);
+    dgx_ge_things_destroy(&things);
+    dgx_ge_world_destroy(&world);
+    dgx_ge_rooms_destroy(&rooms);
+}
+
 /* a trap that snaps rouses the knight, and the rules of the map lead away; with nobody under the names, nothing */
 static void by_name(void)
 {
@@ -376,6 +418,7 @@ int main(int argc, char **argv)
     led();
     falling(&tiles);
     through_rooms(&tiles);
+    course_led(&tiles);
     by_name();
     talking();
     CHECK(errors == 0);

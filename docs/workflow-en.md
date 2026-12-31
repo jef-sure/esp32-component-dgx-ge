@@ -350,7 +350,7 @@ The format in outline, key by key:
 | `synth` | the project's synthesizer of music: `"fm"` (unless said), `"chip"` or `"nes"` (`set_music_synth`); a song may say its own (`#synth`) |
 | `screen` | `<PREFIX>_SCREEN_WIDTH`, `_HEIGHT` |
 | `scenes` | a blob `SCENE_<NAME>` each: its paper (`background`, `"#rrggbb"`; none when not given), its music (`music`: a music's name, or `"stop"` for silence; none: what plays goes on; `musicFade`, ms, 500 when not given), layers, objects of type `picture`, `actor` (each with `flip` and `rotation`), `zone`, `entry`, grids of tiles; exits, links, a map |
-| `graph`, `maps` | the graph of scenes and its maps (`add_graph`), a map's rules, a kind whose scripts are `<rules>.tcl` beside the document |
+| `graph`, `maps` | the graph of scenes and its maps (`add_graph`), a map's rules, a kind whose scripts are `<rules>.tcl` beside the document; an exit of a scene or of a map with `"newGame": true` begins the whole game from its start |
 
 Keys the packer does not know are left alone, so an editor may keep its own
 there. A few rules a writer of such documents should know:

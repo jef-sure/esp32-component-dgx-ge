@@ -7,6 +7,7 @@
 #define SCENE_BYTES  16u
 #define ENTRY_BYTES  10u
 #define OF_MAP       1u
+#define NEW_GAME     2u
 
 static inline uint16_t u16_at(const uint8_t *p)
 {
@@ -116,7 +117,8 @@ bool dgx_ge_graph_exit(const dgx_ge_graph_t *g, int scene, int name, dgx_ge_go_t
     if (!e || u16_at(e + 2) >= g->scenes) return false;
     const uint16_t ms = g->exit_bytes >= 10 ? u16_at(e + 8) : 0;
     *go = (dgx_ge_go_t){.scene = u16_at(e + 2), .entry = e[5], .transition = e[6],
-                        .ms = ms ? ms : e[6] == DGX_GE_GO_FADE ? DGX_GE_GO_FADE_MS : e[6] == DGX_GE_GO_WIPE ? DGX_GE_GO_WIPE_MS : 0};
+                        .ms = ms ? ms : e[6] == DGX_GE_GO_FADE ? DGX_GE_GO_FADE_MS : e[6] == DGX_GE_GO_WIPE ? DGX_GE_GO_WIPE_MS : 0,
+                        .of_map = e[7] & OF_MAP, .new_game = e[7] & NEW_GAME};
     return true;
 }
 

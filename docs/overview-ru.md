@@ -1516,6 +1516,122 @@ static void roamers_drawn(dgx_ge_scene_t *scene, uint32_t now) /* один пр�
   Их должно быть немного, и они просты. В реестре тел их нет, поэтому они никого не бьют
   и никто их не находит. Они не сохраняются: в загруженной игре тех, кто был в пути, уже
   нет. На ESP32 актёр занимает около 330 байт, пока живёт, а до и после — ничего.
+- **Ход игры** (`dgx_ge_course.h`) собирает эти части вместе: граф, переходы, заставки,
+  правила, таймеры, карманы. Игра с комнатами идёт от титров к карте, от карты к
+  следующей, а когда герой погиб — к началу карты. Движок ведёт её по графу, а игра
+  говорит только то, что знает она одна: какие у карты клетки, как поставить героя,
+  что показать:
+
+<!-- c -->
+```c
+static dgx_ge_course_t course;
+static dgx_ge_timers_t timers;
+static dgx_ge_ticks_t  ticks;
+static bool            pressed; /* её ставит игра: с прошлого такта нажата кнопка */
+
+static const uint8_t *tiles_of(int map); /* функция игры: клетки всех комнат карты */
+
+static bool map_loads(dgx_ge_course_t *of, int map, uint32_t now, void *ctx) /* карта начинается */
+{
+    dgx_ge_things_clear(&things);
+    dgx_ge_world_clear(world);
+    return dgx_ge_rooms_map(&rooms, map, tiles_of(map), NULL);
+}
+
+static void hero_placed(dgx_ge_course_t *of, int scene, const dgx_ge_entry_t *entry, uint32_t now, void *ctx) /* герой ставится у входа */
+{
+    place = scene;
+    if (!entry) return;
+    dgx_ge_actor_start(&actors[0], dgx_ge_kind(&kinds, MYGAME_BLOB_HERO), 0, entry->x, entry->y, now);
+    actors[0].flip = entry->left;
+    if (entry->arrive != 0xFF) dgx_ge_actor_event(&actors[0], entry->arrive, now, hands_say, NULL);
+}
+
+static void room_shown(dgx_ge_course_t *of, int scene, uint32_t now, void *ctx) /* после клеток комнаты */
+{
+    dgx_ge_things_show(&things, scene, now);
+}
+
+static void tick(const dgx_ge_ticks_t *of, uint32_t now, bool seen, void *scene)
+{
+    if (dgx_ge_course_show(&course, now, pressed, seen)) return; /* идёт заставка: сыграна и нарисована */
+    dgx_ge_timers_play(&timers, now);
+    play(now);                                                   /* герой и те, кто вокруг */
+    dgx_ge_course_play(&course, now);                            /* правила */
+    if (dgx_ge_course_going(&course, now, seen)) return;         /* переход; он мог привести в заставку */
+    roamers_drawn(scene, now);                                   /* актёры карты, её клетки, её вещи */
+    if (seen) dgx_ge_scene_draw(scene);
+}
+
+static bool course_begins(dgx_ge_frame_t *frame, dgx_ge_scene_t *scene, uint32_t now) /* один раз, после roamers_begin */
+{
+    if (!dgx_ge_course_create(&course, &graph, &kinds, NULL, 0)) return false;
+    if (!dgx_ge_timers_init(&timers, 8, dgx_ge_course_timer, &course)) return false;
+    dgx_ge_course_rooms(&course, &rooms, &roamers, &things, scene);
+    course.frame     = frame;
+    course.timers    = &timers;
+    course.who       = who;
+    course.who_count = MYGAME_WHO_COUNT;
+    course.map_who   = MYGAME_WHO_LEVEL; /* правила карты: send ... -to level */
+    course.load      = map_loads;
+    course.place     = hero_placed;
+    course.shown     = room_shown;
+    dgx_ge_course_begin(&course, now);   /* к началу графа */
+    ticks = (dgx_ge_ticks_t){.period_ms = 20, .tick = tick, .ctx = scene};
+    return true;
+}
+```
+
+  Он заменяет `comes_to_map` и `rules_told` из примера выше. `go start` в скрипте правил
+  или `dgx_ge_course_go` из C начинает переход. Карта сменится позже, в
+  `dgx_ge_course_going`, когда никто не находится посреди шага. Если герой сам перешёл
+  через край комнаты, об этом говорят `dgx_ge_course_leave` и `dgx_ge_course_enter`.
+
+  **Когда карта начинается заново.** По выходу всей карты (`world.exit("cave", "start", …)`:
+  гибель, конец уровня) и всегда после заставки. Дверь, то есть выход одной сцены, в
+  комнату той же карты ничего там не меняет. Правила карты, когда она начинается ещё
+  раз, продолжают жить, поэтому могут считать гибели. Карманы, отданные через
+  `dgx_ge_course_pockets`, снова такие, какими были в начале карты.
+
+  **Когда заново начинается вся игра.** По выходу, помеченному в графе:
+  `world.exit(titles, "play", cave, "start", "fade", new_game=True)`. Правила игры
+  начинаются сначала, из таймеров остаются только те, у которых `start="game"`, карманы
+  пусты. Переменные игры не меняются: среди них настройки игрока. То, что надо
+  сбросить, ставит первый скрипт правил.
+
+  **Свои правила игры** — актёры без картинки. Их таблицу отдают в
+  `dgx_ge_course_create`:
+
+```c
+static const dgx_ge_course_rules_t rules_of[] = {
+    /* имя для send -to, вид, его скрипт, с чем начинаются, чьи у них таймеры */
+    {MYGAME_WHO_HOUR, MYGAME_BLOB_HOUR, 0, DGX_GE_OWNER_GAME, DGX_GE_OWNER_GAME}, /* живут через все карты */
+    {MYGAME_WHO_LUCK, MYGAME_BLOB_LUCK, 0, DGX_GE_OWNER_MAP, DGX_GE_OWNER_MAP},   /* заново с каждой картой */
+};
+```
+
+  Сказанное правилами движок выполняет сам: звуки, `send … -to`, `go`, таймеры,
+  `cell tell`, `cell press`, `cell clear`, `appear` актёра карты. Игра слышит это первой, в
+  `course.said`, и делает сама то, что может только она: например, открывает диалог.
+  Сработавший таймер шлёт событие тем, чьи таймеры того же хозяина: игры или карты.
+  Ещё три события игра может назвать сама, и они придут в своё время: `map_event` —
+  правилам начавшейся карты, `show_event` — правилам игры после заставки, `press_event` —
+  жизни клетки по `cell press`.
+
+  **Заставки** отдают через `dgx_ge_course_shows`: по какому выходу идти, когда заставка
+  кончилась, по какому — когда её оборвала кнопка, и какой таймер на это время стоит.
+
+  На ESP32 ход игры занимает около 470 байт памяти, каждые правила — 270, место в
+  карманах — ещё 12. Кода около 5 КБ. Если игра не дала ему комнат или заставок, кода
+  для них в ней нет.
+- **Такты** (`dgx_ge_ticks.h`) нужны игре, у которой все шаги одной длины.
+  `dgx_ge_ticks_frame(&ticks, now)` вызывают так часто, как идёт цикл. Опоздавший проход
+  играет пропущенные такты по одному, каждый в своё время, а рисует только последний:
+  герой не проскочит сквозь стену оттого, что комната долго рисовалась. Если такт был,
+  функция отвечает `true`, и цикл отправляет картинку: `dgx_ge_frame_present(frame)`.
+  Когда `stands`
+  отвечает, что диалог остановил игру, время мира (`ticks.world_ms`) стоит, а время
+  диалога (`ticks.talk_ms`) идёт.
 - **Живые клетки** (`dgx_ge_cells.h`) — клетки, которые что-то делают
   сами: решётка поднимается и опускается, плита дрожит и падает, шипы
   выскакивают, факел горит. Что именно они делают, говорит скрипт,
@@ -1727,7 +1843,8 @@ static bool meets(dgx_ge_actor_t *knight, dgx_ge_actor_t *hero, uint32_t now)
 **Заставка** (`dgx_ge_show.h`) — сцена, которая играет сама: титры,
 история перед игрой, финал. Это задник из картинок, актёры со своими
 скриптами и **реплики режиссёра**: «в 2500 мс — событие такому-то
-актёру». Последняя реплика — конец. Кнопка может прервать заставку.
+актёру». Последняя реплика — конец. Кнопка может прервать заставку. В игре,
+ход которой ведёт движок (2.10), заставки — сцены графа, и выходы ведут через них.
 
 ### 2.14. Ввод и меню
 
@@ -1979,6 +2096,19 @@ if (dgx_ge_load_open(&l, bytes, n, dgx_ge_pack_id(pack), &saved_ms) && dgx_ge_lo
 ```
 Сохраняться лучше на границе сцен: при входе в уровень, на контрольной
 точке.
+
+Если ход игры ведёт движок (2.10), этот момент — `course.keep`: началась новая карта, и
+всё в ней такое, каким бывает в начале. `dgx_ge_course_save` пишет карту и вход в неё
+рядом с состоянием движка. `dgx_ge_course_load` проверяет то и другое, начинает эту
+карту и накладывает на неё состояние:
+
+```c
+dgx_ge_course_save(&course, &s);                                 /* в keep, после своего куска игры */
+dgx_ge_state_save(&state, &s);
+...
+if (dgx_ge_load_open(&l, bytes, n, dgx_ge_pack_id(pack), &saved_ms))
+    dgx_ge_course_load(&course, &state, &l, saved_ms, now_ms);   /* false: отказ, титры идут дальше */
+```
 
 ### 2.16. Звук
 
@@ -2322,7 +2452,8 @@ for (;;) {
 Время актёров настоящее, поэтому от того, как часто идёт цикл, их скорость
 не зависит. Прохода раз в 20 мс хватает: картинка меняется не чаще 50 раз в
 секунду, а остальное время достаётся другим задачам платы. `dgx_ge_pace`
-(раздел 2.17) ждёт остаток периода и всегда отдаёт хотя бы один тик.
+(раздел 2.17) ждёт остаток периода и всегда отдаёт хотя бы один тик. Игра, у
+которой все шаги одной длины, вызывает здесь `dgx_ge_ticks_frame` (2.10).
 
 ---
 

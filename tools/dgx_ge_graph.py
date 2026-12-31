@@ -10,6 +10,7 @@ tools and put into a pack (Pack.add_graph):
     g.exit(a, "door", b, "start", "fade")     # by a name, to an entry, by a transition
     g.exit(a, "lift", b, "start", "fade", ms=600)   # as long as that: a fade each half, a wipe all of it
     g.exit("level1", "start", a, "start")     # of the whole map: its rules take it
+    g.exit(titles, "play", a, "start", "fade", new_game=True)   # the game begins from its start by it
     g.entry(b, "start", 40, 20, left=True, arrive="falls")
     g.start(a, "start")
 
@@ -46,7 +47,7 @@ class Graph:
         self.name = name
         self.maps = []        # (name, data blob name, the kind of its rules, the number it is named by)
         self.scenes = []      # [map index, number in the map, kind, sides, event of coming in, events of leaving by the sides]
-        self.exits = []       # (from, of map, to, name, entry, transition, ms: 0 the engine's)
+        self.exits = []       # (from, of map, to, name, entry, transition, ms: 0 the engine's, new game)
         self.entries = []     # (scene, name, x, y, left, arrive event name, the first link it fires)
         self.exit_names, self.entry_names = [], []
         self.begin = None
@@ -102,10 +103,11 @@ class Graph:
         """The event a's map's rules are told as one leaves scene a by a side (with no scene beside: an edge out)."""
         self.scenes[a][5][self._side(side)] = event
 
-    def exit(self, frm, name, to, entry, transition="cut", ms=None):
+    def exit(self, frm, name, to, entry, transition="cut", ms=None, new_game=False):
         """
         An exit by a name: of a scene (a number), or of a map (its name), to a scene, its entry, by a transition, as long
-        as ms says (a fade each half, a wipe all of it; None: the engine's, DGX_GE_GO_FADE_MS, DGX_GE_GO_WIPE_MS).
+        as ms says (a fade each half, a wipe all of it; None: the engine's, DGX_GE_GO_FADE_MS, DGX_GE_GO_WIPE_MS). new_game:
+        by it the game begins from its start, for a game whose course is the engine's care (dgx_ge_course.h).
         """
         of_map = isinstance(frm, str)
         if transition not in TRANSITIONS:
@@ -113,7 +115,7 @@ class Graph:
         if ms is not None and (isinstance(ms, bool) or not isinstance(ms, int) or not 1 <= ms <= 65535):
             raise ValueError(f"graph {self.name}: exit {name}: ms {ms!r}, a whole number 1..65535")
         self.exits.append((self._map_index(frm) if of_map else frm, of_map, to, self._name(self.exit_names, name),
-                           self._name(self.entry_names, entry), TRANSITIONS[transition], ms or 0))
+                           self._name(self.entry_names, entry), TRANSITIONS[transition], ms or 0, bool(new_game)))
 
     def entry(self, scene, name, x, y, left=False, arrive=None, fires=None):
         """
@@ -143,7 +145,7 @@ class Graph:
         if any(not 0 <= scene < len(self.scenes) for scene, *_ in self.entries):
             raise ValueError(f"graph {self.name}: an entry of no scene")
         entries = {(scene, name) for scene, name, *_ in self.entries}
-        for what, scene, entry in [(f"exit {self.exit_names[name]}", to, entry) for _, _, to, name, entry, _, _ in self.exits] + \
+        for what, scene, entry in [(f"exit {self.exit_names[name]}", to, entry) for _, _, to, name, entry, *_ in self.exits] + \
                                   [("the start", *self.begin)]:
             if self.scenes[scene][2] == KINDS["room"] and (scene, entry) not in entries:
                 raise ValueError(f"graph {self.name}: {what} comes in by entry {self.entry_names[entry]}, which its scene {scene} has not")
@@ -154,8 +156,8 @@ class Graph:
         for m, index, kind, sides, on_enter, leaves in self.scenes:
             out += struct.pack("<BBBB4H", m, index, kind, 0xFF if on_enter is None else event_of(on_enter), *sides)
             out += bytes(0xFF if e is None else event_of(e) for e in leaves)
-        for frm, of_map, to, name, entry, transition, ms in self.exits:
-            out += struct.pack("<HHBBBBH", frm, to, name, entry, transition, 1 if of_map else 0, ms)
+        for frm, of_map, to, name, entry, transition, ms, new_game in self.exits:
+            out += struct.pack("<HHBBBBH", frm, to, name, entry, transition, (1 if of_map else 0) | (2 if new_game else 0), ms)
         for scene, name, x, y, left, arrive, fires in self.entries:
             out += struct.pack("<HhhBBBB", scene, x, y, name, 1 if left else 0, 0xFF if arrive is None else event_of(arrive),
                                0xFF if fires is None else fires)

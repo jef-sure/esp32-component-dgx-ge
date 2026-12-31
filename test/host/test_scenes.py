@@ -73,7 +73,7 @@ doc = {
          "grids": [{"name": "grid", "tileset": "tiles", "x": 0, "y": 8, "cols": 3, "rows": 3, "cells": [[0, 1, 2], [1, 1, 0], [0, 0, 1]],
                     "mods": {"1,0": 7}, "variants": {"2,0": 70000}}],
          "exits": [{"edge": "right", "scene": "room2"}, {"edge": "", "name": "door_out", "zone": "door", "scene": "room2", "entry": "in",
-                                                        "transition": "fade", "ms": 600}],
+                                                        "transition": "fade", "ms": 600, "newGame": True}],
          # links: a plate (1,0) with two links, not one after the other in the list; an actor and a zone as sources
          "links": [{"from": {"grid": "grid", "col": 1, "row": 0}, "to": {"grid": "grid", "col": 2, "row": 2}, "event": "open", "value": 5},
                    {"from": {"object": "guard"}, "to": {"grid": "grid", "col": 0, "row": 1}, "event": "", "value": None},
@@ -202,6 +202,11 @@ check(g.scenes[0][3][1] == 1 and g.scenes[1][3][0] == 0, "the sides: room1 right
 check(g.scenes[0][5][3] == "fell", "the event of leaving room1 down")
 # the exits' transitions and their times: as the document says, none said: the engine's (0)
 check([(e[5], e[6]) for e in g.exits] == [(1, 600), (0, 0)], f"the exits' transitions and times {g.exits}")
+# by the first one the game begins from its start; the map's does not say, and a map's may
+check([(e[1], e[7]) for e in g.exits] == [(False, True), (True, False)], f"the exits that begin the game {g.exits}")
+anew = copy.deepcopy(doc)
+anew["scenes"][0]["exits"][1]["newGame"] = False
+anew["maps"][0]["exits"][0]["newGame"] = True
 # refused: an actor of a set with no scripts, cells not of the size, two zones of one name, an object of no type
 bad = copy.deepcopy(doc)
 bad["scenes"][0]["layers"][0]["objects"][1]["set"] = "nobody"

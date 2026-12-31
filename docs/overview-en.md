@@ -1548,6 +1548,122 @@ static void roamers_drawn(dgx_ge_scene_t *scene, uint32_t now) /* a pass, in pla
   nobody and nobody finds them. They are not saved: a game loaded has none of those that
   were on their way. Each takes about 330 bytes on an ESP32 while it lives, and nothing
   before and after.
+- The **course of a game** (`dgx_ge_course.h`) puts these parts together: the graph, the
+  transitions, the shows, the rules, the timers, the pockets. A game of rooms goes from
+  its titles to a map, from a map to the next one, and back to the start of a map when
+  the hero dies. The engine leads it by the graph, and the game says only what it alone
+  knows: which cells a map has, how the hero is placed, what is to be seen:
+
+<!-- c -->
+```c
+static dgx_ge_course_t course;
+static dgx_ge_timers_t timers;
+static dgx_ge_ticks_t  ticks;
+static bool            pressed; /* the game's: a button since the last tick */
+
+static const uint8_t *tiles_of(int map); /* the game's: the cells of all rooms of a map */
+
+static bool map_loads(dgx_ge_course_t *of, int map, uint32_t now, void *ctx) /* a map begins */
+{
+    dgx_ge_things_clear(&things);
+    dgx_ge_world_clear(world);
+    return dgx_ge_rooms_map(&rooms, map, tiles_of(map), NULL);
+}
+
+static void hero_placed(dgx_ge_course_t *of, int scene, const dgx_ge_entry_t *entry, uint32_t now, void *ctx) /* the hero at an entry */
+{
+    place = scene;
+    if (!entry) return;
+    dgx_ge_actor_start(&actors[0], dgx_ge_kind(&kinds, MYGAME_BLOB_HERO), 0, entry->x, entry->y, now);
+    actors[0].flip = entry->left;
+    if (entry->arrive != 0xFF) dgx_ge_actor_event(&actors[0], entry->arrive, now, hands_say, NULL);
+}
+
+static void room_shown(dgx_ge_course_t *of, int scene, uint32_t now, void *ctx) /* after the cells of the room */
+{
+    dgx_ge_things_show(&things, scene, now);
+}
+
+static void tick(const dgx_ge_ticks_t *of, uint32_t now, bool seen, void *scene)
+{
+    if (dgx_ge_course_show(&course, now, pressed, seen)) return; /* titles are on: played and drawn */
+    dgx_ge_timers_play(&timers, now);
+    play(now);                                                   /* the hero and those about him */
+    dgx_ge_course_play(&course, now);                            /* the rules */
+    if (dgx_ge_course_going(&course, now, seen)) return;         /* the transition; it may have led to a show */
+    roamers_drawn(scene, now);                                   /* the actors of the map, its cells, its things */
+    if (seen) dgx_ge_scene_draw(scene);
+}
+
+static bool course_begins(dgx_ge_frame_t *frame, dgx_ge_scene_t *scene, uint32_t now) /* once, after roamers_begin */
+{
+    if (!dgx_ge_course_create(&course, &graph, &kinds, NULL, 0)) return false;
+    if (!dgx_ge_timers_init(&timers, 8, dgx_ge_course_timer, &course)) return false;
+    dgx_ge_course_rooms(&course, &rooms, &roamers, &things, scene);
+    course.frame     = frame;
+    course.timers    = &timers;
+    course.who       = who;
+    course.who_count = MYGAME_WHO_COUNT;
+    course.map_who   = MYGAME_WHO_LEVEL; /* the rules of the map: send ... -to level */
+    course.load      = map_loads;
+    course.place     = hero_placed;
+    course.shown     = room_shown;
+    dgx_ge_course_begin(&course, now);   /* to the start of the graph */
+    ticks = (dgx_ge_ticks_t){.period_ms = 20, .tick = tick, .ctx = scene};
+    return true;
+}
+```
+
+  It takes the place of `comes_to_map` and `rules_told` above. `go start` of a script of
+  rules, or `dgx_ge_course_go` of the C, begins the transition. The map changes later, in
+  `dgx_ge_course_going`, when nobody is in the middle of a step. The hero who has walked
+  over an edge himself is told of by `dgx_ge_course_leave` and `dgx_ge_course_enter`.
+
+  **When a map begins anew.** By an exit of the whole map (`world.exit("cave", "start", …)`:
+  a death, the end of a level) and always after a show. A door, that is an exit of one
+  scene, into a room of the same map changes nothing there. The rules of the map go on
+  when the same map begins again, so they may count the deaths. The pockets given by
+  `dgx_ge_course_pockets` are again as they were when the map began.
+
+  **When the whole game begins anew.** By an exit marked so in the graph:
+  `world.exit(titles, "play", cave, "start", "fade", new_game=True)`. The rules of the game
+  begin, its timers are only those with `start="game"`, the pockets are empty. The
+  variables of the game stay as they are, for the settings of the player are among them;
+  what has to be reset is set by the first script of the rules.
+
+  **Rules of the game's own** are actors with no picture. They are given to
+  `dgx_ge_course_create` as a table:
+
+```c
+static const dgx_ge_course_rules_t rules_of[] = {
+    /* the name for send -to, the kind, its script, begins with, whose its timers are */
+    {MYGAME_WHO_HOUR, MYGAME_BLOB_HOUR, 0, DGX_GE_OWNER_GAME, DGX_GE_OWNER_GAME}, /* lives through all maps */
+    {MYGAME_WHO_LUCK, MYGAME_BLOB_LUCK, 0, DGX_GE_OWNER_MAP, DGX_GE_OWNER_MAP},   /* anew with every map */
+};
+```
+
+  What the rules say is done: sounds, `send … -to`, `go`, timers, `cell tell`,
+  `cell press`, `cell clear`, `appear` of an actor of the map. The game hears it first in
+  `course.said`, and does itself what only it can: opens a dialog, say. A timer that
+  has gone off sends its event to those whose timers are of its owner: the game, or the
+  map. Three events the game may name, and they are sent at their time: `map_event` to the
+  rules of a map that has begun, `show_event` to the rules of the game after a show,
+  `press_event` to the life of a cell by `cell press`.
+
+  **Shows** are given by `dgx_ge_course_shows`: by which exit one goes on when a show is
+  over, by which one when a button cuts it short, and which timer stands meanwhile.
+
+  On an ESP32 the course takes about 470 bytes of RAM, each of the rules 270, and a
+  place of the pockets 12 bytes more. The code is about 5 KB. A game that gives it no
+  rooms, or no shows, has none of the code for them.
+- The **ticks** (`dgx_ge_ticks.h`) are for a game whose steps are all of one length.
+  `dgx_ge_ticks_frame(&ticks, now)` is called as often as the loop goes round. A pass that
+  comes late plays the ticks missed one by one, each at its own moment, and draws only
+  the last: a hero does not run through a wall because a room was long to draw. It
+  answers `true` when there was a tick; then the loop sends the picture,
+  `dgx_ge_frame_present(frame)`. When `stands` says that a dialog stops the game, the
+  time of the world (`ticks.world_ms`) stands and that of the dialog (`ticks.talk_ms`)
+  goes on.
 - **Living cells** (`dgx_ge_cells.h`) are cells with a life of their own: a
   gate rises and falls, a plate shakes and drops, spikes spring out, a torch
   burns. What exactly they do is a script run over the cell
@@ -1761,7 +1877,8 @@ A **show** (`dgx_ge_show.h`) is a scene that plays by itself: the titles,
 the story before the game, the ending. It is a backdrop of pictures, actors
 with their own scripts, and the **director's cues**: "at 2500 ms, an event
 for such-and-such actor". The last cue is the end. A button can cut the
-show short.
+show short. In a game whose course is the engine's care (2.10), shows are scenes of the
+graph, and the exits lead through them.
 
 ### 2.14. Input and menus
 
@@ -2024,6 +2141,19 @@ if (dgx_ge_load_open(&l, bytes, n, dgx_ge_pack_id(pack), &saved_ms) && dgx_ge_lo
 ```
 It is best to save at the boundary between scenes: on entering a level, at
 a checkpoint.
+
+With the course of a game (2.10) that moment is `course.keep`: a new map has begun and
+all of it is as it begins. `dgx_ge_course_save` writes the map and the way into it,
+beside the state of the engine; `dgx_ge_course_load` checks both, begins that map and
+lays the state over it:
+
+```c
+dgx_ge_course_save(&course, &s);                                 /* in keep, after the game's own chunk */
+dgx_ge_state_save(&state, &s);
+...
+if (dgx_ge_load_open(&l, bytes, n, dgx_ge_pack_id(pack), &saved_ms))
+    dgx_ge_course_load(&course, &state, &l, saved_ms, now_ms);   /* false: refused, the titles go on */
+```
 
 ### 2.16. Sound
 
@@ -2383,7 +2513,8 @@ The actors' time is real time, so how often the loop runs does not change
 how fast they move. A pass every 20 ms is enough: the picture changes at
 most 50 times a second, and the rest of the time goes to the board's other
 tasks. `dgx_ge_pace` (section 2.17) waits for the rest of the period and
-always gives up at least one tick.
+always gives up at least one tick. A game whose steps are all of one length calls
+`dgx_ge_ticks_frame` here (2.10).
 
 ---
 

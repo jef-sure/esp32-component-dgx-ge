@@ -47,7 +47,8 @@ extern "C" {
  * it u8 (0xFF none), sides left, right, up, down (u16 each, 0xFFFF none), the
  * events of leaving by them (u8 each, 0xFF none);
  * exits 10 bytes each: from u16 (a scene, or a map), to u16 (a scene), name
- * u8, entry u8 (a name), transition u8, flags u8 (bit 0: of a map), ms u16
+ * u8, entry u8 (a name), transition u8, flags u8 (bit 0: of a map, bit 1: by
+ * it the game begins from its start), ms u16
  * (how long the transition takes, 0: DGX_GE_GO_*_MS; a graph of version 3
  * has exits of 8 bytes, without it, and is read so); entries
  * 10 bytes each: scene u16, x i16, y i16, name u8, facing u8 (0 right, 1
@@ -84,6 +85,8 @@ typedef struct {
     uint8_t  entry;      /* by which entry of it (a name) */
     uint8_t  transition; /* DGX_GE_GO_* */
     uint16_t ms;         /* how long: a fade each half, a wipe all of it (DGX_GE_GO_*_MS when the exit does not say) */
+    bool     of_map;     /* an exit of the whole map, no door of one scene */
+    bool     new_game;   /* by it the game begins from its start (dgx_ge_course.h) */
 } dgx_ge_go_t;
 
 typedef struct {

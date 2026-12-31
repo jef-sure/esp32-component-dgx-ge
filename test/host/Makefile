@@ -12,7 +12,7 @@ CFLAGS  += -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare
 PYTHON  ?= python3
 BUILD   := build
 
-TESTS := test_pack test_scene test_frame test_anim test_mask test_tiles test_world test_save test_shots test_pockets test_cells test_graph test_timers test_show test_chase test_walk test_walk_bind test_dialog test_talk_tcl test_text test_label test_sounds test_music test_talk_view test_crowd test_input test_layout test_hits test_now test_now_2 test_glue test_freertos test_game_vars test_orient test_keys test_going test_board test_take test_things test_rooms test_roamers test_tcl_actor test_tcl_parity test_scripts
+TESTS := test_pack test_scene test_frame test_anim test_mask test_tiles test_world test_save test_shots test_pockets test_cells test_graph test_timers test_show test_chase test_walk test_walk_bind test_dialog test_talk_tcl test_text test_label test_sounds test_music test_talk_view test_crowd test_input test_layout test_hits test_now test_now_2 test_glue test_freertos test_game_vars test_orient test_keys test_going test_board test_take test_things test_rooms test_roamers test_ticks test_course test_tcl_actor test_tcl_parity test_scripts
 
 # what of DGX the engine stands on, as DGX gives it for a computer (DGX 0.8: host/dgx_host.mk, its sources by group, the
 # stubs of ESP-IDF); its fonts each test names
@@ -113,6 +113,9 @@ run-test_rooms: $(BUILD)/test_rooms $(BUILD)/rooms/rooms.pack
 
 run-test_roamers: $(BUILD)/test_roamers $(BUILD)/rooms/rooms.pack
 	./$(BUILD)/test_roamers $(BUILD)/rooms/rooms.pack
+
+run-test_course: $(BUILD)/test_course $(BUILD)/course/course.pack
+	./$(BUILD)/test_course $(BUILD)/course/course.pack
 
 run-test_board: $(BUILD)/test_board
 	./$<
@@ -266,6 +269,17 @@ $(BUILD)/test_rooms: test_rooms.c pack_scripts.h $(ENGINE_SRCS) $(SCRIPTED) $(BU
 
 $(BUILD)/test_roamers: test_roamers.c pack_scripts.h $(ENGINE_SRCS) $(SCRIPTED) $(BUILD)/rooms/rooms_pack.h $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) -I$(BUILD)/rooms $(CFLAGS) test_roamers.c $(SCRIPTED) $(ENGINE_SRCS) $(DGX_SRCS) -lm -o $@
+
+# the course of a game (a pack of its own)
+$(BUILD)/course/course.pack $(BUILD)/course/course_pack.h &: make_course_pack.py $(wildcard kinds/course/*.tcl) $(wildcard $(ROOT)/tools/*.py) $(wildcard $(ROOT)/src/tcl/*.tcmd) | $(BUILD)
+	mkdir -p $(BUILD)/course
+	$(TCL_PYTHON) -I make_course_pack.py $(BUILD)/course/course.pack $(BUILD)/course/course_pack.h
+
+$(BUILD)/test_course: test_course.c pack_scripts.h $(ENGINE_SRCS) $(SCRIPTED) $(BUILD)/course/course_pack.h $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) -I$(BUILD)/course $(CFLAGS) test_course.c $(SCRIPTED) $(ENGINE_SRCS) $(DGX_SRCS) -lm -o $@
+
+$(BUILD)/test_ticks: test_ticks.c $(ROOT)/src/dgx_ge_ticks.c $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) test_ticks.c $(ROOT)/src/dgx_ge_ticks.c -o $@
 
 $(BUILD)/test_mask: test_mask.c $(ROOT)/src/dgx_ge_mask.c $(ROOT)/src/dgx_ge_pack.c $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) test_mask.c $(ROOT)/src/dgx_ge_mask.c $(ROOT)/src/dgx_ge_pack.c -o $@
@@ -615,8 +629,8 @@ $(BUILD)/test_examples: test_examples.c test_tcl.h $(SCRIPTS_SRCS) $(TCL_GEN) $(
 $(BUILD)/doc_c.h: $(ROOT)/docs/overview-en.md | $(BUILD)
 	sed -n '/^<!-- c -->$$/,/^```$$/p' $< | sed '/^<!-- c -->$$/d;/^```/d' > $@
 
-$(BUILD)/test_doc_c: test_doc_c.c test_tcl.h $(BUILD)/doc_c.h $(ROOT)/src/dgx_ge_tiles.c $(ROOT)/src/dgx_ge_things.c $(ROOT)/src/dgx_ge_rooms.c $(ROOT)/src/dgx_ge_roamers.c $(ROOT)/src/dgx_ge_glue.c $(SCRIPTS_SRCS) $(UI_LIB) $(TCL_GEN) $(HEADERS) | $(BUILD)
-	$(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) $(CFLAGS) test_doc_c.c $(ROOT)/src/dgx_ge_tiles.c $(ROOT)/src/dgx_ge_things.c $(ROOT)/src/dgx_ge_rooms.c $(ROOT)/src/dgx_ge_roamers.c $(ROOT)/src/dgx_ge_glue.c $(SCRIPTS_SRCS) $(ENGINE_SRCS) $(DGX_SRCS) -lm -o $@
+$(BUILD)/test_doc_c: test_doc_c.c test_tcl.h $(BUILD)/doc_c.h $(ROOT)/src/dgx_ge_course.c $(ROOT)/src/dgx_ge_show.c $(ROOT)/src/dgx_ge_ticks.c $(ROOT)/src/dgx_ge_tiles.c $(ROOT)/src/dgx_ge_things.c $(ROOT)/src/dgx_ge_rooms.c $(ROOT)/src/dgx_ge_roamers.c $(ROOT)/src/dgx_ge_glue.c $(SCRIPTS_SRCS) $(UI_LIB) $(TCL_GEN) $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) $(TCL_CPPFLAGS) $(CFLAGS) test_doc_c.c $(ROOT)/src/dgx_ge_course.c $(ROOT)/src/dgx_ge_show.c $(ROOT)/src/dgx_ge_ticks.c $(ROOT)/src/dgx_ge_tiles.c $(ROOT)/src/dgx_ge_things.c $(ROOT)/src/dgx_ge_rooms.c $(ROOT)/src/dgx_ge_roamers.c $(ROOT)/src/dgx_ge_glue.c $(SCRIPTS_SRCS) $(ENGINE_SRCS) $(DGX_SRCS) -lm -o $@
 
 $(BUILD)/translate/tcl_parity.dgxt $(BUILD)/translate/tcl_parity.procs &: $(TRANSLATED) tcl_parity.tcmd tcl_game.tcmd $(TCMDS) $(TCLC)
 	$(TCLC) $(addprefix -c ,$(TCMDS)) -c tcl_parity.tcmd -c tcl_game.tcmd -g -p $(BUILD)/translate/tcl_parity.procs -o $(BUILD)/translate/tcl_parity.dgxt $(BUILD)/translate/tcl_parity.tcl
