@@ -247,6 +247,26 @@ static void from_the_titles(void)
     CHECK(level(CR_LEVEL_PARAM_BOMBS) == 0 && was(""));
 }
 
+/* the whole game from a scene that is not the start of the graph */
+static void from_a_scene(void)
+{
+    in_the_hall();
+    const dgx_ge_pocket_t c = coin(5);
+    dgx_ge_pockets_put(pockets, &c, 1);
+    /* no such scene: all goes on as it was */
+    CHECK(!dgx_ge_course_begin_at(&course, 999, CR_WORLD_ENTRY_IN, 50) && !course.fresh && course.scene == hall && was(""));
+    CHECK(dgx_ge_pockets_count(pockets, CR_BLOB_COIN) == 1);
+    /* the room one is in: the game begins there, not at its titles, and its map with it */
+    CHECK(dgx_ge_course_begin_at(&course, hall, CR_WORLD_ENTRY_IN, 100));
+    CHECK(was("load 1<1 fresh place 1@3,5< shown 1 keep") && !course.showing && !course.fresh && course.scene == hall);
+    CHECK(course.actors[GAMER].anim && dgx_ge_pockets_count(pockets, CR_BLOB_COIN) == 0);
+    CHECK(level(CR_LEVEL_PARAM_MAPS) == 1);
+    /* a show: the game begins as one comes from it to a room */
+    CHECK(dgx_ge_course_begin_at(&course, tale, 0, 200) && course.showing && course.scene == tale && course.fresh);
+    was("show 4 ");
+    CHECK(tick(300, true) && !course.showing && !course.fresh && was("load 2<1 fresh place 3@1,2 shown 3 keep"));
+}
+
 static void cut_short(void)
 {
     create();
@@ -679,6 +699,7 @@ int main(int argc, char **argv)
 
     the_graph();
     from_the_titles();
+    from_a_scene();
     cut_short();
     clock_stands();
     doors();

@@ -37,7 +37,7 @@ extern "C" {
  * whole game begins from its start, as soon as one comes to a room, though a show be on the way.
  *
  * A go said in the middle of a step only begins the transition; the map changes in dgx_ge_course_going, when nobody is making
- * a step. So call it, dgx_ge_course_show, _begin, _to and _load from the tick of the game and never from a say.
+ * a step. So call it, dgx_ge_course_show, _begin, _begin_at, _to and _load from the tick of the game and never from a say.
  *
  * Nothing of it is in a game that does not call it, and one that gives it no rooms or no shows has not their code. Memory:
  * about 470 bytes, for each of the rules an actor (270), for the pockets 12 bytes a place.
@@ -149,6 +149,12 @@ bool dgx_ge_course_pockets(dgx_ge_course_t *course, dgx_ge_pockets_t *pockets);
 /* The game from its start: to the start of its graph, at once. */
 void dgx_ge_course_begin(dgx_ge_course_t *course, uint32_t now_ms);
 
+/*
+ * The game from its start, but at an entry of another scene: a level chosen in a menu, a scene shown to a visitor. False: no
+ * such scene, and nothing changes.
+ */
+bool dgx_ge_course_begin_at(dgx_ge_course_t *course, int scene, int entry, uint32_t now_ms);
+
 /* By an exit of the scene one is in, else of its map; its transition begins. False: there is none. Said by a script: go. */
 bool dgx_ge_course_go(dgx_ge_course_t *course, int exit, uint32_t now_ms);
 
@@ -212,7 +218,7 @@ void dgx_ge_course_save(const dgx_ge_course_t *course, dgx_ge_save_t *s);
  * beginning of that map, the state is laid over what it began with, and its scene is shown once more, its event not told
  * again. The rules begin as they always do: what they are to know after a load is kept in variables of the game. saved_ms: of
  * dgx_ge_load_open. A chunk of the game's own it checks before and takes after. False also when load would not begin that
- * map: then there is none (map -1), as after any map that was not loaded, and the game goes where it will (_begin, _to).
+ * map: then there is none (map -1), as after any map that was not loaded, and the game goes where it will (_begin, _begin_at, _to).
  */
 bool dgx_ge_course_load(dgx_ge_course_t *course, const dgx_ge_state_t *state, dgx_ge_load_t *l, uint32_t saved_ms, uint32_t now_ms);
 

@@ -49,7 +49,8 @@ extern "C" {
  * each once (its blob read into a description), a place each that is never
  * given up (actors point at it). As many places as the game says (its
  * constants, dgx_ge_game.h): more kinds than that is an error, told in the
- * log once.
+ * log once. So count the kinds of all the maps one may come through, and the
+ * rules of each of those maps: they are kinds too.
  *
  * scripts: the scripts of the pack opened (dgx_ge_scripts.h), given after dgx_ge_kinds_init and before the first kind is
  * asked for. A kind that is refused, or has no scripts given to it, is told of in the log once, keeps the place it took and

@@ -441,10 +441,17 @@ static void at_once(dgx_ge_course_t *c, int scene, int entry, uint32_t now_ms)
     arrives(c, now_ms);
 }
 
+bool dgx_ge_course_begin_at(dgx_ge_course_t *c, int scene, int entry, uint32_t now_ms)
+{
+    if (!dgx_ge_graph_scene(c->graph, scene, NULL, NULL, NULL)) return false;
+    c->fresh = true;
+    at_once(c, scene, entry, now_ms);
+    return true;
+}
+
 void dgx_ge_course_begin(dgx_ge_course_t *c, uint32_t now_ms)
 {
-    c->fresh = true;
-    at_once(c, c->graph->start_scene, c->graph->start_entry, now_ms);
+    dgx_ge_course_begin_at(c, c->graph->start_scene, c->graph->start_entry, now_ms);
 }
 
 bool dgx_ge_course_to(dgx_ge_course_t *c, int scene, int entry, bool anew, uint32_t now_ms)

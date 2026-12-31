@@ -1629,7 +1629,10 @@ static bool course_begins(dgx_ge_frame_t *frame, dgx_ge_scene_t *scene, uint32_t
   `world.exit(titles, "play", cave, "start", "fade", new_game=True)`. The rules of the game
   begin, its timers are only those with `start="game"`, the pockets are empty. The
   variables of the game stay as they are, for the settings of the player are among them;
-  what has to be reset is set by the first script of the rules.
+  what has to be reset is set by the first script of the rules. The C does the same by
+  `dgx_ge_course_begin`, from the start of the graph, and by
+  `dgx_ge_course_begin_at(&course, scene, entry, now)`, from any scene: for a level chosen
+  in a menu, say.
 
   **Rules of the game's own** are actors with no picture. They are given to
   `dgx_ge_course_create` as a table:
@@ -1649,6 +1652,12 @@ static const dgx_ge_course_rules_t rules_of[] = {
   map. Three events the game may name, and they are sent at their time: `map_event` to the
   rules of a map that has begun, `show_event` to the rules of the game after a show,
   `press_event` to the life of a cell by `cell press`.
+
+  **Places for the kinds.** The rules are kinds as well, those of every map too, and a kind
+  once taken keeps its place in `kinds` until `dgx_ge_kinds_free`. So the number given to
+  `dgx_ge_kinds_init` has to be enough for the kinds and the rules of all the maps, not of
+  the largest one. A place is 72 bytes on an ESP32. When there are too few, the log says so
+  once, and the rules of the maps that come later do not begin.
 
   **Shows** are given by `dgx_ge_course_shows`: by which exit one goes on when a show is
   over, by which one when a button cuts it short, and which timer stands meanwhile.
