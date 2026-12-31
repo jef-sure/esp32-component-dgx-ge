@@ -1,6 +1,6 @@
 # Changes
 
-## 0.9.4 - not released yet
+## 0.9.4 - 2026-12-31
 
 The pack has to be made again: the command `appear` has a new word, and scripts that use
 it, compiled before, are refused by name in the log. A build that makes the pack itself
@@ -20,9 +20,9 @@ does so. A pack in a partition of its own has to be flashed together with the pr
   graph of scenes, with the transitions, the shows, the rules of the game and of its maps,
   the timers, and the pockets as they were when the map began. The game begins at the start
   of the graph, or at any scene of it. The course writes the place of the game into a save,
-  and takes it. Chapter 2.10 of `docs/overview-en.md` has an example. A
-  game that does not use it has none of its code; one that does has about 5 KB on an
-  ESP32, and about 470 bytes of RAM, with 270 more for each of its rules.
+  and takes it. Chapter 2.10 of `docs/overview-en.md` has an example. A game that does not
+  use it has none of its code; one that does has about 5 KB on an ESP32, and about 470
+  bytes of RAM, with 270 more for each of its rules.
 - The ticks of a game whose steps are all of one length: `dgx_ge_ticks.h`. Those missed are
   played one by one, each at its own moment, and the last is drawn; the time of the world
   stands while a dialog stops the game.
