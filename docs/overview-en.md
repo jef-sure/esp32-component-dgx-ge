@@ -1546,7 +1546,7 @@ static void roamers_drawn(dgx_ge_scene_t *scene, uint32_t now) /* a pass, in pla
 
   They are for a few, and simple. They are not in the registry of bodies, so they hit
   nobody and nobody finds them. They are not saved: a game loaded has none of those that
-  were on their way. Each takes about 300 bytes on an ESP32 while it lives, and nothing
+  were on their way. Each takes about 330 bytes on an ESP32 while it lives, and nothing
   before and after.
 - **Living cells** (`dgx_ge_cells.h`) are cells with a life of their own: a
   gate rises and falls, a plate shakes and drops, spikes spring out, a torch

@@ -14,13 +14,16 @@ does so. A pack in a partition of its own has to be flashed together with the pr
   room, stands on the ground of it, goes over an edge into the next one and is drawn where
   it is seen. They hit nobody, and are not saved. Chapter 2.10 of `docs/overview-en.md` has
   an example. A game that does not use it has none of its code; one that does has about
-  2 KB on an ESP32, and about 300 bytes of RAM for each actor while it lives.
+  2 KB on an ESP32, and about 330 bytes of RAM for each actor while it lives.
 - Scripts know their room and go to another: `scene here`, `scene enter $room`,
   `appear … -in $room`. The life of a cell asks which cell it is: `cell here`. Chapter 15 of
   `docs/animation-en.md` has them.
 - What the life of a cell says besides signals, sounds and timers is heard by the game:
   `said` of `dgx_ge_rooms_t`, `says` of `dgx_ge_cells_io_t`. So a cell may let an actor
   appear, tell another cell, or send an event. Before, such a command did nothing.
+- `add_kinds(…, later={"kind": ["PLATE"]})`: scripts may name a kind that is added after them,
+  as they may a dialog or an exit. The lives of cells are added before the tiles, and what
+  they let appear may come later.
 - An actor has the scene it is in, `scene`; the things of a scene are given theirs, and a
   game sets it for its own actors if their scripts ask.
 

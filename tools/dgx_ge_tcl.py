@@ -24,7 +24,7 @@ WHEN_GROUP = 0x80  # DGX_GE_ANIM_RULE_GROUP: the source of a rule is a group
 TAKE = {"pockets": 1, "hand": 2, "search": 3}  # DGX_GE_TAKE_*
 SCRIPTS_MAX = 255
 VARS_MAX = 255  # a struct of DGX has so many fields
-LATER = ("talk", "exit", "timer", "music")  # what may be added to the pack after the scripts that name it
+LATER = ("kind", "talk", "exit", "timer", "music")  # what may be added to the pack after the scripts that name it
 # send with the name after -to not written out: a line that is no comment, up to the command, its words, the $ or [
 SENT_TO = re.compile(r"^(?!\s*#)(?:(?!;\s*#).)*?(?:^|[;\[{])\s*(send\b(?:\$\{\w+\}|\\\n|[^;\n}])*?\s-to(?:\s|\\\n)+(\$(?:\{\w+\}|\w+)|\[[^\n\]]*\]?))", re.M)
 IMAGE_LAST = 32767  # the last picture a script can name

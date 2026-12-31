@@ -226,7 +226,7 @@ The methods, each described in full in its docstring:
 | `add_mask`, `name_mask`, `add_meets` | collision masks of a picture, their names, which of them meet |
 | `add_point(image, name, x, y, z)` | a named point of a picture (a hand) |
 | `add_constants(**names)` | names of numbers the scripts and dialogs write; the C reads them as `<P>_<NAME>` |
-| `add_kinds(kinds, bases, commands, later)` | the kinds in Tcl, `[(name, path)]`, all of the pack's in one call or several. `bases`: files of classes they share (`superclass`). `commands`: `.tcmd` files that describe commands of the game's own in C ("Commands of your own", section 5). `later`: names the scripts use and the pack gets only after them, `{"talk": ["HELLO"], "timer": […], "exit": […], "music": […]}` |
+| `add_kinds(kinds, bases, commands, later)` | the kinds in Tcl, `[(name, path)]`, all of the pack's in one call or several. `bases`: files of classes they share (`superclass`). `commands`: `.tcmd` files that describe commands of the game's own in C ("Commands of your own", section 5). `later`: names the scripts use and the pack gets only after them, `{"talk": ["HELLO"], "timer": […], "exit": […], "music": […], "kind": […]}`; a kind is named so when the life of a cell lets it appear and it is added after the tiles |
 | `add_tileset(name, w, h, tiles, slots)` | a set of tiles and their rules |
 | `add_links`, `add_graph(Graph)` | a map's links; a graph of scenes (`tools/dgx_ge_graph.py`) |
 | `add_game(**numbers)` | the game's constants, read in C by place |

@@ -1881,8 +1881,9 @@ class Pack:
         """
         Kinds: [(name, path)], the class <name> of Tcl in each file; bases: files of classes and procedures they share,
         compiled before them; commands: .tcmd files of the game's own commands in C; later: names the scripts use of what
-        is added after them, {"talk": [...], "exit": [...], "timer": [...], "music": [...]}. The variables of the game they
-        name, ::game(<name>), are declared before them (add_variable). Kinds that name one another are added together.
+        is added after them, {"kind": [...], "talk": [...], "exit": [...], "timer": [...], "music": [...]}. The variables of the
+        game they name, ::game(<name>), are declared before them (add_variable). Kinds that name one another are added
+        together, or the one that comes in a later call is named ahead.
         Returns their numbers.
 
         The pictures they name are those added before, a series of them (WALK_1, WALK_2, ... one after another) as WALK.

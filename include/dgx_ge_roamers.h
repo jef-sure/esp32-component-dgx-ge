@@ -30,7 +30,7 @@ extern "C" {
  *
  * They meet nobody by masks, and are not saved: a game saved while one lives has it no more when it is loaded.
  *
- * Nothing of it is in a game that does not call it. Memory: one that lives is an actor and a picture, about 300 bytes on an
+ * Nothing of it is in a game that does not call it. Memory: one that lives is an actor and a picture, about 330 bytes on an
  * ESP32, more in a game whose scripts need more cells.
  */
 typedef struct dgx_ge_roamer {

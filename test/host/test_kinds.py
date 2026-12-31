@@ -300,9 +300,22 @@ def later():
     check(written(q, "numbers")["SCRIPTS"] == module, "the module of the numbers")
     module_0 = pack(False)[2]
     check(module != module_0, "other numbers, another module")
+    # a kind of a later call: a tile names the life of its cells, which lets appear what is added after the tiles
+    loose = "enum event falls\n" + ONE.replace("DOOR", "LOOSE") % "appear PLATE falls 3 4 -with [list speed 2]; hold"
+    plate = ("enum event falls\noo::class create PLATE {\n    variable speed\n    constructor {} {set speed 0}\n"
+             "    method falls {} {dy $speed; frame none 50}\n}\n")
+    modules = []
+    for folder, text, later_kinds in (("later_kind", loose, {"kind": ["PLATE"]}), ("later_kind_number", loose.replace("PLATE", "2"), None)):
+        life, thing = files(folder, LOOSE=text, PLATE=plate)
+        p = new_pack()
+        p.add_kinds([life], later=later_kinds)
+        p.add_blob("TILES", b"")
+        equal(p.add_kinds([thing]), [2], "a kind of a later call has the number of its place")
+        modules.append(written(p, folder)["SCRIPTS"])
+    check(modules[0] == modules[1], "a kind promised: its number in the script")
     # promised and never added: the name and what it is
-    for word, line in (("talk", "take hit search -talk HELLO"), ("exit", "go out"), ("timer", "timer start bomb"), ("music", "music play theme")):
-        name = names[word][0]
+    for word, line in (("talk", "take hit search -talk HELLO"), ("exit", "go out"), ("timer", "timer start bomb"), ("music", "music play theme"), ("kind", "appear PLATE hit 1 2")):
+        name = {**names, "kind": ["PLATE"]}[word][0]
         script = ONE % ("frame A 1" if word == "talk" else line + "; frame A 1") + (line + "\n" if word == "talk" else "")
         p = new_pack()
         p.add_kinds(files("never", DOOR="enum event hit\n" + script), later={word: [name]})
