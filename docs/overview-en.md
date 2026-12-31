@@ -1498,6 +1498,56 @@ static void rooms_drawn(dgx_ge_scene_t *scene, uint32_t now) /* a pass, in place
   up or down. A corner that only the other way leads to is drawn, but bodies and scripts
   do not get there. Memory: 2 bytes a cell and a bit, 2 bytes a room, and about 8 bytes
   for each cell of the room shown.
+- The **actors of a map** (`dgx_ge_roamers.h`) live in all its rooms at once. The things
+  of a room nobody looks at are records, and the actors of the game are those of one
+  scene; a floor that falls through three rooms, or a mouse on its way home, is neither.
+  Each of these knows its room, stands on the ground of it, and goes on wherever the
+  hero is:
+
+<!-- c -->
+```c
+static dgx_ge_roamers_t roamers;
+
+static void roamers_say(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
+{
+    if (dgx_ge_rooms_said(&rooms, what, value, at_ms)) return; /* a cell tell */
+    say(actor, what, value, at_ms, ctx);
+}
+
+/* what the lives of the cells say: one of them lets an actor appear */
+static void cells_say(dgx_ge_rooms_t *of, int cell, dgx_ge_actor_t *life, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
+{
+    (void)of, (void)cell, (void)life;
+    dgx_ge_roamers_said(&roamers, what, value, at_ms, roamers_say, ctx);
+}
+
+static bool roamers_begin(void) /* once, after rooms_begin */
+{
+    if (!dgx_ge_roamers_create(&roamers, &rooms, &kinds, 16)) return false; /* so many at once */
+    roamers.over_edges = true; /* past the edge of a room, into the next one */
+    rooms.said         = cells_say;
+    return true;
+}
+
+static void roamers_drawn(dgx_ge_scene_t *scene, uint32_t now) /* a pass, in place of rooms_drawn */
+{
+    dgx_ge_roamers_play(&roamers, now, roamers_say, NULL);
+    rooms_drawn(scene, now);
+    dgx_ge_roamers_items(&roamers, NULL, 1, 0, scene);
+}
+```
+
+  They come by `appear` or by `dgx_ge_roamers_add`, and go by `vanish`. What they do in
+  the rooms is in [animation-en.md, 15](animation-en.md#actors-that-go-through-the-rooms).
+  With `over_edges` one that goes past an edge where the map has no room is lost; without
+  it nobody crosses an edge but by `scene enter`. Before another map call
+  `dgx_ge_roamers_clear`. One is drawn from the rooms around too, when its picture
+  reaches into the room shown.
+
+  They are for a few, and simple. They are not in the registry of bodies, so they hit
+  nobody and nobody finds them. They are not saved: a game loaded has none of those that
+  were on their way. Each takes about 300 bytes on an ESP32 while it lives, and nothing
+  before and after.
 - **Living cells** (`dgx_ge_cells.h`) are cells with a life of their own: a
   gate rises and falls, a plate shakes and drops, spikes spring out, a torch
   burns. What exactly they do is a script run over the cell

@@ -276,6 +276,8 @@ ALONE = {
     "moves": one("method start {} {frame A 100}"),
     "sends": one("method start {} {send calm -to holder}", first="enum event calm\n"),
     "asks_talk": one("method start {} {talk 0}"),
+    "asks_place": one("method start {} {set r [scene here]}"),
+    "enters": one("method start {} {scene enter 1}"),
     "counts": one("method start {} {pocket count WINE; say game \"x\"}"),
     "tells_game": one("method start {} {role tell game calm}", first="enum event calm\n"),
     "gives_none": one("method start {} {role give guard WINE 0 kid}", CAST, "game guard kid"),

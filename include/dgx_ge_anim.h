@@ -215,6 +215,11 @@ typedef struct dgx_ge_actor {
     /* a path: the place a formula of the time gives, from where and when it began */
     bool                 path;   /* it is on one: path_by */
     uint8_t              path_orient; /* the way it faced when it began (dgx_ge_orient): its formula is of those axes */
+    /*
+     * The scene of the graph it is in, for its script (scene here) and for those it lets appear; -1, as it starts, nobody has
+     * said. Whoever has it says so: the actors of a map and the things of a scene are given theirs, the game gives its hero his.
+     */
+    int16_t              scene;
     uint32_t             path_ms;
     int32_t              path_x, path_y;
     int32_t              params[DGX_GE_ANIM_PARAMS]; /* by the numbers the pack gives */
@@ -471,7 +476,8 @@ typedef enum {
     DGX_GE_ANIM_CLEAR = 12,
     /*
      * an actor of a kind comes where the player is (appear): the value its event, dgx_ge_anim_said 0, 1 where (x, y),
-     * 2 its kind (a blob of the pack), 3 facing left; where it lives is the game's
+     * 2 its kind (a blob of the pack), 3 facing left, 4 the scene of the graph (-in; else that of the one saying it, -1 not
+     * known); where it lives is the game's
      */
     DGX_GE_ANIM_APPEAR = 13,
     DGX_GE_ANIM_VANISH = 14, /* the actor is gone from the game (vanish): the game takes it away */
@@ -500,11 +506,16 @@ typedef enum {
      * held there it is not said
      */
     DGX_GE_ANIM_HELD = 21,
+    /*
+     * it goes into another scene (scene enter): dgx_ge_anim_said(0) which, of the graph, -1 out of the map; 1, 2 how far its
+     * point goes, right and down. An actor of a map is there at once (dgx_ge_roamers.h); of another it is the game's to do
+     */
+    DGX_GE_ANIM_ENTER = 22,
 } dgx_ge_anim_say_t;
 
 /*
  * The numbers of the step being said (tell cell: 0 the cell, 1 the value; press, clear: 0 the cell; appear: x, y,
- * kind, left; music, its level: 0 the ms; send: 0 the name, or the point; talk: 0 the dialog), worked out as it is made;
+ * kind, left, scene; enter: scene, x, y; music, its level: 0 the ms; send: 0 the name, or the point; talk: 0 the dialog), worked out as it is made;
  * good only in the say of it, and there to be read before the game steps another actor (dgx_ge_actor_advance, dgx_ge_actor_event): the step of that one may write its own.
  */
 int32_t dgx_ge_anim_said(int i);

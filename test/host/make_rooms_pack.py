@@ -1,6 +1,7 @@
 """
 The pack of test_rooms.c: a house of five rooms of 4 x 3 cells, 8 x 8 points each, that does not lie flat, and a yard; the
-tiles of its cells, the lives of two of them; things that lie on its floors, one who asks of its cells.
+tiles of its cells, the lives of three of them; things that lie on its floors, one who asks of its cells; a board that falls
+through the rooms and a mouse that runs through them.
 """
 import os
 import sys
@@ -19,7 +20,7 @@ bars = pack.add_image("BARS", art, 2, 8, [7] * 16, 4, (0, 7))
 pack.add_sound("CRACK", samples=[0, 1000, -1000, 0], rate=8000)
 
 here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kinds", "rooms")
-pack.add_kinds([(name, os.path.join(here, name + ".tcl")) for name in ("GATE", "LOOSE", "POT", "SHARD", "ASKER")])
+pack.add_kinds([(name, os.path.join(here, name + ".tcl")) for name in ("GATE", "LOOSE", "POT", "SHARD", "ASKER", "PLANK", "BOARD", "MOUSE")])
 
 SLAB = {"dx": 0, "dy": -6, "w": 8, "h": 2}  # the top of its cell
 pack.add_tileset("TILES", 8, 8, [
@@ -46,6 +47,8 @@ pack.add_tileset("TILES", 8, 8, [
     # a floor that opens by its modifier, the tile the same
     {"name": "hatch", "bodies": [{**SLAB, "when": "$mod < 2"}], "pieces": [{"image": slab, "dy": -6, "slot": 0, "when": "$mod < 2"}]},
     {"name": "water", "pieces": [{"cycle": [(dot, 100), (slab, 100)], "slot": 0}]},
+    # a floor whose life lets a board fall
+    {"name": "plank", "life": "PLANK", "bodies": [SLAB], "pieces": [{"image": slab, "dy": -6, "slot": 0}]},
 ], ["back", "front"], fields={"shade": ("variant", 0, 2)})
 
 # the rooms 1 and 2 side by side, 3 under 1, 4 under 2, no way between 3 and 4; 5 right of 2, and from it right to 1 again

@@ -2963,7 +2963,7 @@ static void no_actor(dgx_tcl_t *tcl, const dgx_tcl_unit_t *unit, const char *pro
         {"timer start 1", "timer start"}, {"timer stop 1", "timer stop"}, {"timer hold 1", "timer hold"}, {"timer go 1", "timer go"},
         {"steer seek 1 2 3 4", "steer seek"}, {"steer flee 1 2 3 4", "steer flee"}, {"steer arrive 1 2 3 4 5", "steer arrive"},
         {"steer pursue 1 2 3 4 5 6", "steer pursue"}, {"steer evade 1 2 3 4 5 6", "steer evade"}, {"steer wander 1 2 3 4", "steer wander"},
-        {"send 0", "send"}, {"send 0 -to 1", "send"}, {"talk 1", "talk"}, {"key use 4", "key use"},
+        {"cell here", "cell here"}, {"scene here", "scene here"}, {"scene enter 1", "scene enter"}, {"send 0", "send"}, {"send 0 -to 1", "send"}, {"talk 1", "talk"}, {"key use 4", "key use"},
         {"timer ms 1", "timer ms"}, {"pocket count 1", "pocket count"}, {"its hp", "its"},
         {"key held 30", "key held"}, {"key fresh 31", "key fresh"}, {"key pressed 30", "key pressed"},
         {"set ::game(lives) [rnd 5]", NULL}, {"set ::game(lives) [game 1]", NULL}, {"set ::game(lives) [music playing]", NULL},

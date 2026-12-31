@@ -790,7 +790,9 @@ def examples():
         whole = {mark[5:-4]: "\n" * line + body for line, mark, body in found if mark.startswith("file ")}
         equal(len(whole), sum(1 for _, mark, _ in found if mark.startswith("file ")), f"{document}: a file is shown once")
         for i, (_, _, body) in enumerate(e for e in found if e[1] == "steps"):
-            whole[f"STEPS_{i + 1}"] = f"oo::class create STEPS_{i + 1} {{\n    variable hp n x y\n    method stand {{}} {{\n{body}        frame LAMP_ON 1\n    }}\n}}\n"
+            # an event it names, for the file has to give its own
+            events = "".join(f"enum event {e}\n" for e in re.findall(r"^appear [A-Z]+ (\w+)", body, flags=re.M))
+            whole[f"STEPS_{i + 1}"] = events + f"oo::class create STEPS_{i + 1} {{\n    variable hp n x y\n    method stand {{}} {{\n{body}        frame LAMP_ON 1\n    }}\n}}\n"
         for i, (_, _, body) in enumerate(e for e in found if e[1] == "lines"):
             whole[f"dialogs/lines_{i + 1}"] = (f"enum role game knight hero\noo::class create lines_{i + 1} {{\n    method start {{}} {{\n{body}    }}\n}}\n"
                                                'cast knight KNIGHT -name "Knight"\ncast hero HERO\n')

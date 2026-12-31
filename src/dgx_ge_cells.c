@@ -1,6 +1,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "dgx_ge_ask.h"
 #include "dgx_ge_cells.h"
 #include "dgx_ge_save.h"
 #include "dgx_ge_step.h"
@@ -71,12 +72,13 @@ typedef struct {
 
 DGX_GE_STEP static void say(dgx_ge_actor_t *a, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
 {
-    (void)a;
     const heard_t *h = ctx;
     if (what == DGX_GE_ANIM_SIGNAL && h->cells->io.signal) h->cells->io.signal(h->cell, value, at_ms, h->cells->io.ctx);
     else if (what == DGX_GE_ANIM_SOUND) {
         if (h->cells->io.sound) h->cells->io.sound(h->cell, value, at_ms, h->cells->io.ctx);
-    } else dgx_ge_timers_said(h->cells->timers, what, value, DGX_GE_OWNER_CELL, h->cell, h->cells->map, 0xFFFF, at_ms);
+    } else if (what >= DGX_GE_ANIM_TIMER_START && what <= DGX_GE_ANIM_TIMER_GO)
+        dgx_ge_timers_said(h->cells->timers, what, value, DGX_GE_OWNER_CELL, h->cell, h->cells->map, 0xFFFF, at_ms);
+    else if (h->cells->io.says) h->cells->io.says(h->cell, a, what, value, at_ms, h->cells->io.ctx);
 }
 
 /*
@@ -112,8 +114,11 @@ DGX_GE_STEP static bool play(dgx_ge_cells_t *c, const dgx_ge_life_t *was, const 
     a.params[PARAM_MOD] = mod, a.params[PARAM_TILE] = tile;
     for (int i = 0; i < DGX_GE_CELL_OWN && PARAM_OWN + i < DGX_GE_ANIM_PARAMS; ++i) a.params[PARAM_OWN + i] = life->own[i];
     heard_t heard = {c, life->cell};
+    const dgx_ge_ask_life_t here = {&a, life->cell, dgx_ge_ask_lives};
+    dgx_ge_ask_lives             = &here;
     if (event >= 0) dgx_ge_actor_event(&a, event, now_ms, say, &heard);
     dgx_ge_actor_advance(&a, now_ms, say, &heard);
+    dgx_ge_ask_lives = here.outer;
     if (a.params[PARAM_MOD] != mod || a.params[PARAM_TILE] != tile) c->io.set(life->cell, a.params[PARAM_TILE], a.params[PARAM_MOD], c->io.ctx);
     place_of(life, &a);
     life->script = a.script, life->pending = a.pending, life->pending_when = a.pending_when, life->due_ms = a.due_ms;

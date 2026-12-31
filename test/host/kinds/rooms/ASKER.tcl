@@ -1,5 +1,5 @@
 # asks of the cells of the map and changes them: each script writes what it has heard into its params
-enum event cells beyond puts tells wrong keys
+enum event cells beyond puts tells wrong keys where lets moves runs
 const GATE_TILE 3
 
 oo::class create ASKER {
@@ -52,6 +52,32 @@ oo::class create ASKER {
         if {[key fresh a]} {cell put [cell at 2 1 1] $GATE_TILE 1}
     }
 
+    # its room, its cell; the ones it lets appear are in its room, and in another
+    method where {} {
+        set a [scene here]
+        set b [cell here]
+        frame DOT 100
+        hold
+    }
+
+    method lets {} {
+        appear MOUSE runs 3 4 -left
+        appear MOUSE runs 5 6 -in 4
+        appear MOUSE runs 7 8 -in 77
+        frame DOT 100
+        hold
+    }
+
+    method moves {} {
+        scene enter 4 -8 24
+        scene enter 77
+        set a 1
+        scene enter 4 40000
+        set a 2
+        frame DOT 100
+        hold
+    }
+
     method wrong {} {
         set a [cell at 77 0 0]
         set b [scene beside 77 left]
@@ -66,3 +92,6 @@ on puts rest puts now
 on wrong rest wrong now
 on keys rest waits now
 keys buttons waits
+on where rest where now
+on lets rest lets now
+on moves rest moves now

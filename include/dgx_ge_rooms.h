@@ -91,6 +91,8 @@ struct dgx_ge_rooms {
     /* What the lives of the cells say (dgx_ge_cells_io_t); NULL: not heard. */
     void (*signal)(dgx_ge_rooms_t *rooms, int cell, int value, uint32_t at_ms, void *ctx);
     void (*sound)(dgx_ge_rooms_t *rooms, int cell, int sound, uint32_t at_ms, void *ctx);
+    /* and whatever else but of timers: another that appears (dgx_ge_roamers_said), a cell told (dgx_ge_rooms_said), an event sent */
+    void (*said)(dgx_ge_rooms_t *rooms, int cell, dgx_ge_actor_t *life, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx);
     void *ctx; /* of these functions */
     /* its own */
     dgx_ge_cells_t        lives; /* a game that has timers sets lives.timers */

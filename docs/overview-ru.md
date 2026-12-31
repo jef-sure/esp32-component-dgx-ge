@@ -1467,6 +1467,55 @@ static void rooms_drawn(dgx_ge_scene_t *scene, uint32_t now) /* один про�
   или вниз. Угол, куда ведёт только другой путь, рисуется, но тела и скрипты туда не
   попадают. Память: 2 байта и ещё бит на клетку, 2 байта на комнату и около 8 байт на
   каждую клетку показанной комнаты.
+- **Актёры карты** (`dgx_ge_roamers.h`) живут сразу во всех её комнатах. Вещи в комнате,
+  на которую никто не смотрит, — только записи, а актёры самой игры принадлежат одной
+  сцене. Плита, которая падает через три комнаты, или мышь, бегущая к себе домой, — ни
+  то, ни другое. Каждый такой актёр знает свою комнату, стоит на её полу и живёт дальше,
+  где бы ни был герой:
+
+<!-- c -->
+```c
+static dgx_ge_roamers_t roamers;
+
+static void roamers_say(dgx_ge_actor_t *actor, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
+{
+    if (dgx_ge_rooms_said(&rooms, what, value, at_ms)) return; /* cell tell */
+    say(actor, what, value, at_ms, ctx);
+}
+
+/* что говорят жизни клеток: по их слову появляется актёр */
+static void cells_say(dgx_ge_rooms_t *of, int cell, dgx_ge_actor_t *life, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
+{
+    (void)of, (void)cell, (void)life;
+    dgx_ge_roamers_said(&roamers, what, value, at_ms, roamers_say, ctx);
+}
+
+static bool roamers_begin(void) /* один раз, после rooms_begin */
+{
+    if (!dgx_ge_roamers_create(&roamers, &rooms, &kinds, 16)) return false; /* столько сразу */
+    roamers.over_edges = true; /* за край комнаты — в соседнюю */
+    rooms.said         = cells_say;
+    return true;
+}
+
+static void roamers_drawn(dgx_ge_scene_t *scene, uint32_t now) /* один проход, вместо rooms_drawn */
+{
+    dgx_ge_roamers_play(&roamers, now, roamers_say, NULL);
+    rooms_drawn(scene, now);
+    dgx_ge_roamers_items(&roamers, NULL, 1, 0, scene);
+}
+```
+
+  Появляются они по `appear` или через `dgx_ge_roamers_add`, уходят по `vanish`. Что они
+  умеют в комнатах, рассказано в
+  [animation-ru.md, 15](animation-ru.md#актёры-которые-ходят-по-комнатам). С `over_edges`
+  тот, кто вышел за край там, где комнаты нет, пропадает; без него через край переходят
+  только по `scene enter`. Перед другой картой вызовите `dgx_ge_roamers_clear`. Если
+  картинка актёра из соседней комнаты заходит в показанную, она рисуется и там.
+
+  Их должно быть немного, и они просты. В реестре тел их нет, поэтому они никого не бьют
+  и никто их не находит. Они не сохраняются: в загруженной игре тех, кто был в пути, уже
+  нет. На ESP32 актёр занимает около 300 байт, пока живёт, а до и после — ничего.
 - **Живые клетки** (`dgx_ge_cells.h`) — клетки, которые что-то делают
   сами: решётка поднимается и опускается, плита дрожит и падает, шипы
   выскакивают, факел горит. Что именно они делают, говорит скрипт,

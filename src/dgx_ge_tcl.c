@@ -588,21 +588,21 @@ dgx_tcl_status_t dgx_ge_tcl_cell_tell(dgx_tcl_call_t *call, int32_t c, int32_t e
     dgx_tcl_status_t end;
     if (!begins(call, "cell tell", &end)) return end;
     if (!told_event(call, "cell tell", e, &event)) return DGX_TCL_ERROR;
-    return told(call, dgx_ge_actor_tcl_say_with(call->owner, DGX_GE_ANIM_CELL, (uint8_t)event, (int32_t[4]){c, value}));
+    return told(call, dgx_ge_actor_tcl_say_with(call->owner, DGX_GE_ANIM_CELL, (uint8_t)event, (int32_t[DGX_GE_SAID]){c, value}));
 }
 
 dgx_tcl_status_t dgx_ge_tcl_cell_press(dgx_tcl_call_t *call, int32_t c)
 {
     dgx_tcl_status_t end;
     if (!begins(call, "cell press", &end)) return end;
-    return told(call, dgx_ge_actor_tcl_say_with(call->owner, DGX_GE_ANIM_PRESS, 0, (int32_t[4]){c}));
+    return told(call, dgx_ge_actor_tcl_say_with(call->owner, DGX_GE_ANIM_PRESS, 0, (int32_t[DGX_GE_SAID]){c}));
 }
 
 dgx_tcl_status_t dgx_ge_tcl_cell_clear(dgx_tcl_call_t *call, int32_t c)
 {
     dgx_tcl_status_t end;
     if (!begins(call, "cell clear", &end)) return end;
-    return told(call, dgx_ge_actor_tcl_say_with(call->owner, DGX_GE_ANIM_CLEAR, 0, (int32_t[4]){c}));
+    return told(call, dgx_ge_actor_tcl_say_with(call->owner, DGX_GE_ANIM_CLEAR, 0, (int32_t[DGX_GE_SAID]){c}));
 }
 
 /* a question to the rooms of the map, or a word to them; an error in a game that has none */
@@ -666,7 +666,54 @@ dgx_tcl_status_t dgx_ge_tcl_scene_beside(dgx_tcl_call_t *call, int32_t room, dgx
     return rooms_asked(call, "scene beside", DGX_GE_ASK_SCENE_BESIDE, room, by, 0, &v) ? dgx_tcl_return_int(call, v) : DGX_TCL_ERROR;
 }
 
-dgx_tcl_status_t dgx_ge_tcl_appear(dgx_tcl_call_t *call, int32_t k, int32_t e, float x, float y, bool left, dgx_tcl_list_t with)
+/* the cell whose life runs this script; -1: it is no life */
+static int own_cell(const dgx_tcl_call_t *call)
+{
+    for (const dgx_ge_ask_life_t *l = dgx_ge_ask_lives; l; l = l->outer)
+        if (l->actor == call->owner) return l->cell;
+    return -1;
+}
+
+/* the scene of the graph the one that runs this script is in: a life, that of its cell; -1 not known */
+static int own_scene(const dgx_tcl_call_t *call)
+{
+    const int cell = own_cell(call);
+    if (cell < 0) return ((const dgx_ge_actor_t *)call->owner)->scene;
+    return dgx_ge_ask_rooms.asks ? dgx_ge_ask_rooms.asks(dgx_ge_ask_rooms.ctx, DGX_GE_ASK_CELL_SCENE, cell, 0, 0) : -1;
+}
+
+/* asked by one that is somewhere: an actor, not a dialog */
+static bool somewhere(dgx_tcl_call_t *call, const char *name)
+{
+    if (!in_talk(call)) return of_actor(call, name) && may_ask(call, name);
+    dgx_tcl_errorf(call, "%s: not in a dialog", name);
+    return false;
+}
+
+dgx_tcl_status_t dgx_ge_tcl_cell_here(dgx_tcl_call_t *call)
+{
+    return somewhere(call, "cell here") ? dgx_tcl_return_int(call, own_cell(call)) : DGX_TCL_ERROR;
+}
+
+dgx_tcl_status_t dgx_ge_tcl_scene_here(dgx_tcl_call_t *call)
+{
+    int32_t v;
+    if (!somewhere(call, "scene here") || !rooms_asked(call, "scene here", DGX_GE_ASK_SCENE_NUMBER, own_scene(call), 0, 0, &v)) return DGX_TCL_ERROR;
+    return dgx_tcl_return_int(call, v);
+}
+
+dgx_tcl_status_t dgx_ge_tcl_scene_enter(dgx_tcl_call_t *call, int32_t room, int32_t dx, int32_t dy)
+{
+    int32_t          scene;
+    dgx_tcl_status_t end;
+    if (!begins(call, "scene enter", &end)) return end;
+    if (!within(call, "scene enter", dx, INT16_MIN, INT16_MAX) || !within(call, "scene enter", dy, INT16_MIN, INT16_MAX) ||
+        !rooms_asked(call, "scene enter", DGX_GE_ASK_SCENE_NUMBERED, room, 0, 0, &scene))
+        return DGX_TCL_ERROR;
+    return told(call, dgx_ge_actor_tcl_say_with(call->owner, DGX_GE_ANIM_ENTER, 0, (int32_t[DGX_GE_SAID]){scene, dx, dy}));
+}
+
+dgx_tcl_status_t dgx_ge_tcl_appear(dgx_tcl_call_t *call, int32_t k, int32_t e, float x, float y, bool left, dgx_tcl_list_t with, int32_t in)
 {
     const size_t     n = dgx_tcl_list_count(with);
     int32_t          event;
@@ -683,7 +730,10 @@ dgx_tcl_status_t dgx_ge_tcl_appear(dgx_tcl_call_t *call, int32_t k, int32_t e, f
         if (dgx_tcl_value_str(call, dgx_tcl_list_item(with, i), &name) != DGX_TCL_OK) return DGX_TCL_ERROR;
         if (dgx_tcl_list_int(call, with, i + 1, &v) != DGX_TCL_OK) return dgx_tcl_errorf(call, "appear -with: %s: not a whole number", name.text);
     }
-    return told(call, dgx_ge_actor_tcl_appear(call->owner, (uint16_t)k, (uint8_t)event, x, y, left, call, with));
+    int32_t scene;
+    if (in == INT32_MIN) scene = own_scene(call);
+    else if (!rooms_asked(call, "appear -in", DGX_GE_ASK_SCENE_NUMBERED, in, 0, 0, &scene)) return DGX_TCL_ERROR;
+    return told(call, dgx_ge_actor_tcl_appear(call->owner, (uint16_t)k, (uint8_t)event, x, y, left, scene, call, with));
 }
 
 dgx_tcl_status_t dgx_ge_tcl_vanish(dgx_tcl_call_t *call)
@@ -897,7 +947,7 @@ DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_key_use(dgx_tcl_call_t *call, dgx_tcl_in
 /* something told to the game with one number beside it, by a step or by the rules of keys, which `begins` has let be */
 DGX_GE_STEP static dgx_tcl_status_t tell_from(dgx_tcl_call_t *call, dgx_ge_anim_say_t what, uint8_t value, int32_t said)
 {
-    if (!in_keys(call)) return told(call, dgx_ge_actor_tcl_say_with(call->owner, what, value, (int32_t[4]){said}));
+    if (!in_keys(call)) return told(call, dgx_ge_actor_tcl_say_with(call->owner, what, value, (int32_t[DGX_GE_SAID]){said}));
     dgx_ge_actor_tcl_keys_say(call->owner, what, value, said);
     return DGX_TCL_OK;
 }
@@ -943,7 +993,7 @@ static dgx_tcl_status_t music(dgx_tcl_call_t *call, const char *name, dgx_ge_ani
     if (!begins_to_tell(call, name, &end)) return end;
     if (!within(call, name, n, 0, most)) return DGX_TCL_ERROR;
     if (fade < 0 || fade > UINT16_MAX) return dgx_tcl_errorf(call, "%s: -fade %d, not within 0..65535", name, (int)fade);
-    return told(call, dgx_ge_actor_tcl_say_with(call->owner, what, (uint8_t)n, (int32_t[4]){fade}));
+    return told(call, dgx_ge_actor_tcl_say_with(call->owner, what, (uint8_t)n, (int32_t[DGX_GE_SAID]){fade}));
 }
 
 dgx_tcl_status_t dgx_ge_tcl_music_play(dgx_tcl_call_t *call, int32_t m, int32_t fade)

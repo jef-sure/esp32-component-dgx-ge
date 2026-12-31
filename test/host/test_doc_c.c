@@ -3,7 +3,7 @@
  * begins a dialog, as the document shows it: the blocks marked <!-- c --> are taken out of its text into build/doc_c.h,
  * compiled here and played with the kinds, the graph and the dialogs of docs/animation-en.md: a question answered, actors
  * that appear with params and go, a floor touched, a neighbour found, a hero led back, a knight who draws, a floor that
- * falls and the things that lay on it.
+ * falls and the things that lay on it, an actor of the map that falls through its rooms.
  */
 #include "test_tcl.h"
 
@@ -14,6 +14,7 @@
 #include "dgx_ge_mask.h"
 #include "dgx_ge_pack.h"
 #include "dgx_ge_pockets.h"
+#include "dgx_ge_roamers.h"
 #include "dgx_ge_rooms.h"
 #include "dgx_ge_scripts.h"
 #include "dgx_ge_things.h"
@@ -243,6 +244,44 @@ static void falling(const dgx_ge_tileset_t *tiles)
     dgx_ge_rooms_destroy(&rooms);
 }
 
+/* actors of the map: a plate falls on a floor, breaks, and a loose floor it tells falls too; a stone flies into the next room */
+static void through_rooms(const dgx_ge_tileset_t *tiles)
+{
+    static uint8_t cells[2 * ROOM_ROWS * ROOM_COLS];
+    const int      cave = number("WORLD_MAP_CAVE"), below = 2 * ROOM_COLS, second = ROOM_ROWS * ROOM_COLS;
+    for (int i = 0; i < ROOM_COLS; i++) cells[below + i] = cells[second + below + i] = 1;
+    cells[1] = 2; /* the cell its script tells: it has cells of 32 x 64, these are of 8 x 8 */
+    CHECK(things_begin() && rooms_begin(tiles, NULL) && roamers_begin() && dgx_ge_rooms_map(&rooms, cave, cells, NULL));
+    dgx_screen_t   *display = dgx_vscreen_init(COLS * CELL, ROWS * CELL, 16, DgxScreenRGB);
+    dgx_ge_frame_t *frame   = dgx_ge_frame_create(display, 0, 0, COLS * CELL, ROWS * CELL);
+    dgx_ge_scene_t *scene   = dgx_ge_scene_create(frame, 2, 8, 8);
+    const int       first = dgx_ge_graph_find(&graph, cave, 1), next = dgx_ge_graph_find(&graph, cave, 2);
+    comes_to_room(first, scene, 0);
+    dgx_ge_actor_t *plate = dgx_ge_roamers_add(&roamers, number("BLOB_PLATE"), 0, first, 36, 2, 0);
+    dgx_ge_actor_t *stone = dgx_ge_roamers_add(&roamers, number("BLOB_STONE"), number("STONE_SCRIPT_FLIES"), first, 70, 14, 0);
+    CHECK(plate && stone);
+    dgx_ge_roamers_event(&roamers, plate, number("EVENT_FALLS"), 0, roamers_say, NULL);
+    roamers_drawn(scene, 10);
+    CHECK(roamers.count == 2 && scene->actor_count == 2 && plate->script == number("PLATE_SCRIPT_DROPS"));
+    int broke = 0;
+    for (uint32_t t = 20; t <= 1000; t += 10) {
+        roamers_drawn(scene, t);
+        if (broke || roamers.count == 2) continue;
+        broke = (int)t;
+        CHECK(dgx_ge_rooms_tile(&rooms, 1) == 2);
+    }
+    CHECK(broke > 200 && broke < 600 && roamers.count == 1 && dgx_ge_rooms_tile(&rooms, 1) == 0);
+    CHECK(&roamers.first->actor == stone && stone->scene == next && stone->script == number("STONE_SCRIPT_LIES"));
+    CHECK(dgx_ge_actor_x(stone) < ROOM_COLS * CELL && dgx_ge_actor_y(stone) >= 2 * CELL - 1 && dgx_ge_actor_y(stone) <= 2 * CELL);
+    dgx_ge_roamers_destroy(&roamers);
+    dgx_ge_scene_destroy(&scene);
+    dgx_ge_frame_destroy(&frame);
+    dgx_screen_destroy(&display);
+    dgx_ge_things_destroy(&things);
+    dgx_ge_world_destroy(&world);
+    dgx_ge_rooms_destroy(&rooms);
+}
+
 /* a trap that snaps rouses the knight, and the rules of the map lead away; with nobody under the names, nothing */
 static void by_name(void)
 {
@@ -336,6 +375,7 @@ int main(int argc, char **argv)
     sensing();
     led();
     falling(&tiles);
+    through_rooms(&tiles);
     by_name();
     talking();
     CHECK(errors == 0);

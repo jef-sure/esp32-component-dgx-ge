@@ -196,7 +196,7 @@ int main(int argc, char **argv)
     dgx_ge_links_t links;
     CHECK(lb && dgx_ge_links_open(&links, lb, n) && links.count == 5);
     dgx_ge_cells_t lives;
-    CHECK(dgx_ge_cells_init(&lives, &kinds, 8, &(dgx_ge_cells_io_t){get, set, NULL, NULL, 13, NULL}));
+    CHECK(dgx_ge_cells_init(&lives, &kinds, 8, &(dgx_ge_cells_io_t){get, set, NULL, NULL, 13, NULL, NULL}));
     CHECK(dgx_ge_links_fire(&links, dgx_ge_layout_links_of(&l, DGX_GE_LAYOUT_CELL, 1), LAY_EVENT_GO, &lives, life_of, NULL, 0) == 2);
     CHECK(dgx_ge_cells_living(&lives, 8) && dgx_ge_cells_living(&lives, 6) && !dgx_ge_cells_living(&lives, 3) && lives.lives[0].cell == 8 &&
           lives.lives[0].own[0] == 5);

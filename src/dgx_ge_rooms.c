@@ -443,11 +443,17 @@ static void life_sounds(uint16_t cell, int sound, uint32_t at_ms, void *ctx)
     if (r->sound) r->sound(r, cell, sound, at_ms, r->ctx);
 }
 
+static void life_says(uint16_t cell, dgx_ge_actor_t *life, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx)
+{
+    dgx_ge_rooms_t *r = ctx;
+    if (r->said) r->said(r, cell, life, what, value, at_ms, r->ctx);
+}
+
 bool dgx_ge_rooms_lives(dgx_ge_rooms_t *r, dgx_ge_kinds_t *kinds, int capacity)
 {
     dgx_ge_cells_free(&r->lives);
     const bool good = dgx_ge_cells_init(&r->lives, kinds, capacity,
-                                        &(dgx_ge_cells_io_t){life_gets, life_sets, life_signals, r, (uint16_t)(r->count * room_cells(r)), life_sounds});
+                                        &(dgx_ge_cells_io_t){life_gets, life_sets, life_signals, r, (uint16_t)(r->count * room_cells(r)), life_sounds, life_says});
     r->lives.map    = r->map < 0 ? 0 : (uint8_t)r->map;
     return good;
 }
@@ -501,6 +507,9 @@ static int32_t asks(void *ctx, dgx_ge_ask_rooms_t what, int32_t a, int32_t b, in
     case DGX_GE_ASK_CELL_FLOOR: return dgx_ge_rooms_floor(r, a);
     case DGX_GE_ASK_SCENE_SHOWN: return dgx_ge_rooms_number(r, r->scene);
     case DGX_GE_ASK_SCENE_BESIDE: return dgx_ge_rooms_number(r, dgx_ge_graph_side(r->graph, dgx_ge_rooms_numbered(r, a), b));
+    case DGX_GE_ASK_SCENE_NUMBER: return dgx_ge_rooms_number(r, a);
+    case DGX_GE_ASK_SCENE_NUMBERED: return dgx_ge_rooms_numbered(r, a);
+    case DGX_GE_ASK_CELL_SCENE: return dgx_ge_rooms_scene(r, a, NULL, NULL);
     }
     return 0;
 }

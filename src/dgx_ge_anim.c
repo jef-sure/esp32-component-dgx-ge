@@ -16,7 +16,7 @@
 #define USE_BACK (1u << 31)
 
 /* The numbers of the step being said (tell cell, press, clear, appear): read by the game in its say, through dgx_ge_anim_said. */
-static int32_t said_args[4];
+static int32_t said_args[DGX_GE_SAID];
 /* The thing the release being said has let go of, for dgx_ge_anim_said_thing. */
 static dgx_ge_actor_t *said_thing;
 
@@ -89,7 +89,7 @@ dgx_ge_actor_t *dgx_ge_anim_said_thing(void)
 
 int32_t dgx_ge_anim_said(int i)
 {
-    return i >= 0 && i < 4 ? said_args[i] : 0;
+    return i >= 0 && i < DGX_GE_SAID ? said_args[i] : 0;
 }
 
 bool dgx_ge_anim_said_sound(const fm_synth_output_t *out, dgx_ge_anim_say_t what, uint8_t value)
@@ -1060,9 +1060,9 @@ DGX_GE_STEP bool dgx_ge_actor_tcl_say(dgx_ge_actor_t *a, dgx_ge_anim_say_t what,
     return now_waiting(a) > waited && take_now(a, false);
 }
 
-bool dgx_ge_actor_tcl_say_with(dgx_ge_actor_t *a, dgx_ge_anim_say_t what, uint8_t value, const int32_t said[4])
+bool dgx_ge_actor_tcl_say_with(dgx_ge_actor_t *a, dgx_ge_anim_say_t what, uint8_t value, const int32_t said[DGX_GE_SAID])
 {
-    int32_t was[4];
+    int32_t was[DGX_GE_SAID];
     memcpy(was, said_args, sizeof was);
     memcpy(said_args, said, sizeof said_args);
     const bool led = dgx_ge_actor_tcl_say(a, what, value);
@@ -1072,13 +1072,13 @@ bool dgx_ge_actor_tcl_say_with(dgx_ge_actor_t *a, dgx_ge_anim_say_t what, uint8_
 
 bool dgx_ge_actor_tcl_tint(dgx_ge_actor_t *a, uint8_t layer, int32_t rgb, int32_t amount)
 {
-    const int32_t said[4] = {rgb < 0 ? 0 : rgb > 0xFFFFFF ? 0xFFFFFF : rgb, amount < 0 ? 0 : amount > 255 ? 255 : amount};
+    const int32_t said[DGX_GE_SAID] = {rgb < 0 ? 0 : rgb > 0xFFFFFF ? 0xFFFFFF : rgb, amount < 0 ? 0 : amount > 255 ? 255 : amount};
     return dgx_ge_actor_tcl_say_with(a, DGX_GE_ANIM_TINT, layer, said);
 }
 
-bool dgx_ge_actor_tcl_appear(dgx_ge_actor_t *a, uint16_t kind, uint8_t event, float x, float y, bool left, dgx_tcl_call_t *call, dgx_tcl_list_t with)
+bool dgx_ge_actor_tcl_appear(dgx_ge_actor_t *a, uint16_t kind, uint8_t event, float x, float y, bool left, int scene, dgx_tcl_call_t *call, dgx_tcl_list_t with)
 {
-    const int32_t said[4] = {(int32_t)lroundf(x), (int32_t)lroundf(y), kind, left};
+    const int32_t said[DGX_GE_SAID] = {(int32_t)lroundf(x), (int32_t)lroundf(y), kind, left, scene};
     const with_t  was     = said_with;
     said_with             = (with_t){.call = call, .words = with};
     const bool led        = dgx_ge_actor_tcl_say_with(a, DGX_GE_ANIM_APPEAR, event, said);
@@ -1208,6 +1208,7 @@ DGX_GE_STEP void dgx_ge_actor_start(dgx_ge_actor_t *actor, const dgx_ge_anim_t *
     memset(actor, 0, sizeof(*actor));
     actor->anim     = anim;
     actor->image    = -1;
+    actor->scene    = -1;
     actor->x        = x * 256;
     actor->y        = y * 256;
     actor->due_ms   = now_ms;
@@ -1579,10 +1580,10 @@ DGX_GE_STEP void dgx_ge_actor_tcl_use(dgx_ge_actor_t *a, uint32_t keys)
 DGX_GE_STEP void dgx_ge_actor_tcl_keys_say(dgx_ge_actor_t *a, dgx_ge_anim_say_t what, uint8_t value, int32_t said)
 {
     const control_t *c = controlling;
-    int32_t          was[4];
+    int32_t          was[DGX_GE_SAID];
     if (!c->say) return;
     memcpy(was, said_args, sizeof was);
-    memcpy(said_args, (int32_t[4]){said}, sizeof said_args);
+    memcpy(said_args, (int32_t[DGX_GE_SAID]){said}, sizeof said_args);
     c->say(a, what, value, c->now_ms, c->ctx);
     memcpy(said_args, was, sizeof said_args);
 }

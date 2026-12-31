@@ -71,8 +71,10 @@ void dgx_ge_things_destroy(dgx_ge_things_t *t)
     t->capacity = 0;
 }
 
+/* What it stands on, and the scene its script is told it is in: that of its place. */
 static void ground(const dgx_ge_things_t *t, dgx_ge_thing_t *p)
 {
+    p->actor.scene   = (int16_t)p->scene;
     p->actor.terrain = p->actor.holder || !t->terrain ? NULL : t->terrain(p->scene, t->ctx);
 }
 
@@ -156,7 +158,8 @@ static bool leave(dgx_ge_things_t *t, dgx_ge_thing_t *p)
         if (!t->leaves(&scene, dgx_ge_actor_x(&p->actor), dgx_ge_actor_y(&p->actor), &dx, &dy, t->ctx)) return false;
         if (scene == p->scene && !dx && !dy) return true;
         dgx_ge_actor_shift(&p->actor, -dx, -dy);
-        p->scene = (uint16_t)scene;
+        p->scene       = (uint16_t)scene;
+        p->actor.scene = (int16_t)scene;
     }
     return true;
 }

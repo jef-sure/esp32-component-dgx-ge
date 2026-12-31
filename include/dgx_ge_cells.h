@@ -74,6 +74,8 @@ typedef struct {
     void *ctx;
     uint16_t cells; /* how many cells the game has: a life of a cell past them is none (an event, a timer, a load); 0: not said */
     void (*sound)(uint16_t cell, int sound, uint32_t at_ms, void *ctx);      /* a sound of its script (the game: heard there?); NULL: none */
+    /* what else its script says but of timers (appear, cell tell, send), by the actor it is while it plays; NULL: not heard */
+    void (*says)(uint16_t cell, dgx_ge_actor_t *life, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx);
 } dgx_ge_cells_io_t;
 
 typedef struct {

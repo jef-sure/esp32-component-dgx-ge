@@ -294,12 +294,20 @@ command cell floor {c int}
 # the room shown, -1 none; the one beside a room by a side of it, -1 none
 command scene shown
 command scene beside {room int} {by enum left right up down}
+# the cell whose life this script is, -1 it is no life of a cell; the room this actor is in, a life that of its cell, -1
+# none, or one that has not been said
+command cell here
+command scene here
 
 # Another actor of a kind appears and is sent e. x y is a point of the scene, not a way from this actor, rounded to
 # whole points; -left, it faces left. -with {name number ...} gives params of its kind by their names, whole numbers:
 # -with [list hp $n]. A name its kind has not is passed by, and the log says so once. Where the new actor lives is the
-# game's to say.
-command appear {k kind} {e event} {x float} {y float} {-left} {-with list {}}
+# game's to say. -in, the room it is in, by its number; without it, that of this actor.
+command appear {k kind} {e event} {x float} {y float} {-left} {-with list {}} {-in int -2147483648}
+# This actor goes into another room, its point moved by so many points, right and down whichever way it faces: over the edge
+# down, [scene beside [scene here] down] 0 and less the height of a room. A room there is none of is out of the map: it goes
+# on there, with nothing solid round it. Of an actor of a map (dgx_ge_roamers.h); for another it is the game's to do.
+command scene enter {room int} {dx int 0} {dy int 0}
 # the game takes this actor away; its script goes on until it does
 command vanish
 

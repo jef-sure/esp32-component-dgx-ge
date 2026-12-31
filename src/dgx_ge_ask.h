@@ -47,12 +47,23 @@ typedef enum {
     DGX_GE_ASK_CELL_FLOOR,
     DGX_GE_ASK_SCENE_SHOWN,
     DGX_GE_ASK_SCENE_BESIDE,
+    DGX_GE_ASK_SCENE_NUMBER,   /* of a scene of the graph: the number of its room; -1 */
+    DGX_GE_ASK_SCENE_NUMBERED, /* and back */
+    DGX_GE_ASK_CELL_SCENE,     /* the scene of the graph a cell is in; -1 */
 } dgx_ge_ask_rooms_t;
 typedef struct {
     int32_t (*asks)(void *ctx, dgx_ge_ask_rooms_t what, int32_t a, int32_t b, int32_t c);
     void *ctx;
 } dgx_ge_ask_rooms_of_t;
 extern dgx_ge_ask_rooms_of_t dgx_ge_ask_rooms;
+
+/* The lives of cells being played now, the innermost first: the actor each is for the time, and its cell (cell here). */
+typedef struct dgx_ge_ask_life {
+    const dgx_ge_actor_t         *actor;
+    int                           cell;
+    const struct dgx_ge_ask_life *outer;
+} dgx_ge_ask_life_t;
+extern const dgx_ge_ask_life_t *dgx_ge_ask_lives;
 
 /* The arrow forward of an actor as it faces now in the scene (DGX_GE_KEY_*), or back; NULL: 0. */
 uint32_t dgx_ge_ask_arrow(const dgx_ge_actor_t *who, bool back);

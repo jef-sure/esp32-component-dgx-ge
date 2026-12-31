@@ -1294,7 +1294,8 @@ A script does not call the game's C. It says something, and the game's function
 | `music play theme -fade 500`, `music stop`, `music volume 30 -fade 500` | `DGX_GE_ANIM_MUSIC`, `DGX_GE_ANIM_MUSIC_LEVEL` | the music. `[music playing]` is the one playing, -1 none |
 | `timer start fuse`, `stop`, `hold`, `go` | `DGX_GE_ANIM_TIMER_…` | a timer the pack describes; when it goes off, it sends the actor its event. `[timer ms fuse]` is how long it has been going, ms, -1 when it is not |
 | `tint 2 0xFFFFFF 200` | `DGX_GE_ANIM_TINT` | the whole picture tinted: a layer from 0 to 2, a color, how much of it, 0 none |
-| `appear SPARK flies $x $y` | `DGX_GE_ANIM_APPEAR` | a new actor of a kind, at a point of the scene, sent an event. `-left` makes it face left, `-with {hp 5}` gives it params |
+| `appear SPARK flies $x $y` | `DGX_GE_ANIM_APPEAR` | a new actor of a kind, at a point of the scene, sent an event. `-left` makes it face left, `-with {hp 5}` gives it params, `-in $room` puts it into another room (section 15) |
+| `scene enter $room` | `DGX_GE_ANIM_ENTER` | this actor goes into another room (section 15) |
 | `vanish` | `DGX_GE_ANIM_VANISH` | take this actor away |
 | `release`, `shoot` | `DGX_GE_ANIM_RELEASE`, `DGX_GE_ANIM_SHOOT` | section 10 |
 | `send strike -to knight` | `DGX_GE_ANIM_SEND` | an event for another, by a name the pack gives |
@@ -1493,6 +1494,8 @@ if {![cell floor $ahead]} {flip}
 | --- | --- |
 | `[scene shown]` | the room on the display, by its number in the map; -1 none |
 | `[scene beside $room left]` | the room on that side of it: `left`, `right`, `up`, `down`; -1 none |
+| `[scene here]` | the room the actor of this script is in; in the life of a cell, the room of the cell. -1: in none, or the game has not told it |
+| `[cell here]` | the cell whose life this is; -1 in the script of an actor |
 | `[cell at $room 3 1]` | the number of the cell in that column and row of the room, from 0; -1 beyond the map |
 | `[cell tile $c]`, `[cell mod $c]` | the tile in a cell and its modifier; beyond the map both are 0 |
 | `[cell floor $c]` | is there a floor in it to stand on |
@@ -1535,6 +1538,64 @@ on unfloored lies flies now
 ```
 
 Shards would `vanish` instead. A kind with no line for the event stays where it is.
+
+### Actors that go through the rooms
+
+The loose floor of the example is gone at once. To see it fall, let an actor appear in its place. The
+life of the cell does it, with these lines for its `set tile 0`:
+
+<!-- steps -->
+```tcl
+set tile 0
+set at [expr {[cell here] % 30}]                              ;# which cell of its room, of 10 x 3
+appear PLATE falls [expr {$at % 10 * 32 + 16}] [expr {$at / 10 * 64 + 63}]
+```
+
+Such an actor lives on in rooms nobody looks at, and goes from one to another, if the
+game has them (`dgx_ge_roamers.h`, [overview-en.md, 2.10](overview-en.md#210-a-living-world)).
+This one falls to the first floor under it and breaks there. If that floor is a loose
+one too, it is told `trodden`, shakes, and falls in its turn:
+
+<!-- file PLATE.tcl -->
+```tcl
+enum event falls lands trodden
+
+oo::class create PLATE {
+    variable x y
+
+    method waits {} {hold}
+
+    method drops {} {
+        contact on lands
+        accel 0 800
+        while {1} {frame STONE_FLIES 20}
+    }
+
+    method breaks {} {
+        cell tell [cell at [scene here] [expr {$x / 32}] [expr {$y / 64}]] trodden
+        velocity 0 0
+        accel 0 0
+        frame STONE_LIES 200
+        vanish
+        hold
+    }
+}
+
+on falls waits drops now
+on lands drops breaks now
+```
+
+The room below is found by the engine as the actor crosses the edge, when the game has
+said so. An actor may also go by its script, through a door or a pipe:
+
+| Command | What it does |
+| --- | --- |
+| `scene enter $room` | goes into that room and stays at the same point of it; `scene enter $room 0 -192` moves the point as well, here up by the height of a room |
+| `appear BAT flies 40 20 -in $room` | the new actor appears in that room; without `-in`, in the room of this one |
+
+A room the map has not got, such as the -1 of `scene beside`, is out of the map: the
+actor goes on there with nothing solid around it. If it has no use there, its script
+ends it with `vanish`.
 
 ## 16. Tiles by a formula
 
