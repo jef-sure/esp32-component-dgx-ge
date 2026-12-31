@@ -1,6 +1,6 @@
 # Changes
 
-## 0.9.3 - not released yet
+## 0.9.3 - 2026-12-31
 
 A pack made for 0.9.2 goes on working.
 
