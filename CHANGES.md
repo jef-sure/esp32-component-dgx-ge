@@ -1,6 +1,6 @@
 # Changes
 
-## 0.9.5 - not released yet
+## 0.9.5 - 2027-01-01
 
 The pack has to be made again: the command `contact watch` has new words, and scripts that
 use it, compiled before, are refused by name in the log. A build that makes the pack itself
