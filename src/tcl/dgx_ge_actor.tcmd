@@ -210,10 +210,11 @@ command contact off
 # sides of the scene; beside is left or right; front and back are by the way it faces. With -first, 1..255, which
 # needs -off, -off is sent at once when nothing is within so many points as the watch begins. Two masks may be watched
 # at a time (DGX_GE_ANIM_CONTACTS); a third is not, and the log says so once. Of what the mask touches -only takes the tiles
-# of these numbers, 8 at most, with {} all, and -row those of the row of cells the actor stands in; both need a game that
-# gives touch below. Those not taken are still there: a point inside one touches nothing beside it.
+# of these numbers, 8 at most, with {} all, -except all but these, 8 at most, and -row those of the row of cells the actor
+# stands in; they need a game that gives touch below. -only and -except are not for one watch. Those not taken are still
+# there: a point inside one touches nothing beside it.
 command contact watch {m mask} {side enum inside below above left right beside front back any} {-within int 1} \
-    {-on event -1} {-off event -1} {-first int -1} {-only list {}} {-row}
+    {-on event -1} {-off event -1} {-first int -1} {-only list {}} {-except list {}} {-row}
 command contact unwatch {m mask}
 
 # What a mask touches now, in a game that gives it (dgx_ge_touch.h; the rooms of a map do by one call); an error in one that
@@ -233,12 +234,14 @@ command touch get {n int} {what enum column row cell tile side left right top bo
 command touch mask {m mask} {edge enum left right top bottom}
 # How many points are between the mask and the nearest solid on a side: 0, it touches it or is in it, -1, there is none
 # within so many, counted as in touch look. left, right, above and below are sides of the scene. -only, the numbers of the
-# tiles that count, 8 at most; with {} all do. Those that do not are still there: a point inside one touches nothing beside.
-command touch gap {m mask} {toward enum below above left right front back} {-within int 64} {-dx int 0} {-dy int 0} {-only list {}}
+# tiles that count, 8 at most; with {} all do. -except in its place: all count but these. Those that do not are still there:
+# a point inside one touches nothing beside it.
+command touch gap {m mask} {toward enum below above left right front back} {-within int 64} {-dx int 0} {-dy int 0} \
+    {-only list {}} {-except list {}}
 # How many points to the right, to the left below 0, take the mask out of what it is in, by the nearer way or the one
-# named; 0, it is in nothing, or no way out is within so many.
+# named; 0, it is in nothing, or no way out is within so many. -only and -except are as in touch gap.
 enum way {near 0} {left 1} {right 2}
-command touch out {m mask} {by way 0} {-within int 32} {-only list {}}
+command touch out {m mask} {by way 0} {-within int 32} {-only list {}} {-except list {}}
 
 # What the mask m does when it meets one of the masks on of another actor: -damage, -32768..32767, taken off that one,
 # and -event sent to it; -recoil, an event too, is sent to this actor. The hits said in one step go together, 4 at

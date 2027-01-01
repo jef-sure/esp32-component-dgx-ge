@@ -59,8 +59,8 @@ DGX_GE_STEP bool dgx_ge_grid_standing(const dgx_ge_actor_t *a, int32_t x, int32_
 DGX_GE_STEP static bool counts(const dgx_ge_only_t *only, int tile)
 {
     for (int i = 0; i < only->count; ++i)
-        if (only->tiles[i] == tile) return true;
-    return !only->count;
+        if (only->tiles[i] == tile) return !only->except;
+    return only->except || !only->count;
 }
 
 /* where the actor put at x, y stands, with this mask alone; false: nowhere anything is known to be solid, or it has no body */
@@ -251,7 +251,9 @@ static int keep_list(const dgx_ge_only_t *only)
 {
     if (!only->count) return 0;
     for (int i = 0; i < lists.count; ++i)
-        if (lists.kept[i].count == only->count && !memcmp(lists.kept[i].tiles, only->tiles, only->count * sizeof(only->tiles[0]))) return i + 1;
+        if (lists.kept[i].count == only->count && lists.kept[i].except == only->except &&
+            !memcmp(lists.kept[i].tiles, only->tiles, only->count * sizeof(only->tiles[0])))
+            return i + 1;
     if (lists.count == DGX_GE_ONLY_LISTS) return -1;
     lists.kept[lists.count] = *only;
     return ++lists.count;

@@ -19,10 +19,12 @@ oo::class create WATCHER {
         hold
     }
 
-    # to the right, till its body does
+    # to the right, till its body does; all but the tiles -i and q if i is below 0
     method right {} {
         frame BOX 1
-        if {$i} {
+        if {$i < 0} {
+            contact watch BODY front -on met -off left -except [list [expr {-$i}] $q]
+        } elseif {$i} {
             contact watch BODY front -on met -off left -only [list $i $q]
         } else {
             contact watch BODY front -on met -off left

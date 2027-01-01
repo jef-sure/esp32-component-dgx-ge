@@ -21,7 +21,7 @@ extern "C" {
  * Nothing of this is in a game that does not ask: there the commands are an error of the script.
  *
  * Memory, for the whole game, about 640 bytes: the touches of the last look, DGX_GE_TOUCHES of them, and the lists of tiles
- * that contact watch -only has been given, DGX_GE_ONLY_LISTS different ones, each kept once, for good.
+ * that contact watch -only and -except have been given, DGX_GE_ONLY_LISTS different ones, each kept once, for good.
  */
 #define DGX_GE_TOUCHES    12 /* kept of one look; the rest are dropped, and the log says so once */
 #define DGX_GE_ONLY_LISTS 16

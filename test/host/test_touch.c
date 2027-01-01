@@ -315,6 +315,9 @@ static void gaps(void)
     a = stand(1, 11, 15, false, 0);
     CHECK(gap(&a, (gap_t){BODY, G_RIGHT, 64, 0, 0, FLOOR, POST}) == -1 && gap(&a, (gap_t){BODY, G_RIGHT, 64, 0, 0, POST, WALL}) == 10);
     CHECK(gap(&a, (gap_t){BODY, G_BELOW, 64, 0, 0, FLOOR, FLOOR}) == 0 && gap(&a, (gap_t){BODY, G_BELOW, 64, 0, 0, WALL, WALL}) == -1);
+    /* all but such tiles */
+    CHECK(gap(&a, (gap_t){BODY, G_RIGHT, 64, 0, 0, -FLOOR, POST}) == 10 && gap(&a, (gap_t){BODY, G_RIGHT, 64, 0, 0, -POST, WALL}) == -1);
+    CHECK(gap(&a, (gap_t){BODY, G_BELOW, 64, 0, 0, -FLOOR, FLOOR}) == -1 && gap(&a, (gap_t){BODY, G_BELOW, 64, 0, 0, -WALL, WALL}) == 0);
     /* the nearer of two */
     dgx_ge_rooms_put(&rooms, CELL(1, 2, 1), POST, 0);
     CHECK(gap(&a, (gap_t){BODY, G_RIGHT, 64}) == 5 && gap(&a, (gap_t){BODY, G_RIGHT, 64, 0, 0, WALL, WALL}) == 10);
@@ -358,6 +361,7 @@ static void outs(void)
     /* only such tiles: a cloth and the wall behind it */
     a = stand(1, 23, 15, false, 0);
     CHECK(out(&a, BODY, NEAR, 32, 0, 0) == -10 && out(&a, BODY, NEAR, 32, WALL, WALL) == -2 && out(&a, BODY, NEAR, 32, FLOOR, FLOOR) == 0);
+    CHECK(out(&a, BODY, NEAR, 32, -CLOTH, CLOTH) == -2 && out(&a, BODY, NEAR, 32, -CLOTH, WALL) == 0);
     dgx_ge_rooms_put(&rooms, CELL(1, 2, 1), 0, 0);
 
     /* in words, with nothing said */
@@ -377,6 +381,9 @@ static void outs(void)
     a = stand(1, 23, 15, false, 0);
     a.params[0] = a.params[7] = UNANSWERED;
     CHECK(told(&a, TC_EVENT_MANY)[7] == 0 && a.params[0] == UNANSWERED); /* eight tiles, not nine */
+    a = stand(1, 23, 15, false, 0);
+    a.params[0] = a.params[7] = UNANSWERED;
+    CHECK(told(&a, TC_EVENT_BOTH)[7] == 0 && a.params[0] == UNANSWERED);
 }
 
 /* ---- watched ---- */
@@ -405,6 +412,9 @@ static void watches(void)
     CHECK(watched(4, 2, TC_EVENT_FALLS, WALL, POST, &at_x, &at_y) == 0 && MET(4, 2, TC_EVENT_FALLS, WALL, FLOOR, 4, 15));
     dgx_ge_rooms_put(&rooms, CELL(1, 1, 1), POST, 0);
     CHECK(MET(3, 15, TC_EVENT_GOES, 0, 0, 8, 15) && MET(3, 15, TC_EVENT_GOES, WALL, FLOOR, 21, 15));
+    /* all but such tiles; the same tiles of the two words are two lists */
+    CHECK(MET(3, 15, TC_EVENT_GOES, -POST, FLOOR, 21, 15) && MET(3, 15, TC_EVENT_GOES, -WALL, FLOOR, 8, 15));
+    CHECK(watched(3, 15, TC_EVENT_GOES, -WALL, POST, &at_x, &at_y) == 0 && MET(3, 15, TC_EVENT_GOES, WALL, POST, 8, 15));
     /* begun anew for other tiles, touching already: no event */
     CHECK(watched(8, 15, TC_EVENT_AGAIN, WALL, POST, &at_x, &at_y) == 0);
     dgx_ge_rooms_put(&rooms, CELL(1, 1, 1), 0, 0);
@@ -531,7 +541,7 @@ static void many_lists(void)
         dgx_ge_actor_advance(&a, 0, NULL, NULL);
         dgx_ge_actor_event(&a, TC_EVENT_LISTS, 0, NULL, NULL);
         dgx_ge_actor_advance(&a, 0, NULL, NULL);
-        CHECK(a.params[1] > 0 && a.params[1] == DGX_GE_ONLY_LISTS - 6); /* six are of the lines above */
+        CHECK(a.params[1] > 0 && a.params[1] == DGX_GE_ONLY_LISTS - 9); /* nine are of the lines above */
     }
     CHECK(MET(3, 15, TC_EVENT_GOES, WALL, WALL, 21, 15));
 }

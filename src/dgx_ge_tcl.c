@@ -498,11 +498,19 @@ DGX_GE_STEP static uint8_t sides_of(dgx_ge_tcl_side_t side)
     return DGX_GE_TOUCH_INSIDE | DGX_GE_TOUCH_BELOW | DGX_GE_TOUCH_ABOVE | DGX_GE_TOUCH_LEFT | DGX_GE_TOUCH_RIGHT;
 }
 
-/* the numbers of the tiles that count, of -only; false, the error of Tcl set, there are too many or they are none */
-DGX_GE_STEP static bool only_of(dgx_tcl_call_t *call, const char *name, dgx_tcl_list_t list, dgx_ge_only_t *only)
+/* the numbers of the tiles that count, of -only, or that do not, of -except, by the names of the two in a mistake; false, the error
+ * of Tcl set, there are too many, they are none or both are given */
+DGX_GE_STEP static bool only_of(dgx_tcl_call_t *call, const char *only_name, const char *except_name, dgx_tcl_list_t these, dgx_tcl_list_t but, dgx_ge_only_t *only)
 {
-    const size_t n = dgx_tcl_list_count(list);
-    *only          = (dgx_ge_only_t){0};
+    const bool           except = dgx_tcl_list_count(but) > 0;
+    const dgx_tcl_list_t list   = except ? but : these;
+    const char *const    name   = except ? except_name : only_name;
+    const size_t         n      = dgx_tcl_list_count(list);
+    *only                       = (dgx_ge_only_t){.except = except};
+    if (except && dgx_tcl_list_count(these)) {
+        dgx_tcl_errorf(call, "%s: -only is given too", name);
+        return false;
+    }
     if (n > DGX_GE_ONLY_TILES) {
         dgx_tcl_errorf(call, "%s: %d tiles, %d at most", name, (int)n, DGX_GE_ONLY_TILES);
         return false;
@@ -516,7 +524,7 @@ DGX_GE_STEP static bool only_of(dgx_tcl_call_t *call, const char *name, dgx_tcl_
 }
 
 DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_contact_watch(dgx_tcl_call_t *call, int32_t m, dgx_ge_tcl_side_t side, int32_t reach, int32_t on, int32_t off, int32_t first,
-                                                      dgx_tcl_list_t only, bool row)
+                                                      dgx_tcl_list_t only, dgx_tcl_list_t except, bool row)
 {
     static const char name[] = "contact watch";
     int32_t           on_event, off_event;
@@ -526,13 +534,14 @@ DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_contact_watch(dgx_tcl_call_t *call, int3
     if (!begins(call, name, &end)) return end;
     if (!within(call, "contact watch: mask", m, 0, 15) || !within(call, "contact watch: -within", reach, 0, 255) ||
         (first != -1 && !within(call, "contact watch: -first", first, 1, 255)) || !named_event(call, "contact watch: -on", on, &on_event) ||
-        !named_event(call, "contact watch: -off", off, &off_event) || !only_of(call, "contact watch: -only", only, &tiles))
+        !named_event(call, "contact watch: -off", off, &off_event) || !only_of(call, "contact watch: -only", "contact watch: -except", only, except, &tiles))
         return DGX_TCL_ERROR;
     if (on_event < 0 && off_event < 0) return dgx_tcl_errorf(call, "%s: no event, neither -on nor -off", name);
     if (first != -1 && off_event < 0) return dgx_tcl_errorf(call, "%s: -first with no -off", name);
-    if ((tiles.count || row) && !dgx_ge_ask_touch) return dgx_tcl_errorf(call, "%s: %s: the game has not given the scripts what is solid", name, row ? "-row" : "-only");
+    const char *const which = tiles.except ? "-except" : "-only";
+    if ((tiles.count || row) && !dgx_ge_ask_touch) return dgx_tcl_errorf(call, "%s: %s: the game has not given the scripts what is solid", name, row ? "-row" : which);
     const int list = tiles.count ? dgx_ge_ask_touch->keep(&tiles) : 0;
-    if (list < 0) return dgx_tcl_errorf(call, "%s: -only: more than %d different lists of tiles in a game (DGX_GE_ONLY_LISTS)", name, DGX_GE_ONLY_LISTS);
+    if (list < 0) return dgx_tcl_errorf(call, "%s: %s: more than %d different lists of tiles in a game (DGX_GE_ONLY_LISTS)", name, which, DGX_GE_ONLY_LISTS);
     dgx_ge_actor_tcl_watch(call->owner, (uint8_t)m, (uint8_t)(sides_of(side) | (row ? 128 : 0)), (uint8_t)reach, (uint8_t)on_event, (uint8_t)off_event,
                            first == -1 ? 0 : (uint8_t)first, (uint8_t)list);
     return DGX_TCL_OK;
@@ -606,13 +615,14 @@ dgx_tcl_status_t dgx_ge_tcl_touch_mask(dgx_tcl_call_t *call, int32_t m, dgx_ge_t
     return dgx_tcl_return_int(call, dgx_ge_ask_touch->mask_edge(call->owner, m, (dgx_ge_ask_edge_t)edge));
 }
 
-dgx_tcl_status_t dgx_ge_tcl_touch_gap(dgx_tcl_call_t *call, int32_t m, dgx_ge_tcl_toward_t toward, int32_t reach, int32_t dx, int32_t dy, dgx_tcl_list_t only)
+dgx_tcl_status_t dgx_ge_tcl_touch_gap(dgx_tcl_call_t *call, int32_t m, dgx_ge_tcl_toward_t toward, int32_t reach, int32_t dx, int32_t dy, dgx_tcl_list_t only,
+                                      dgx_tcl_list_t except)
 {
     dgx_ge_only_t tiles;
     unsigned      side = 0;
     if (!may_touch(call, "touch gap") || !within(call, "touch gap: mask", m, 0, 15) || !within(call, "touch gap: -within", reach, 0, 255) ||
         !within(call, "touch gap: -dx", dx, INT16_MIN, INT16_MAX) || !within(call, "touch gap: -dy", dy, INT16_MIN, INT16_MAX) ||
-        !only_of(call, "touch gap: -only", only, &tiles))
+        !only_of(call, "touch gap: -only", "touch gap: -except", only, except, &tiles))
         return DGX_TCL_ERROR;
     switch (toward) {
     case DGX_GE_TCL_TOWARD_BELOW: side = DGX_GE_TOUCH_BELOW; break;
@@ -625,11 +635,11 @@ dgx_tcl_status_t dgx_ge_tcl_touch_gap(dgx_tcl_call_t *call, int32_t m, dgx_ge_tc
     return dgx_tcl_return_int(call, dgx_ge_ask_touch->gap(call->owner, m, side, reach, dx, dy, &tiles));
 }
 
-dgx_tcl_status_t dgx_ge_tcl_touch_out(dgx_tcl_call_t *call, int32_t m, int32_t way, int32_t most, dgx_tcl_list_t only)
+dgx_tcl_status_t dgx_ge_tcl_touch_out(dgx_tcl_call_t *call, int32_t m, int32_t way, int32_t most, dgx_tcl_list_t only, dgx_tcl_list_t except)
 {
     dgx_ge_only_t tiles;
     if (!may_touch(call, "touch out") || !within(call, "touch out: mask", m, 0, 15) || !within(call, "touch out: way", way, 0, 2) ||
-        !within(call, "touch out: -within", most, 0, 255) || !only_of(call, "touch out: -only", only, &tiles))
+        !within(call, "touch out: -within", most, 0, 255) || !only_of(call, "touch out: -only", "touch out: -except", only, except, &tiles))
         return DGX_TCL_ERROR;
     return dgx_tcl_return_int(call, dgx_ge_ask_touch->out(call->owner, m, way == DGX_GE_TCL_WAY_LEFT ? -1 : way == DGX_GE_TCL_WAY_RIGHT, most, &tiles));
 }

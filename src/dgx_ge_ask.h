@@ -69,9 +69,10 @@ typedef enum {
     DGX_GE_ASK_TOUCHED_SIDE, /* one DGX_GE_TOUCH_* */
     DGX_GE_ASK_TOUCHED_AT,   /* and on: the edges of where the mask touches, then those of the body touched */
 } dgx_ge_ask_touched_t;
-/* The tiles alone that count (-only), by their numbers; count 0: every one. */
+/* The tiles alone that count (-only), by their numbers, or all but these (-except); count 0: every one. */
 typedef struct {
-    uint16_t count;
+    uint8_t  count;
+    bool     except;
     uint16_t tiles[DGX_GE_ONLY_TILES];
 } dgx_ge_only_t;
 typedef struct {

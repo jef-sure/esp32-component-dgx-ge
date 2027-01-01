@@ -1,5 +1,5 @@
 # feels what is solid about the masks of its picture: the test writes what to ask into its params, and reads the answers there
-enum event asks plain named edges late bared stands gaps outs brief many
+enum event asks plain named edges late bared stands gaps outs brief many both
 const SIDE 4
 
 oo::class create FEELER {
@@ -65,17 +65,26 @@ oo::class create FEELER {
         goto rest
     }
 
-    # how far what is solid is on the side numbered s, only tiles i and q if i is one
+    # how far what is solid is on the side numbered s, only tiles i and q if i is one, all but -i and q if it is below 0
     method gap {} {
         if {$i} {set only [list $i $q]} else {set only {}}
-        set r [touch gap $m [lindex {below above left right front back} $s] -within $within -dx $ahead -dy $down -only $only]
+        set side [lindex {below above left right front back} $s]
+        if {$i < 0} {
+            set r [touch gap $m $side -within $within -dx $ahead -dy $down -except [list [expr {-$i}] $q]]
+        } else {
+            set r [touch gap $m $side -within $within -dx $ahead -dy $down -only $only]
+        }
         goto rest
     }
 
     # how far to go out of it, by the way numbered s
     method out {} {
         if {$i} {set only [list $i $q]} else {set only {}}
-        set r [touch out $m $s -within $within -only $only]
+        if {$i < 0} {
+            set r [touch out $m $s -within $within -except [list [expr {-$i}] $q]]
+        } else {
+            set r [touch out $m $s -within $within -only $only]
+        }
         goto rest
     }
 
@@ -92,6 +101,13 @@ oo::class create FEELER {
     method crowded {} {
         set r [touch gap BODY right -only {1 2 3 4 5 6 7 8}]
         set m [touch gap BODY right -only {1 2 3 4 5 6 7 8 9}]
+        goto rest
+    }
+
+    # all but none is all; these and all but those at once is nothing one may ask
+    method contrary {} {
+        set r [touch gap BODY right -except {}]
+        set m [touch gap BODY right -only 1 -except 2]
         goto rest
     }
 
@@ -121,3 +137,4 @@ on gaps stood gap now
 on outs stood out now
 on brief stood brief now
 on many stood crowded now
+on both stood contrary now

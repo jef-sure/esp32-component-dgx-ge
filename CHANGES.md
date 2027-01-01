@@ -14,7 +14,8 @@ does so. A pack in a partition of its own has to be flashed together with the pr
   edges; `touch mask`, where the mask itself is. A guard turns before the edge of a ledge
   with one line. Chapter 9 of `docs/animation-en.md` has them.
 - `contact watch … -only {tiles} -row`: the event comes from these tiles alone, or from
-  those of the row of cells the actor stands in.
+  those of the row of cells the actor stands in. `-except {tiles}` takes all tiles but
+  these. `touch gap` and `touch out` have `-only` and `-except` too.
 - A game turns this on by one call: `dgx_ge_rooms_touch` for the rooms of a map,
   `dgx_ge_crowd_touch` for a crowd, `dgx_ge_touch_use` and `dgx_ge_grid_standing` for a grid
   of its own (`dgx_ge_touch.h`). A game whose actors have units of their own gives a function

@@ -884,11 +884,14 @@ What was found is kept until the next `touch look` of any actor, 12 things at mo
 read it at once, before a `frame`.
 
 Often only some tiles matter. `-only`, in `touch gap`, `touch out` and `contact watch`,
-gives their numbers, 8 at most. `contact watch` has `-row` too: only the tiles of the row
-of cells the actor stands in, so that a shelf at his head is no wall to him:
+gives their numbers, 8 at most. `-except` is the other way round: all tiles but these, 8
+at most too, as for a door that is solid but should not turn him back. Give one of the two,
+not both. `contact watch` has `-row` too: only the tiles of the row of cells the actor
+stands in, so that a shelf at his head is no wall to him:
 
 ```tcl
 contact watch BODY front -on bumped -only {1 4} -row
+set ahead [touch gap BODY front -except 7]
 ```
 
 The row is the one his point is in, unless the game says another
@@ -906,7 +909,7 @@ curtain.
 Solid here are the bodies of tiles; other actors and the bounds of a crowd are not seen.
 The game has to turn these questions on, by one call in its C
 ([overview-en.md, 2.7](overview-en.md#what-the-game-does-for-its-scripts)). In a game that
-has not they are errors, and so are `-only` and `-row`.
+has not they are errors, and so are `-only`, `-except` and `-row`.
 
 ### Blows
 
