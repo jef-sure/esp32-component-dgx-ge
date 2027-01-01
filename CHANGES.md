@@ -1,5 +1,30 @@
 # Changes
 
+## 0.9.5 - not released yet
+
+The pack has to be made again: the command `contact watch` has new words, and scripts that
+use it, compiled before, are refused by name in the log. A build that makes the pack itself
+does so. A pack in a partition of its own has to be flashed together with the program.
+
+### Added
+
+- Scripts ask what is round a mask of their picture, before they make a step: `touch gap`,
+  how far the nearest wall or floor is; `touch out`, the way out of what the mask is in;
+  `touch look` and `touch get`, every tile it touches, with its cell, its side and its
+  edges; `touch mask`, where the mask itself is. A guard turns before the edge of a ledge
+  with one line. Chapter 9 of `docs/animation-en.md` has them.
+- `contact watch … -only {tiles} -row`: the event comes from these tiles alone, or from
+  those of the row of cells the actor stands in.
+- A game turns this on by one call: `dgx_ge_rooms_touch` for the rooms of a map,
+  `dgx_ge_crowd_touch` for a crowd, `dgx_ge_touch_use` and `dgx_ge_grid_standing` for a grid
+  of its own (`dgx_ge_touch.h`). A game whose actors have units of their own gives a function
+  that tells where their bodies are. A game that calls none of them has none of the code;
+  one that does has about 2 KB on an ESP32, up to 2 KB more for the commands its scripts
+  use, and about 640 bytes of RAM.
+- In the rooms of a map `contact watch` works for the things, for the actors of the map and
+  for the game's own, after `dgx_ge_rooms_touch`. Before, it told nothing there unless the
+  game wrote `sides` of its terrain itself; that goes on working.
+
 ## 0.9.4 - 2026-12-31
 
 The pack has to be made again: the command `appear` has a new word, and scripts that use

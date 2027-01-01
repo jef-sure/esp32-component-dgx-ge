@@ -827,6 +827,79 @@ when there is nothing within 2 points as the watch begins: a walker put in the
 air falls right away. Two masks are watched at a time; a third is not, and the log
 says so.
 
+### What is round a mask
+
+`contact watch` tells the moment of a touch. A script may also ask what is there, before
+it makes a step. A guard walks along his ledge, and turns where the floor ends or a wall is
+near:
+
+<!-- file GUARD.tcl -->
+```tcl
+oo::class create GUARD {
+    method walks {} {
+        while {1} {
+            foreach i {0 1} {
+                frame WALKER_WALK 100 -n $i
+                if {[touch gap FEET below -dx 12 -within 4] < 0 || [touch gap BODY front -within 12] >= 0} {
+                    flip
+                } else {
+                    dx 3
+                }
+            }
+        }
+    }
+}
+```
+
+`touch gap` is how many points there are between a mask and the nearest solid on a side: 0
+when it touches it or is in it, -1 when there is none within the points asked for. With
+`-dx 12` the guard asks as if he stood 12 points further on, so he learns of the gap before
+he is over it. The question is about the picture the actor has now, and before his first
+`frame` he has none, so ask after it.
+
+| Command | What it does |
+| --- | --- |
+| `[touch gap FEET below -within 4]` | points to the nearest solid on a side: `below`, `above`, `left`, `right`, `front`, `back`. `-dx` and `-dy`: as if he stood so many points further forward and down |
+| `[touch out BODY]` | how far to the right to go, to the left below 0, to be out of what the mask is in; 0, it is in nothing, or no way out is near. `[touch out BODY left]` and `right` look one way only. `-within 32`, no farther than that |
+| `[touch look FEET below inside]` | how many things the mask touches on the sides named, on any if none is named. `-within`, `-dx`, `-dy` as above; without `-within` only what is next to it |
+| `[touch get $i tile]` | about one of them, from 0: its `tile`, the `column` and the `row` of its cell, the number of the `cell`, the `side` as a word; `left right top bottom`, the edges of the part of the mask that touches it; `solid_left solid_right solid_top solid_bottom`, its own edges |
+| `[touch mask BODY left]` | where the mask itself is: `left right top bottom`, points of the scene; -32768, the picture has no such mask |
+
+`-within` counts as in `contact watch`: 1 is next to it. So `-within 4` finds what is at
+most 3 points away.
+
+`touch look` and `touch get` are for rules of your own. This is a ceiling that stops only
+where its tile is a wall, here tile 1:
+
+<!-- steps -->
+```tcl
+set n [touch look BODY above]
+set stopped 0
+for {set i 0} {$i < $n} {incr i} {
+    if {[touch get $i tile] == 1} {set stopped 1}
+}
+```
+
+What was found is kept until the next `touch look` of any actor, 12 things at most. So
+read it at once, before a `frame`.
+
+Often only some tiles matter. `-only`, in `touch gap`, `touch out` and `contact watch`,
+gives their numbers, 8 at most. `contact watch` has `-row` too: only the tiles of the row
+of cells the actor stands in, so that a shelf at his head is no wall to him:
+
+```tcl
+contact watch BODY front -on bumped -only {1 4} -row
+```
+
+The tiles left out are still there. A point of the mask inside one of them touches nothing
+beside it, so a wall behind a curtain is felt only when the body has gone through the
+curtain.
+
+Solid here are the bodies of tiles; other actors and the bounds of a crowd are not seen.
+The game has to turn these questions on, by one call in its C
+([overview-en.md, 2.7](overview-en.md#what-the-game-does-for-its-scripts)). In a game that
+has not they are errors, and so are `-only` and `-row`.
+
 ### Blows
 
 A knight strikes. On the first picture a shield can stop the blade, on the second

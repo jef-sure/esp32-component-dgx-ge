@@ -171,13 +171,6 @@ typedef struct {
     int16_t  event, recoil;
 } dgx_ge_hit_t;
 
-/* The tiles alone that count (-only of touch gap, touch out, contact watch): the numbers of them, count 0 every one. */
-#define DGX_GE_ONLY_TILES 8
-typedef struct {
-    uint8_t  count;
-    uint16_t tiles[DGX_GE_ONLY_TILES];
-} dgx_ge_only_t;
-
 /* What an actor is: where it is, what it shows, what its script has set. */
 typedef struct dgx_ge_actor {
     const dgx_ge_anim_t *anim;
@@ -265,7 +258,7 @@ typedef struct dgx_ge_actor {
         uint8_t on, off; /* the events, 0xFF none */
         uint8_t was;     /* the sides it touched on at the last look; 0xFF not looked yet (no terrain then) */
         uint8_t first;   /* begun with nothing within so many points: lost at once (at its first look with a terrain); 0 none */
-        dgx_ge_only_t only; /* the tiles that count */
+        uint8_t only;    /* the tiles that count: the number of a list kept (dgx_ge_touch.h), 0 every one */
     } contacts[DGX_GE_ANIM_CONTACTS];
     struct dgx_ge_pockets *pockets; /* what it has besides its hands (dgx_ge_pockets.h), NULL none; set by the game after the start */
     /*

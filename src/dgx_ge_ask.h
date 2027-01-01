@@ -10,6 +10,7 @@
 
 #include "dgx_ge_anim.h"
 #include "dgx_ge_game.h"
+#include "dgx_ge_touch.h"
 
 /*
  * A button by its code: bits 0-4 the bit's number of DGX_GE_KEY_*, or the pointer, the arrow forward and back by the way
@@ -68,6 +69,11 @@ typedef enum {
     DGX_GE_ASK_TOUCHED_SIDE, /* one DGX_GE_TOUCH_* */
     DGX_GE_ASK_TOUCHED_AT,   /* and on: the edges of where the mask touches, then those of the body touched */
 } dgx_ge_ask_touched_t;
+/* The tiles alone that count (-only), by their numbers; count 0: every one. */
+typedef struct {
+    uint16_t count;
+    uint16_t tiles[DGX_GE_ONLY_TILES];
+} dgx_ge_only_t;
 typedef struct {
     int (*look)(const dgx_ge_actor_t *actor, int mask, unsigned sides, int reach, int32_t dx, int32_t dy); /* sides DGX_GE_TOUCH_*; dx, dy of its axes */
     int (*touches)(const dgx_ge_actor_t *actor);                                                            /* of the last look; -1, it was another's */
@@ -78,7 +84,9 @@ typedef struct {
     /* points to the right (left below 0) out of what the mask is in, by way -1 left, 1 right, 0 the nearer; 0 in none, or no way within so many */
     int32_t (*out)(const dgx_ge_actor_t *actor, int mask, int way, int most, const dgx_ge_only_t *only);
     /* the sides (DGX_GE_TOUCH_*) a mask of the actor put at x, y (1/256 of a point) touches such tiles on; row: of the row it stands in alone */
-    unsigned (*sides)(const dgx_ge_actor_t *actor, int32_t x, int32_t y, int mask, int reach, const dgx_ge_only_t *only, bool row);
+    unsigned (*sides)(const dgx_ge_actor_t *actor, int32_t x, int32_t y, int mask, int reach, uint8_t only, bool row);
+    /* the number of a list of tiles for it, from now on: 0 of every one; -1, there is no place for one more */
+    int (*keep)(const dgx_ge_only_t *only);
 } dgx_ge_ask_touch_t;
 extern const dgx_ge_ask_touch_t *dgx_ge_ask_touch;
 

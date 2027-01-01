@@ -318,6 +318,10 @@ static void gaps(void)
     /* the nearer of two */
     dgx_ge_rooms_put(&rooms, CELL(1, 2, 1), POST, 0);
     CHECK(gap(&a, (gap_t){BODY, G_RIGHT, 64}) == 5 && gap(&a, (gap_t){BODY, G_RIGHT, 64, 0, 0, WALL, WALL}) == 10);
+    dgx_ge_rooms_put(&rooms, CELL(1, 3, 0), WALL, 0); /* at the height of his head, farther: looked at before it */
+    a = stand(1, 11, 10, false, 0);
+    CHECK(gap(&a, (gap_t){BODY, G_RIGHT, 64}) == 5);
+    dgx_ge_rooms_put(&rooms, CELL(1, 3, 0), 0, 0);
     /*
      * A cloth stops nobody, but one wholly in it does not touch the wall behind: only takes of what is touched, it does not
      * take the cloth away. From before the cloth the wall is seen through it.
@@ -370,6 +374,9 @@ static void outs(void)
     CHECK(gap(&a, (gap_t){BODY, G_RIGHT, 300}) == UNANSWERED);
     a = stand(1, 23, 15, false, 0);
     CHECK(gap(&a, (gap_t){BODY, G_RIGHT, 64, 0, 0, WALL, 70000}) == UNANSWERED);
+    a = stand(1, 23, 15, false, 0);
+    a.params[0] = a.params[7] = UNANSWERED;
+    CHECK(told(&a, TC_EVENT_MANY)[7] == 0 && a.params[0] == UNANSWERED); /* eight tiles, not nine */
 }
 
 /* ---- watched ---- */
@@ -433,6 +440,19 @@ static void its_own_bodies(void)
     dgx_ge_rooms_ground(&rooms, &ground[1], dgx_ge_graph_find(&graph, 0, 1), 0);
 }
 
+/* walls all round the grid */
+static uint16_t walled(const dgx_ge_grid_t *grid, int col, int row, uint8_t *mod, uint32_t *variant, void *ctx)
+{
+    *mod = 0, *variant = 0;
+    return WALL;
+}
+
+/* sides of its own, of a game that feels something everywhere */
+static uint8_t everywhere(const dgx_ge_actor_t *actor, int32_t x, int32_t y, int mask, int reach, void *ctx)
+{
+    return 31;
+}
+
 /* a game with a grid of its own, and a crowd on one: the same questions */
 static void other_grounds(const dgx_ge_pack_t *pack, const dgx_ge_tileset_t *tiles)
 {
@@ -444,6 +464,21 @@ static void other_grounds(const dgx_ge_pack_t *pack, const dgx_ge_tileset_t *til
     dgx_ge_actor_t         a = stand(1, 21, 15, false, 0);
     a.terrain = &terrain;
     CHECK(looks(&a, any) == 2 && IS(&a, any, 0, 3, 1, 7, WALL, RIGHT, 23, 23, 12, 15, 24, 31, 8, 15));
+    /* beyond the grid there is no cell of a number */
+    dgx_ge_grid_t    fenced = grid;
+    dgx_ge_terrain_t round  = terrain;
+    fenced.outside = walled, round.ctx = &fenced;
+    a = stand(1, 2, 15, false, 0);
+    a.terrain = &round;
+    CHECK(IS(&a, ((look_t){BODY, 1, 0, 0, LEFT}), 0, -1, 1, -1, WALL, LEFT, 0, 0, 12, 15, -8, -1, 8, 15));
+    /* some tiles alone, or those of a row: the tiles are asked, whatever sides of its own the game has */
+    int at_x, at_y;
+    round.sides                = everywhere;
+    const dgx_ge_terrain_t was = ground[1].terrain;
+    ground[1].terrain          = round;
+    CHECK(MET(3, 15, TC_EVENT_GOES, WALL, WALL, 21, 15) && MET(3, 15, TC_EVENT_ROWS, 0, 0, 21, 15));
+    CHECK(watched(3, 15, TC_EVENT_GOES, 0, 0, &at_x, &at_y) == 0); /* it touches from the start */
+    ground[1].terrain = was;
     dgx_ge_actor_start(&a, dgx_ge_kind(&kinds, TC_BLOB_WATCHER), 0, 4, 2, 0);
     a.terrain = &terrain;
     dgx_ge_actor_advance(&a, 0, NULL, NULL);
@@ -467,6 +502,21 @@ static void other_grounds(const dgx_ge_pack_t *pack, const dgx_ge_tileset_t *til
     /* of no grid: nothing to touch */
     CHECK(dgx_ge_crowd_start(&c, pack, &kinds, NULL, 0) && looks(&c.members[0].actor, feet) == 0);
     dgx_ge_crowd_stop(&c);
+}
+
+/* lists of tiles: so many different ones in a game and no more; one said before is no new one */
+static void many_lists(void)
+{
+    dgx_ge_actor_t a;
+    int            at_x, at_y;
+    for (int again = 0; again < 2; ++again) {
+        dgx_ge_actor_start(&a, dgx_ge_kind(&kinds, TC_BLOB_WATCHER), 0, 3, 15, 0);
+        dgx_ge_actor_advance(&a, 0, NULL, NULL);
+        dgx_ge_actor_event(&a, TC_EVENT_LISTS, 0, NULL, NULL);
+        dgx_ge_actor_advance(&a, 0, NULL, NULL);
+        CHECK(a.params[1] > 0 && a.params[1] == DGX_GE_ONLY_LISTS - 6); /* six are of the lines above */
+    }
+    CHECK(MET(3, 15, TC_EVENT_GOES, WALL, WALL, 21, 15));
 }
 
 int main(int argc, char **argv)
@@ -496,6 +546,11 @@ int main(int argc, char **argv)
     int at_x, at_y;
     CHECK(watched(4, 2, TC_EVENT_FALLS, 0, 0, &at_x, &at_y) == 0); /* nothing to watch, and no error, as it was */
     CHECK(watched(4, 2, TC_EVENT_FALLS, FLOOR, FLOOR, &at_x, &at_y) == 0 && watched(3, 10, TC_EVENT_ROWS, 0, 0, &at_x, &at_y) == 0);
+    dgx_ge_actor_start(&a, dgx_ge_kind(&kinds, TC_BLOB_WATCHER), 0, 3, 10, 0);
+    dgx_ge_actor_advance(&a, 0, NULL, NULL);
+    dgx_ge_actor_event(&a, TC_EVENT_ROWS, 0, NULL, NULL);
+    dgx_ge_actor_advance(&a, 100, NULL, NULL);
+    CHECK(a.holding && dgx_ge_actor_x(&a) == 3); /* the script goes no further than that */
 
     dgx_ge_rooms_touch(&rooms, NULL, NULL);
     for (int n = 1; n <= 2; ++n) dgx_ge_rooms_ground(&rooms, &ground[n], dgx_ge_graph_find(&graph, 0, n), 0);
@@ -512,6 +567,7 @@ int main(int argc, char **argv)
     watches();
     its_own_bodies();
     other_grounds(&pack, &tiles);
+    many_lists();
 
     dgx_ge_rooms_destroy(&rooms);
     dgx_ge_tileset_close(&tiles);

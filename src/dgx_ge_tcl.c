@@ -531,8 +531,10 @@ DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_contact_watch(dgx_tcl_call_t *call, int3
     if (on_event < 0 && off_event < 0) return dgx_tcl_errorf(call, "%s: no event, neither -on nor -off", name);
     if (first != -1 && off_event < 0) return dgx_tcl_errorf(call, "%s: -first with no -off", name);
     if ((tiles.count || row) && !dgx_ge_ask_touch) return dgx_tcl_errorf(call, "%s: %s: the game has not given the scripts what is solid", name, row ? "-row" : "-only");
+    const int list = tiles.count ? dgx_ge_ask_touch->keep(&tiles) : 0;
+    if (list < 0) return dgx_tcl_errorf(call, "%s: -only: more than %d different lists of tiles in a game (DGX_GE_ONLY_LISTS)", name, DGX_GE_ONLY_LISTS);
     dgx_ge_actor_tcl_watch(call->owner, (uint8_t)m, (uint8_t)(sides_of(side) | (row ? 128 : 0)), (uint8_t)reach, (uint8_t)on_event, (uint8_t)off_event,
-                           first == -1 ? 0 : (uint8_t)first, &tiles);
+                           first == -1 ? 0 : (uint8_t)first, (uint8_t)list);
     return DGX_TCL_OK;
 }
 
@@ -637,7 +639,7 @@ DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_contact_unwatch(dgx_tcl_call_t *call, in
     dgx_tcl_status_t end;
     if (!begins(call, "contact unwatch", &end)) return end;
     if (!within(call, "contact unwatch: mask", m, 0, 15)) return DGX_TCL_ERROR;
-    dgx_ge_actor_tcl_watch(call->owner, (uint8_t)m, 0, 0, 0xFF, 0xFF, 0, &(dgx_ge_only_t){0});
+    dgx_ge_actor_tcl_watch(call->owner, (uint8_t)m, 0, 0, 0xFF, 0xFF, 0, 0);
     return DGX_TCL_OK;
 }
 

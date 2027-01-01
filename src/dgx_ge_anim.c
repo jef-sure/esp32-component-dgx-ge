@@ -776,10 +776,10 @@ DGX_GE_STEP static uint8_t sides_now(const dgx_ge_actor_t *a, int32_t x, int32_t
     unsigned      wanted = from & 31u;
     if (from & 32u) wanted |= dgx_ge_actor_side(a, 1);  /* in front of it */
     if (from & 64u) wanted |= dgx_ge_actor_side(a, -1); /* behind it */
-    const dgx_ge_only_t *only = &a->contacts[i].only;
-    const bool           row  = from & 128u;
-    unsigned             sides = 0;
-    if (w->sides && !only->count && !row) sides = w->sides(a, x, y, a->contacts[i].mask, a->contacts[i].reach, w->ctx);
+    const uint8_t only  = a->contacts[i].only;
+    const bool    row   = from & 128u;
+    unsigned      sides = 0;
+    if (w->sides && !only && !row) sides = w->sides(a, x, y, a->contacts[i].mask, a->contacts[i].reach, w->ctx);
     else if (dgx_ge_ask_touch) sides = dgx_ge_ask_touch->sides(a, x, y, a->contacts[i].mask, a->contacts[i].reach, only, row);
     if (sides == DGX_GE_TOUCH_INSIDE && wanted) return DGX_GE_TOUCH_INSIDE;
     return (uint8_t)(sides & wanted);
@@ -798,18 +798,13 @@ DGX_GE_STEP static bool nothing_near(dgx_ge_actor_t *a, int i)
     return !near;
 }
 
-DGX_GE_STEP static bool same_tiles(const dgx_ge_only_t *a, const dgx_ge_only_t *b)
-{
-    return a->count == b->count && !memcmp(a->tiles, b->tiles, a->count * sizeof(a->tiles[0]));
-}
-
 /*
  * A mask watched for touching anything solid on these sides (from: DGX_GE_TOUCH_* bits, 32 front, 64 back, 128 with them
  * of the row it stands in alone; 0: watched no more) within reach points, the events as it touches and as it lets go (0xFF none); first: begun with nothing within
  * so many points, it is lost at once (0: no matter). One more mask than an actor watches is passed by, the log told once.
  */
 DGX_GE_STEP static void watch_mask(dgx_ge_actor_t *a, uint8_t mask, uint8_t from, uint8_t reach, uint8_t on, uint8_t off, uint8_t first,
-                                   const dgx_ge_only_t *only)
+                                   uint8_t only)
 {
     int slot = -1, spare = -1;
     for (int i = 0; i < DGX_GE_ANIM_CONTACTS; ++i) {
@@ -821,7 +816,7 @@ DGX_GE_STEP static void watch_mask(dgx_ge_actor_t *a, uint8_t mask, uint8_t from
         return;
     }
     /* the same mask watched on the same sides as before (its events changed, a frame on): what it touched at the last look stands */
-    const bool same = slot >= 0 && a->contacts[slot].from == from && a->contacts[slot].reach == reach && same_tiles(&a->contacts[slot].only, only);
+    const bool same = slot >= 0 && a->contacts[slot].from == from && a->contacts[slot].reach == reach && a->contacts[slot].only == only;
     if (slot < 0) slot = spare;
     if (slot < 0) {
         static bool told;
@@ -830,7 +825,7 @@ DGX_GE_STEP static void watch_mask(dgx_ge_actor_t *a, uint8_t mask, uint8_t from
         return;
     }
     a->contacts[slot].mask = mask, a->contacts[slot].from = from, a->contacts[slot].reach = reach;
-    a->contacts[slot].only = *only;
+    a->contacts[slot].only = only;
     a->contacts[slot].on = on, a->contacts[slot].off = off, a->contacts[slot].first = first;
     /* begun before the terrain was given (the game gives it after the start): the first look with one is its start, no event */
     if (!same) a->contacts[slot].was = felt(a->terrain) ? sides_now(a, a->x, a->y, slot) : 0xFF;
@@ -1057,7 +1052,7 @@ DGX_GE_STEP void dgx_ge_actor_tcl_contact(dgx_ge_actor_t *a, bool on, uint8_t ev
 }
 
 DGX_GE_STEP void dgx_ge_actor_tcl_watch(dgx_ge_actor_t *a, uint8_t mask, uint8_t from, uint8_t reach, uint8_t on, uint8_t off, uint8_t first,
-                                        const dgx_ge_only_t *only)
+                                        uint8_t only)
 {
     watch_mask(a, mask, from, reach, on, off, first, only);
 }

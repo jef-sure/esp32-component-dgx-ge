@@ -726,10 +726,11 @@ def example_pack(files_of, name, more=()):
     p.add_timer("fuse", once="3s", event="burst")
     p.add_who("knight", "level")
     p.add_music("theme", TUNE)
-    # the feet a floor is felt with: for the C of the overview (test_doc_c.c)
+    # the feet a floor is felt with, and the body a wall is: for the C of the overview (test_doc_c.c)
     for i, called in enumerate(PICTURES):
         if called.startswith("WALKER"):
             p.add_mask(i, 1, 0, 0, 1, 1, [1])
+            p.add_mask(i, 0, -1, -5, 3, 4, [1] * 12)
     kinds, bases, dialogs = [], [], []
     for file, text in files_of.items():
         path = os.path.join(out, "examples", name + "_files", file + ".tcl")

@@ -1,5 +1,5 @@
 # watches what its masks touch as it goes: how many times it was told so into n, where it stood then into at
-enum event falls goes rows met left again
+enum event falls goes rows met left again lists
 
 oo::class create WATCHER {
     variable n at i q lost x y
@@ -54,6 +54,15 @@ oo::class create WATCHER {
         hold
     }
 
+    # one list after another, of a tile each: how many were taken
+    method many {} {
+        for {set i 1} {$i <= 40} {incr i} {
+            contact watch BODY front -on met -only [list [expr {$i + 100}]]
+            incr at
+        }
+        hold
+    }
+
     method touched {} {
         incr n
         set at [expr {$x * 100 + $y}]
@@ -75,5 +84,6 @@ on falls rest down now
 on goes rest right now
 on rows rest row now
 on again rest same now
+on lists rest many now
 on met stood touched now
 on left stood parted now

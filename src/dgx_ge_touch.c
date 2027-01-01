@@ -3,6 +3,7 @@
  * (dgx_ge_ask_touch), so a game that does not ask for them has none of it.
  */
 #include <limits.h>
+#include <string.h>
 
 #include "dgx_ge_ask.h"
 #include "dgx_ge_step.h"
@@ -14,7 +15,7 @@ typedef struct {
     int16_t       col, row;
     uint16_t      tile;
     uint8_t       from;
-    dgx_ge_rect_t at, solid;
+    int16_t       edges[2 * DGX_GE_ASK_EDGES]; /* of where the mask touches it, and its own */
 } touched_t;
 
 /* the last look, and whose it was */
@@ -23,6 +24,13 @@ static struct {
     int                   count;
     touched_t             at[DGX_GE_TOUCHES];
 } last;
+
+/* the lists of tiles of contact watch, by their numbers from 1: an actor keeps the number */
+static struct {
+    int           count;
+    dgx_ge_only_t kept[DGX_GE_ONLY_LISTS];
+} lists;
+static const dgx_ge_only_t every;
 
 typedef struct {
     const dgx_ge_standing_t *s;
@@ -48,7 +56,7 @@ DGX_GE_STEP bool dgx_ge_grid_standing(const dgx_ge_actor_t *a, int32_t x, int32_
     return g->tileset && dgx_ge_actor_body(a, g->tileset->pack, x, y, &out->body);
 }
 
-DGX_GE_STEP bool dgx_ge_only_has(const dgx_ge_only_t *only, int tile)
+DGX_GE_STEP static bool counts(const dgx_ge_only_t *only, int tile)
 {
     for (int i = 0; i < only->count; ++i)
         if (only->tiles[i] == tile) return true;
@@ -81,6 +89,17 @@ static int cell_of(const looking_t *l, int col, int row)
     return col >= 0 && row >= 0 && col < g->cols && row < g->rows ? row * g->cols + col : -1;
 }
 
+static int32_t edge_of(dgx_ge_rect_t r, dgx_ge_ask_edge_t edge)
+{
+    switch (edge) {
+    case DGX_GE_ASK_EDGE_LEFT: return r.x;
+    case DGX_GE_ASK_EDGE_RIGHT: return r.x + r.w - 1;
+    case DGX_GE_ASK_EDGE_TOP: return r.y;
+    case DGX_GE_ASK_EDGE_BOTTOM: break;
+    }
+    return r.y + r.h - 1;
+}
+
 static void keep(const dgx_ge_touch_t *t, void *ctx)
 {
     looking_t *l = ctx;
@@ -89,8 +108,9 @@ static void keep(const dgx_ge_touch_t *t, void *ctx)
         l->over = true;
         return;
     }
-    last.at[last.count++] =
-        (touched_t){.cell = cell_of(l, t->col, t->row), .col = t->col, .row = t->row, .tile = t->tile, .from = t->from, .at = t->area.box, .solid = t->solid};
+    touched_t *k = &last.at[last.count++];
+    *k           = (touched_t){.cell = cell_of(l, t->col, t->row), .col = t->col, .row = t->row, .tile = t->tile, .from = t->from};
+    for (int e = 0; e < 2 * DGX_GE_ASK_EDGES; ++e) k->edges[e] = (int16_t)edge_of(e < DGX_GE_ASK_EDGES ? t->area.box : t->solid, e % DGX_GE_ASK_EDGES);
 }
 
 static int look(const dgx_ge_actor_t *a, int mask, unsigned sides, int reach, int32_t dx, int32_t dy)
@@ -111,17 +131,6 @@ static int touches(const dgx_ge_actor_t *a)
     return last.who == a ? last.count : -1;
 }
 
-static int32_t edge_of(dgx_ge_rect_t r, dgx_ge_ask_edge_t edge)
-{
-    switch (edge) {
-    case DGX_GE_ASK_EDGE_LEFT: return r.x;
-    case DGX_GE_ASK_EDGE_RIGHT: return r.x + r.w - 1;
-    case DGX_GE_ASK_EDGE_TOP: return r.y;
-    case DGX_GE_ASK_EDGE_BOTTOM: break;
-    }
-    return r.y + r.h - 1;
-}
-
 static int32_t get(int i, dgx_ge_ask_touched_t what)
 {
     const touched_t *t = &last.at[i];
@@ -133,8 +142,7 @@ static int32_t get(int i, dgx_ge_ask_touched_t what)
     case DGX_GE_ASK_TOUCHED_SIDE: return t->from;
     case DGX_GE_ASK_TOUCHED_AT: break;
     }
-    const int edge = (int)what - DGX_GE_ASK_TOUCHED_AT;
-    return edge_of(edge < DGX_GE_ASK_EDGES ? t->at : t->solid, edge % DGX_GE_ASK_EDGES);
+    return t->edges[(int)what - DGX_GE_ASK_TOUCHED_AT];
 }
 
 static int32_t mask_edge(const dgx_ge_actor_t *a, int mask, dgx_ge_ask_edge_t edge)
@@ -157,7 +165,7 @@ typedef struct {
 static void nearer(const dgx_ge_touch_t *t, void *ctx)
 {
     gap_t *g = ctx;
-    if (!dgx_ge_only_has(g->only, t->tile)) return;
+    if (!counts(g->only, t->tile)) return;
     g->met |= t->from;
     if (!(t->from & g->sides)) return;
     const dgx_ge_rect_t a = t->area.box, s = t->solid;
@@ -187,7 +195,7 @@ static void farther(int col, int row, int tile, dgx_ge_rect_t in, void *ctx)
 {
     (void)col, (void)row;
     out_t *o = ctx;
-    if (dgx_ge_only_has(o->only, tile) && in.w > o->far) o->far = in.w;
+    if (counts(o->only, tile) && in.w > o->far) o->far = in.w;
 }
 
 /* how far one way out of everything that counts; 0, no way within so many points */
@@ -221,7 +229,7 @@ typedef struct {
 DGX_GE_STEP static void meet(const dgx_ge_touch_t *t, void *ctx)
 {
     met_t *m = ctx;
-    if ((m->row == INT_MIN || t->row == m->row) && dgx_ge_only_has(m->only, t->tile)) m->met |= t->from;
+    if ((m->row == INT_MIN || t->row == m->row) && counts(m->only, t->tile)) m->met |= t->from;
 }
 
 static int floor_div(int a, int b)
@@ -229,18 +237,28 @@ static int floor_div(int a, int b)
     return a >= 0 ? a / b : -((-a + b - 1) / b);
 }
 
-DGX_GE_STEP static unsigned sides_at(const dgx_ge_actor_t *a, int32_t x, int32_t y, int mask, int reach, const dgx_ge_only_t *only, bool row)
+DGX_GE_STEP static unsigned sides_at(const dgx_ge_actor_t *a, int32_t x, int32_t y, int mask, int reach, uint8_t only, bool row)
 {
     dgx_ge_standing_t s;
-    met_t             m = {.only = only, .row = INT_MIN};
+    met_t             m = {.only = only ? &lists.kept[only - 1] : &every, .row = INT_MIN};
     if (!stands_at(a, x, y, mask, &s) || !s.grid->tileset) return 0;
     if (row) m.row = floor_div((int)(y >> 8) - s.grid->y, s.grid->tileset->cell_h);
     dgx_ge_grid_touching(s.grid, &s.body, mask, reach, meet, &m);
     return m.met;
 }
 
+static int keep_list(const dgx_ge_only_t *only)
+{
+    if (!only->count) return 0;
+    for (int i = 0; i < lists.count; ++i)
+        if (lists.kept[i].count == only->count && !memcmp(lists.kept[i].tiles, only->tiles, only->count * sizeof(only->tiles[0]))) return i + 1;
+    if (lists.count == DGX_GE_ONLY_LISTS) return -1;
+    lists.kept[lists.count] = *only;
+    return ++lists.count;
+}
+
 void dgx_ge_touch_use(void)
 {
-    static const dgx_ge_ask_touch_t answers = {.look = look, .touches = touches, .get = get, .mask_edge = mask_edge, .gap = gap, .out = out, .sides = sides_at};
+    static const dgx_ge_ask_touch_t answers = {.look = look, .touches = touches, .get = get, .mask_edge = mask_edge, .gap = gap, .out = out, .sides = sides_at, .keep = keep_list};
     dgx_ge_ask_touch = &answers;
 }

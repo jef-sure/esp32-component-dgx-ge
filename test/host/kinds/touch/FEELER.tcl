@@ -1,5 +1,5 @@
 # feels what is solid about the masks of its picture: the test writes what to ask into its params, and reads the answers there
-enum event asks plain named edges late bared stands gaps outs brief
+enum event asks plain named edges late bared stands gaps outs brief many
 const SIDE 4
 
 oo::class create FEELER {
@@ -88,6 +88,13 @@ oo::class create FEELER {
         goto rest
     }
 
+    # more tiles than may be told
+    method crowded {} {
+        set r [touch gap BODY right -only {1 2 3 4 5 6 7 8}]
+        set m [touch gap BODY right -only {1 2 3 4 5 6 7 8 9}]
+        goto rest
+    }
+
     # of a picture with no masks
     method bared {} {
         frame BARE 1000
@@ -113,3 +120,4 @@ on stands stood stands now
 on gaps stood gap now
 on outs stood out now
 on brief stood brief now
+on many stood crowded now

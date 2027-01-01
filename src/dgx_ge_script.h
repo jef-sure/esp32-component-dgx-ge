@@ -179,11 +179,11 @@ void dgx_ge_actor_tcl_contact(dgx_ge_actor_t *a, bool on, uint8_t event, uint8_t
 /*
  * A mask watched for touching anything solid on these sides (DGX_GE_TOUCH_* bits, 32 front, 64 back; 0: watched no
  * more) within reach points, the events as it touches and as it lets go (0xFF none); first: with nothing within so many
- * points as it begins, let go at once (0: no matter); only: the tiles that count, and with 128 of the sides those of the row it
+ * points as it begins, let go at once (0: no matter); only: the number of the list of the tiles that count, and with 128 of the sides those of the row it
  * stands in. More masks than an actor watches are passed by, the log told once.
  */
 void dgx_ge_actor_tcl_watch(dgx_ge_actor_t *a, uint8_t mask, uint8_t from, uint8_t reach, uint8_t on, uint8_t off, uint8_t first,
-                            const dgx_ge_only_t *only);
+                            uint8_t only);
 
 /*
  * What a mask does when it meets others, beside those said in the same step; the first of a step takes the place of

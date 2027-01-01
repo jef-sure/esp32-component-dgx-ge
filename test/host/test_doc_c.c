@@ -2,7 +2,7 @@
  * The C of docs/overview-en.md that answers the scripts ("What the game does for its scripts"), asks the rules of a map and
  * begins a dialog, as the document shows it: the blocks marked <!-- c --> are taken out of its text into build/doc_c.h,
  * compiled here and played with the kinds, the graph and the dialogs of docs/animation-en.md: a question answered, actors
- * that appear with params and go, a floor touched, a neighbour found, a hero led back, a knight who draws, a floor that
+ * that appear with params and go, a floor touched, a guard who turns at its end and at a wall, a neighbour found, a hero led back, a knight who draws, a floor that
  * falls and the things that lay on it, an actor of the map that falls through its rooms, a game led from its start through
  * two deaths into another map.
  */
@@ -127,6 +127,33 @@ static void touching(void)
     for (uint32_t t = 0; t <= 600; t += 10) play(t);
     CHECK(high->script != number("WALKER_SCRIPT_FALLS"));
     clear();
+}
+
+/* a guard asks what is ahead of him: he turns before the floor ends, on its right, and before a wall, on its left */
+static void guarding(void)
+{
+    enum { WALL_AT = 2, ENDS_AT = 18 };
+    uint16_t *cells = (uint16_t *)grid.cells;
+    cells[(FLOOR - 1) * COLS + WALL_AT] = 1;
+    for (int row = FLOOR; row < ROWS; ++row)
+        for (int col = ENDS_AT; col < COLS; ++col) cells[row * COLS + col] = 0;
+    dgx_ge_actor_t *guard = put(0, "GUARD", "WALKS", 90, FLOOR * CELL - 1);
+    int             low = 1000, high = 0, turns = 0;
+    bool            left = false;
+    for (uint32_t t = 0; t <= 12000; t += 10) {
+        play(t);
+        const int x = dgx_ge_actor_x(guard);
+        if (x < low) low = x;
+        if (x > high) high = x;
+        if (guard->flip != left) ++turns, left = guard->flip;
+        CHECK(dgx_ge_actor_y(guard) == FLOOR * CELL - 1);
+    }
+    /* 12 points ahead is over the gap, 11 points from his body is the wall: he is no nearer than a step past that */
+    CHECK(turns >= 3 && high >= ENDS_AT * CELL - 12 && high < ENDS_AT * CELL - 12 + 3);
+    CHECK(low - 1 - (WALL_AT + 1) * CELL <= 11 && low - 1 - (WALL_AT + 1) * CELL > 11 - 3);
+    clear();
+    cells[(FLOOR - 1) * COLS + WALL_AT] = 0;
+    for (int i = FLOOR * COLS; i < ROWS * COLS; i++) cells[i] = 1;
 }
 
 /* a dagger out of the belt is thrown, flies, lies on the floor, and is there when its scene is shown again */
@@ -413,6 +440,7 @@ int main(int argc, char **argv)
     question(&vars);
     appearing();
     touching();
+    guarding();
     thrown();
     sensing();
     led();

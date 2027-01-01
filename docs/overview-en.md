@@ -929,6 +929,7 @@ one is in [animation-en.md](animation-en.md), every command with its limits in
 | `hold` | stay on the last picture |
 | `carry`, `release`, `pocket draw`, `pocket stow`, `shoot` | hold in a hand, let go, take out of a pocket, put away, shoot |
 | `contact on landed -beside bumped` | watch for touching the floor and walls, and send an event, for a wall another one |
+| `[touch gap BODY front]` | how far the wall is |
 | `sense find WOLF 80 saw` | look for the nearest one of a kind |
 | `timer start bomb` | start a timer |
 | `send`, `cell press`, `appear`, `vanish` | send an event to another actor, press a button on the map, call in an actor, disappear |
@@ -1071,6 +1072,7 @@ static bool begin(void) /* once, before the first actor; false: no memory */
     dgx_ge_expr_ask     = answer;
     dgx_ge_expr_ask_ctx = NULL; /* comes to answer as ctx */
     dgx_ge_dice         = &seed;
+    dgx_ge_touch_use(); /* the scripts may ask what their masks touch: touch, contact watch */
     return true;
 }
 ```
@@ -1097,6 +1099,7 @@ What else a script can ask is given to the engine once in the same way:
 | `[music playing]` | `dgx_ge_expr_sound`, the output of sounds (2.16) | -1 |
 | `$::game(…)` | the variables given as the scripts are opened (above) | the scripts do not open |
 | `contact`, `sense` | `actor.terrain`, for each actor (below) | nothing is touched, nobody is found |
+| `[touch …]` | the same terrain, and `dgx_ge_touch_use()` once (below) | an error of the script |
 
 **What is solid, and who is near.** `contact` and `sense` ask the terrain of the
 actor, a structure of functions. For a level of tiles and actors in a registry of
@@ -1104,17 +1107,6 @@ bodies the engine has the answers, and the game puts them together:
 
 <!-- c -->
 ```c
-/* the sides a mask of the actor, put at x, y (1/256 of a point), touches: contact watch */
-static uint8_t sides(const dgx_ge_actor_t *actor, int32_t x, int32_t y, int mask, int reach, void *ctx)
-{
-    if (actor->image < 0) return 0;
-    const unsigned orient = dgx_ge_actor_orient(actor);
-    int32_t        dx = actor->image_dx, dy = actor->image_dy; /* the -at of its frame */
-    dgx_ge_orient_apply(orient, &dx, &dy);
-    const dgx_ge_body_t body = {&pack, actor->image, (x >> 8) + dx, (y >> 8) + dy, (uint8_t)orient, (uint16_t)(1u << mask)};
-    return (uint8_t)dgx_ge_grid_touch_sides(ctx, &body, mask, reach);
-}
-
 /* the nearest one a sense looks for: a cell of the grid, or an actor, but not the one looking (its owner in bodies) */
 static bool sense(const dgx_ge_actor_t *actor, const dgx_ge_sense_t *query, dgx_ge_sensed_t *found, void *ctx)
 {
@@ -1123,19 +1115,24 @@ static bool sense(const dgx_ge_actor_t *actor, const dgx_ge_sense_t *query, dgx_
 }
 
 static const dgx_ge_terrain_t ground = {
-    .touches = dgx_ge_grid_touches,  /* contact on: the place of the actor in something solid */
-    .sides   = sides,                /* contact watch: a mask of it */
-    .sense   = sense,                /* sense */
-    .sight   = dgx_ge_grid_sight_of, /* sense … -seen: what the tiles hide */
-    .ctx     = &grid,
+    .touches  = dgx_ge_grid_touches,  /* contact on: the place of the actor in something solid */
+    .standing = dgx_ge_grid_standing, /* contact watch, touch: its masks among the tiles */
+    .sense    = sense,                /* sense */
+    .sight    = dgx_ge_grid_sight_of, /* sense … -seen: what the tiles hide */
+    .ctx      = &grid,
 };
 ```
 
 The terrain is given to an actor after its start, `actor.terrain = &ground`.
 `contact watch` feels the bodies of tiles (`bodies` of a tile of
 `Pack.add_tileset`); a tile that has only its solid sides (`solid`) stops
-`contact on` alone. A game without tiles writes `touches` and `sides` itself: is this point in something
-solid, which sides of this mask touch it. `.contact` is for a game that wants to
+`contact on` alone. `dgx_ge_touch_use()` turns on `touch …` of the scripts
+(`dgx_ge_touch.h`): 2 to 4 KB of code and 640 bytes of RAM that a game without it does not have.
+Without it `contact watch` feels nothing by `.standing` either.
+`dgx_ge_grid_standing` takes an actor by its picture, from the pack of the tiles, where it
+stands. A game whose actors count in other units than points, or keep their pictures in
+another pack, writes that function itself. A game without tiles writes `touches` and
+`sides`: is this point in something solid, which sides of this mask touch it. `.contact` is for a game that wants to
 answer a contact in C, a ball that bounces: it is called first, and if it has moved
 the actor, no event is sent. `sense` finds actors that are in the registry with
 their kinds known, that is, opened by `dgx_ge_kind`; `play`, below, puts them
@@ -1461,6 +1458,7 @@ static bool rooms_begin(const dgx_ge_tileset_t *tiles, const uint8_t *const *map
     rooms.first = 1; /* the first room of a map is numbered 1 */
     if (!dgx_ge_rooms_lives(&rooms, &kinds, 16)) return false;
     dgx_ge_rooms_use(&rooms);              /* the scripts ask of these: cell at, scene shown */
+    dgx_ge_rooms_touch(&rooms, NULL, NULL); /* and what their masks touch: touch, contact watch */
     things.terrain = dgx_ge_rooms_terrain; /* and the things lie on their floors, in place of ground_of */
     things.leaves  = dgx_ge_rooms_leaves;
     things.ctx     = &rooms;
@@ -1489,7 +1487,9 @@ static void rooms_drawn(dgx_ge_scene_t *scene, uint32_t now) /* a pass, in place
   script, by `dgx_ge_rooms_put`. `dgx_ge_rooms_save` keeps them. A cell is a number, one
   numbering for the whole map: the rooms by their numbers, each row by row.
   `dgx_ge_rooms_at` gives it by a scene, a column and a row, also ones past the edge; `dgx_ge_rooms_ground` says what is solid in a scene, for the
-  bodies of the game's own actors. `rooms.solid` and `rooms.drawn` tell which tile stands
+  bodies of the game's own actors. With `dgx_ge_rooms_touch` that ground answers `touch` and
+  `contact watch` too, for the things and the actors of the map as well; in place of the
+  first `NULL` a game may give a function that tells where the body of an actor is. `rooms.solid` and `rooms.drawn` tell which tile stands
   where the map has no room, for bodies and for the picture apart. A `cell tell` of a
   script is done by `dgx_ge_rooms_said`, called in `say`. With `true` for the last word
   of `dgx_ge_rooms_create` the bottom row of the room above is seen along the top edge.

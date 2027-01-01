@@ -901,6 +901,7 @@ dgx_ge_actor_event(&hero, MYGAME_HERO_EVENT_JUMP, now_ms, say, ctx);
 | `hold` | стоять на последней картинке |
 | `carry`, `release`, `pocket draw`, `pocket stow`, `shoot` | держать в руке, бросить, достать из кармана, убрать, выстрелить |
 | `contact on landed -beside bumped` | следить за касанием пола и стен и прислать событие, для стены — другое |
+| `[touch gap BODY front]` | далеко ли до стены |
 | `sense find WOLF 80 saw` | найти ближайшего актёра этого вида |
 | `timer start bomb` | запустить таймер |
 | `send`, `cell press`, `appear`, `vanish` | послать событие другому, нажать кнопку на карте, позвать актёра, исчезнуть |
@@ -1046,6 +1047,7 @@ static bool begin(void) /* один раз, до первого актёра; fa
     dgx_ge_expr_ask     = answer;
     dgx_ge_expr_ask_ctx = NULL; /* придёт в answer как ctx */
     dgx_ge_dice         = &seed;
+    dgx_ge_touch_use(); /* скрипты смогут спросить, чего касаются их маски: touch, contact watch */
     return true;
 }
 ```
@@ -1072,6 +1074,7 @@ static bool begin(void) /* один раз, до первого актёра; fa
 | `[music playing]` | `dgx_ge_expr_sound`, вывод звука (2.16) | -1 |
 | `$::game(…)` | переменные, их дают, когда открывают скрипты (выше) | скрипты не откроются |
 | `contact`, `sense` | `actor.terrain`, у каждого актёра (ниже) | ничего не касается, никого не находит |
+| `[touch …]` | та же местность и один раз `dgx_ge_touch_use()` (ниже) | ошибка в скрипте |
 
 **Что сплошное и кто рядом.** `contact` и `sense` спрашивают местность
 актёра — структуру из функций. Для уровня из плиток и актёров в реестре тел
@@ -1079,17 +1082,6 @@ static bool begin(void) /* один раз, до первого актёра; fa
 
 <!-- c -->
 ```c
-/* какими сторонами маска актёра, поставленного в x, y (1/256 точки), касается сплошного: contact watch */
-static uint8_t sides(const dgx_ge_actor_t *actor, int32_t x, int32_t y, int mask, int reach, void *ctx)
-{
-    if (actor->image < 0) return 0;
-    const unsigned orient = dgx_ge_actor_orient(actor);
-    int32_t        dx = actor->image_dx, dy = actor->image_dy; /* -at его кадра */
-    dgx_ge_orient_apply(orient, &dx, &dy);
-    const dgx_ge_body_t body = {&pack, actor->image, (x >> 8) + dx, (y >> 8) + dy, (uint8_t)orient, (uint16_t)(1u << mask)};
-    return (uint8_t)dgx_ge_grid_touch_sides(ctx, &body, mask, reach);
-}
-
 /* ближайший, кого ищет sense: клетка сетки или актёр, но не сам ищущий (его владелец в bodies) */
 static bool sense(const dgx_ge_actor_t *actor, const dgx_ge_sense_t *query, dgx_ge_sensed_t *found, void *ctx)
 {
@@ -1098,19 +1090,24 @@ static bool sense(const dgx_ge_actor_t *actor, const dgx_ge_sense_t *query, dgx_
 }
 
 static const dgx_ge_terrain_t ground = {
-    .touches = dgx_ge_grid_touches,  /* contact on: место актёра внутри сплошного */
-    .sides   = sides,                /* contact watch: его маска */
-    .sense   = sense,                /* sense */
-    .sight   = dgx_ge_grid_sight_of, /* sense … -seen: что заслоняют плитки */
-    .ctx     = &grid,
+    .touches  = dgx_ge_grid_touches,  /* contact on: место актёра внутри сплошного */
+    .standing = dgx_ge_grid_standing, /* contact watch, touch: его маски среди плиток */
+    .sense    = sense,                /* sense */
+    .sight    = dgx_ge_grid_sight_of, /* sense … -seen: что заслоняют плитки */
+    .ctx      = &grid,
 };
 ```
 
 Местность дают актёру после его старта: `actor.terrain = &ground`.
 `contact watch` чувствует тела плиток (`bodies` плитки в
 `Pack.add_tileset`), а плитка, у которой есть только сплошные стороны
-(`solid`), остановит лишь `contact on`. Игра без плиток пишет `touches` и
-`sides` сама: внутри ли сплошного эта точка и какими сторонами его касается
+(`solid`), остановит лишь `contact on`. `dgx_ge_touch_use()` включает в скриптах
+команды `touch …` (`dgx_ge_touch.h`): это от 2 до 4 КБ кода и 640 байт памяти, которых у игры без этого
+вызова нет. Без него и `contact watch` по `.standing` ничего не почувствует.
+`dgx_ge_grid_standing` берёт актёра по его картинке из пакета плиток там, где
+он стоит. Если актёры игры считают место не в точках или их картинки в другом пакете, игра
+пишет такую функцию сама. Игра без плиток пишет `touches` и
+`sides`: внутри ли сплошного эта точка и какими сторонами его касается
 эта маска. `.contact` нужен игре, которая хочет ответить на касание кодом,
 например отскоком мяча. Эту функцию вызывают первой, и если она переставила
 актёра, событие не посылается. `sense` находит актёров, которые есть в
@@ -1430,6 +1427,7 @@ static bool rooms_begin(const dgx_ge_tileset_t *tiles, const uint8_t *const *map
     rooms.first = 1; /* первая комната карты — под номером 1 */
     if (!dgx_ge_rooms_lives(&rooms, &kinds, 16)) return false;
     dgx_ge_rooms_use(&rooms);              /* о них спрашивают скрипты: cell at, scene shown */
+    dgx_ge_rooms_touch(&rooms, NULL, NULL); /* и о том, чего касаются их маски: touch, contact watch */
     things.terrain = dgx_ge_rooms_terrain; /* и вещи лежат на их полах, вместо ground_of */
     things.leaves  = dgx_ge_rooms_leaves;
     things.ctx     = &rooms;
@@ -1458,6 +1456,9 @@ static void rooms_drawn(dgx_ge_scene_t *scene, uint32_t now) /* один про�
   `dgx_ge_rooms_put`. Сохраняет их `dgx_ge_rooms_save`. Клетка — это номер, один ряд
   номеров на всю карту: комнаты по их номерам, каждая ряд за рядом. `dgx_ge_rooms_at` даёт его по сцене, столбцу и ряду, в том числе за краем;
   `dgx_ge_rooms_ground` говорит, что в сцене сплошное, — для тел актёров самой игры.
+  После `dgx_ge_rooms_touch` эта местность отвечает и на `touch`, и на `contact watch`, в том
+  числе вещам и актёрам карты. Вместо первого `NULL` игра может дать функцию, которая
+  говорит, где у актёра тело.
   Какая плитка стоит там, где комнаты нет, сказано в `rooms.solid` для тел и в
   `rooms.drawn` для рисования. `cell tell` скрипта выполняет `dgx_ge_rooms_said`, её
   зовут из `say`. Если последним в `dgx_ge_rooms_create` передать `true`, вдоль верхнего

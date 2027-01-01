@@ -20,9 +20,12 @@ extern "C" {
  * (dgx_ge_rooms_touch, dgx_ge_crowd_touch); one with a grid of its own, dgx_ge_grid_standing.
  * Nothing of this is in a game that does not ask: there the commands are an error of the script.
  *
- * Memory: the touches of the last look, DGX_GE_TOUCHES of them, about 30 bytes each, one place for the whole game.
+ * Memory, for the whole game, about 640 bytes: the touches of the last look, DGX_GE_TOUCHES of them, and the lists of tiles
+ * that contact watch -only has been given, DGX_GE_ONLY_LISTS different ones, each kept once, for good.
  */
-#define DGX_GE_TOUCHES 12 /* kept of one look; the rest are dropped, and the log says so once */
+#define DGX_GE_TOUCHES    12 /* kept of one look; the rest are dropped, and the log says so once */
+#define DGX_GE_ONLY_LISTS 16
+#define DGX_GE_ONLY_TILES 8 /* in one */
 
 /*
  * The body of an actor put at x, y (1/256 of a point), for a mask of it: the pack, the picture, where its origin stands and
@@ -46,9 +49,6 @@ bool dgx_ge_actor_body(const dgx_ge_actor_t *actor, const dgx_ge_pack_t *pack, i
  * it needs no sides of its own then, the masks are watched by it too.
  */
 bool dgx_ge_grid_standing(const dgx_ge_actor_t *actor, int32_t x, int32_t y, int mask, dgx_ge_standing_t *out, void *ctx);
-
-/* Does a tile count (-only)? */
-bool dgx_ge_only_has(const dgx_ge_only_t *only, int tile);
 
 /* The scripts of this game may ask: for one that gives the standing of a terrain itself. */
 void dgx_ge_touch_use(void);

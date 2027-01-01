@@ -65,6 +65,25 @@ static int32_t asks(void *ctx, dgx_ge_ask_rooms_t what, int32_t a, int32_t b, in
     return what == DGX_GE_ASK_CELL_FLOOR ? a % 2 : 1;
 }
 
+/* what the masks touch: two things, or nothing, by turns; the nearest some way off */
+static int touched;
+static int looks(const dgx_ge_actor_t *a, int mask, unsigned sides, int reach, int32_t dx, int32_t dy)
+{
+    return touched = touched ? 0 : 2;
+}
+static int touches_of(const dgx_ge_actor_t *a) { return touched; }
+static int32_t touch_of(int i, dgx_ge_ask_touched_t what) { return i + 1; }
+static int32_t mask_edge(const dgx_ge_actor_t *a, int mask, dgx_ge_ask_edge_t edge) { return 10 + (int)edge; }
+static int32_t gap(const dgx_ge_actor_t *a, int mask, unsigned sides, int reach, int32_t dx, int32_t dy, const dgx_ge_only_t *only)
+{
+    return reach > 8 ? 5 : -1;
+}
+static int32_t out(const dgx_ge_actor_t *a, int mask, int way, int most, const dgx_ge_only_t *only) { return -3; }
+static unsigned some_sides(const dgx_ge_actor_t *a, int32_t x, int32_t y, int mask, int reach, uint8_t only, bool row) { return 31; }
+static int keep(const dgx_ge_only_t *only) { return 1; }
+static const dgx_ge_ask_touch_t touching = {
+    .look = looks, .touches = touches_of, .get = touch_of, .mask_edge = mask_edge, .gap = gap, .out = out, .sides = some_sides, .keep = keep};
+
 static const dgx_ge_terrain_t ground = {.touches = touches, .sides = sides, .sense = sense};
 
 /* one that appears is made as the game would make it: its params by their names */
@@ -207,6 +226,7 @@ int main(int argc, char **argv)
     run_t r;
 
     dgx_ge_ask_rooms.asks = asks;
+    dgx_ge_ask_touch      = &touching;
     if (argc < 2) return fprintf(stderr, "usage: %s <directory of the packs, examples.txt and dialogs.txt>\n", argv[0]), EXIT_FAILURE;
     snprintf(path, sizeof path, "%s/examples.txt", argv[1]);
     FILE *list = fopen(path, "r");
