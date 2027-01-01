@@ -98,6 +98,8 @@ struct dgx_ge_rooms {
     /* its own */
     dgx_ge_body_fn        body_of; /* of an actor (dgx_ge_rooms_touch) */
     void                 *body_ctx;
+    dgx_ge_row_fn         row_of; /* the game's, set at any time: the row an actor counts as standing in (contact watch -row), with the ctx given to
+                                     dgx_ge_rooms_touch; NULL: the one its y is in. One who has stepped off an edge may still be in the row he left */
     bool (*standing)(const dgx_ge_actor_t *actor, int32_t x, int32_t y, int mask, dgx_ge_standing_t *out, void *ctx);
     dgx_ge_cells_t        lives; /* a game that has timers sets lives.timers */
     dgx_ge_grid_t         strip;

@@ -242,7 +242,7 @@ DGX_GE_STEP static unsigned sides_at(const dgx_ge_actor_t *a, int32_t x, int32_t
     dgx_ge_standing_t s;
     met_t             m = {.only = only ? &lists.kept[only - 1] : &every, .row = INT_MIN};
     if (!stands_at(a, x, y, mask, &s) || !s.grid->tileset) return 0;
-    if (row) m.row = floor_div((int)(y >> 8) - s.grid->y, s.grid->tileset->cell_h);
+    if (row) m.row = s.row ? s.row(a, x, y, a->terrain->ctx) : floor_div((int)(y >> 8) - s.grid->y, s.grid->tileset->cell_h);
     dgx_ge_grid_touching(s.grid, &s.body, mask, reach, meet, &m);
     return m.met;
 }

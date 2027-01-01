@@ -891,6 +891,14 @@ of cells the actor stands in, so that a shelf at his head is no wall to him:
 contact watch BODY front -on bumped -only {1 4} -row
 ```
 
+The row is the one his point is in, unless the game says another
+([overview-en.md, 2.10](overview-en.md#210-a-living-world)).
+
+Two things to know of a watch. One said with other sides, another `-within` or other tiles
+begins anew, and what the mask touches already is no event. So say it before the `dx` that
+may bring him to the wall, not after. And a mask wholly inside something touches it on
+every side: one that has sunk into a floor is told of a wall in front too.
+
 The tiles left out are still there. A point of the mask inside one of them touches nothing
 beside it, so a wall behind a curtain is felt only when the body has gone through the
 curtain.

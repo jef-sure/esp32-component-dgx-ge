@@ -33,10 +33,14 @@ extern "C" {
  */
 typedef bool (*dgx_ge_body_fn)(const dgx_ge_actor_t *actor, int32_t x, int32_t y, int mask, dgx_ge_body_t *body, void *ctx);
 
+/* The row of cells an actor put at x, y counts as standing in, for contact watch -row. */
+typedef int (*dgx_ge_row_fn)(const dgx_ge_actor_t *actor, int32_t x, int32_t y, void *ctx);
+
 /* Where an actor stands among what is solid. */
 typedef struct dgx_ge_standing {
     const dgx_ge_grid_t *grid;
     dgx_ge_body_t        body;
+    dgx_ge_row_fn        row; /* ctx of the terrain; NULL: the row its y is in */
     int (*cell)(int col, int row, void *ctx); /* the number of a cell of the grid, -1 none; ctx of the terrain. NULL: row * cols + col of the grid */
 } dgx_ge_standing_t;
 

@@ -183,11 +183,17 @@ static int ground_number(int col, int row, void *ctx)
     return dgx_ge_rooms_at(g->rooms, g->scene, col, row);
 }
 
+static int ground_row(const dgx_ge_actor_t *actor, int32_t x, int32_t y, void *ctx)
+{
+    const dgx_ge_rooms_t *r = ((const dgx_ge_ground_t *)ctx)->rooms;
+    return r->row_of(actor, x, y, r->body_ctx);
+}
+
 static bool ground_standing(const dgx_ge_actor_t *actor, int32_t x, int32_t y, int mask, dgx_ge_standing_t *out, void *ctx)
 {
     const dgx_ge_ground_t *g = ctx;
     const dgx_ge_rooms_t  *r = g->rooms;
-    out->grid = &g->grid, out->cell = ground_number;
+    out->grid = &g->grid, out->cell = ground_number, out->row = r->row_of ? ground_row : NULL;
     return r->body_of ? r->body_of(actor, x, y, mask, &out->body, r->body_ctx) : dgx_ge_actor_body(actor, r->grid.tileset->pack, x, y, &out->body);
 }
 

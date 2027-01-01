@@ -1489,7 +1489,8 @@ static void rooms_drawn(dgx_ge_scene_t *scene, uint32_t now) /* a pass, in place
   `dgx_ge_rooms_at` gives it by a scene, a column and a row, also ones past the edge; `dgx_ge_rooms_ground` says what is solid in a scene, for the
   bodies of the game's own actors. With `dgx_ge_rooms_touch` that ground answers `touch` and
   `contact watch` too, for the things and the actors of the map as well; in place of the
-  first `NULL` a game may give a function that tells where the body of an actor is. `rooms.solid` and `rooms.drawn` tell which tile stands
+  first `NULL` a game may give a function that tells where the body of an actor is, and with `rooms.row_of`
+  the row he counts as standing in for `contact watch … -row`. `rooms.solid` and `rooms.drawn` tell which tile stands
   where the map has no room, for bodies and for the picture apart. A `cell tell` of a
   script is done by `dgx_ge_rooms_said`, called in `say`. With `true` for the last word
   of `dgx_ge_rooms_create` the bottom row of the room above is seen along the top edge.

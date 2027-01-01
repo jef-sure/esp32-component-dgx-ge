@@ -425,6 +425,14 @@ static bool halves(const dgx_ge_actor_t *actor, int32_t x, int32_t y, int mask, 
     return mask != HAND && dgx_ge_actor_body(actor, rooms.grid.tileset->pack, x / 2, y, body);
 }
 
+/* and who counts as standing in the row the game says, wherever his point is */
+static int its_row;
+static int row_said(const dgx_ge_actor_t *actor, int32_t x, int32_t y, void *ctx)
+{
+    ++*(int *)ctx;
+    return its_row;
+}
+
 static void its_own_bodies(void)
 {
     int asked = 0, at_x, at_y;
@@ -436,6 +444,15 @@ static void its_own_bodies(void)
     CHECK(looks(&a, (look_t){BODY, 1, 1, 0, INSIDE}) == 1); /* -dx is in points all the same */
     CHECK(looks(&a, (look_t){HAND, 9, 0, 0, ANY}) == 0);
     CHECK(MET(32, 15, TC_EVENT_GOES, 0, 0, 42, 15));
+    /* a post at his head, the wall at his feet: by his point he is in the row of the wall, the game says the other */
+    dgx_ge_rooms_put(&rooms, CELL(1, 1, 0), POST, 0);
+    CHECK(MET(12, 10, TC_EVENT_ROWS, 0, 0, 42, 10));
+    rooms.row_of = row_said, its_row = 0, asked = 0;
+    CHECK(MET(12, 10, TC_EVENT_ROWS, 0, 0, 16, 10) && asked > 0);
+    its_row = 1;
+    CHECK(MET(12, 10, TC_EVENT_ROWS, 0, 0, 42, 10));
+    rooms.row_of = NULL;
+    dgx_ge_rooms_put(&rooms, CELL(1, 1, 0), 0, 0);
     dgx_ge_rooms_touch(&rooms, NULL, NULL);
     dgx_ge_rooms_ground(&rooms, &ground[1], dgx_ge_graph_find(&graph, 0, 1), 0);
 }

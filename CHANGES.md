@@ -18,7 +18,8 @@ does so. A pack in a partition of its own has to be flashed together with the pr
 - A game turns this on by one call: `dgx_ge_rooms_touch` for the rooms of a map,
   `dgx_ge_crowd_touch` for a crowd, `dgx_ge_touch_use` and `dgx_ge_grid_standing` for a grid
   of its own (`dgx_ge_touch.h`). A game whose actors have units of their own gives a function
-  that tells where their bodies are. A game that calls none of them has none of the code;
+  that tells where their bodies are, and one that tells the row they count as standing in,
+  if it is not the one their point is in. A game that calls none of them has none of the code;
   one that does has about 2 KB on an ESP32, up to 2 KB more for the commands its scripts
   use, and about 640 bytes of RAM.
 - In the rooms of a map `contact watch` works for the things, for the actors of the map and
