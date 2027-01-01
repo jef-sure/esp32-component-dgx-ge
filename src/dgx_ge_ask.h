@@ -57,6 +57,25 @@ typedef struct {
 } dgx_ge_ask_rooms_of_t;
 extern dgx_ge_ask_rooms_of_t dgx_ge_ask_rooms;
 
+/* What the masks of an actor touch (dgx_ge_touch_use); NULL, the game has not asked for it. The same way, for the same cause. */
+typedef enum { DGX_GE_ASK_EDGE_LEFT, DGX_GE_ASK_EDGE_RIGHT, DGX_GE_ASK_EDGE_TOP, DGX_GE_ASK_EDGE_BOTTOM } dgx_ge_ask_edge_t;
+#define DGX_GE_ASK_EDGES 4
+typedef enum {
+    DGX_GE_ASK_TOUCHED_COLUMN,
+    DGX_GE_ASK_TOUCHED_ROW,
+    DGX_GE_ASK_TOUCHED_CELL,
+    DGX_GE_ASK_TOUCHED_TILE,
+    DGX_GE_ASK_TOUCHED_SIDE, /* one DGX_GE_TOUCH_* */
+    DGX_GE_ASK_TOUCHED_AT,   /* and on: the edges of where the mask touches, then those of the body touched */
+} dgx_ge_ask_touched_t;
+typedef struct {
+    int (*look)(const dgx_ge_actor_t *actor, int mask, unsigned sides, int reach, int32_t dx, int32_t dy); /* sides DGX_GE_TOUCH_*; dx, dy of its axes */
+    int (*touches)(const dgx_ge_actor_t *actor);                                                            /* of the last look; -1, it was another's */
+    int32_t (*get)(int i, dgx_ge_ask_touched_t what);                                                       /* i below that */
+    int32_t (*mask_edge)(const dgx_ge_actor_t *actor, int mask, dgx_ge_ask_edge_t edge);                    /* -32768 it has no such mask now */
+} dgx_ge_ask_touch_t;
+extern const dgx_ge_ask_touch_t *dgx_ge_ask_touch;
+
 /* The lives of cells being played now, the innermost first: the actor each is for the time, and its cell (cell here). */
 typedef struct dgx_ge_ask_life {
     const dgx_ge_actor_t         *actor;

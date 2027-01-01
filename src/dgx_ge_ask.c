@@ -5,6 +5,7 @@
 uint32_t                *dgx_ge_dice;
 const dgx_ge_its_t      *dgx_ge_ask_its;
 dgx_ge_ask_rooms_of_t    dgx_ge_ask_rooms;
+const dgx_ge_ask_touch_t *dgx_ge_ask_touch;
 const dgx_ge_ask_life_t *dgx_ge_ask_lives;
 dgx_ge_ask_fn            dgx_ge_expr_ask;
 void                    *dgx_ge_expr_ask_ctx;

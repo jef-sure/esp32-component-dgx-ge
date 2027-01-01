@@ -314,6 +314,8 @@ typedef struct {
     int      surface;        /* what is touched, a number of the game: a kind of tile, a material */
 } dgx_ge_contact_t;
 
+struct dgx_ge_standing;
+
 struct dgx_ge_terrain {
     /*
      * Does the actor, put at x, y (1/256 of a point), touch anything solid? If
@@ -347,6 +349,11 @@ struct dgx_ge_terrain {
      * NULL: the plain distance, nothing veils.
      */
     int (*sight)(int x0, int y0, int x1, int y1, int radius, void *ctx);
+    /*
+     * Where the actor, put at x, y (1/256 of a point), stands among what is solid, for a mask of it: the grid and its body in
+     * it (dgx_ge_touch.h). What touch ... asks of in a script. False, NULL: nowhere, and it touches nothing.
+     */
+    bool (*standing)(const dgx_ge_actor_t *actor, int32_t x, int32_t y, int mask, struct dgx_ge_standing *out, void *ctx);
     void *ctx;
 };
 

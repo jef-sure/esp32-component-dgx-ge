@@ -13,6 +13,7 @@ extern "C" {
 #include "dgx_ge_scene.h"
 #include "dgx_ge_things.h"
 #include "dgx_ge_tiles.h"
+#include "dgx_ge_touch.h"
 
 /*
  * The rooms of a map: scenes of one size in cells, that join by the sides of the graph of scenes (dgx_ge_graph.h). A grid
@@ -95,6 +96,9 @@ struct dgx_ge_rooms {
     void (*said)(dgx_ge_rooms_t *rooms, int cell, dgx_ge_actor_t *life, dgx_ge_anim_say_t what, uint8_t value, uint32_t at_ms, void *ctx);
     void *ctx; /* of these functions */
     /* its own */
+    dgx_ge_body_fn        body_of; /* of an actor (dgx_ge_rooms_touch) */
+    void                 *body_ctx;
+    bool (*standing)(const dgx_ge_actor_t *actor, int32_t x, int32_t y, int mask, dgx_ge_standing_t *out, void *ctx);
     dgx_ge_cells_t        lives; /* a game that has timers sets lives.timers */
     dgx_ge_grid_t         strip;
     dgx_ge_ground_t       ground; /* of the things */
@@ -122,6 +126,13 @@ bool dgx_ge_rooms_lives(dgx_ge_rooms_t *rooms, dgx_ge_kinds_t *kinds, int capaci
 
 /* These are the rooms the scripts ask of; NULL: there are none. */
 void dgx_ge_rooms_use(dgx_ge_rooms_t *rooms);
+
+/*
+ * The scripts of the actors in these rooms may ask what their masks touch (touch ...): said once, before the grounds are made.
+ * body_of: where the body of an actor is, for a game whose actors have other units than points, or are drawn elsewhere than
+ * they stand; NULL: their picture, of the pack of the tiles, where they stand.
+ */
+void dgx_ge_rooms_touch(dgx_ge_rooms_t *rooms, dgx_ge_body_fn body_of, void *ctx);
 
 /*
  * The rooms of a map as they begin: the tiles and the modifiers (NULL: all 0) of its cells by their numbers, copied; every

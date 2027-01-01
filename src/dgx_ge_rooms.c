@@ -177,6 +177,27 @@ static bool ground_touches(const dgx_ge_actor_t *actor, int32_t x, int32_t y, dg
     return dgx_ge_grid_solid_for(&g->grid, x >> 8, y >> 8, g->asking ? g->asking : actor && actor->masks ? actor->masks : EVERY_MASK, contact);
 }
 
+static int ground_number(int col, int row, void *ctx)
+{
+    const dgx_ge_ground_t *g = ctx;
+    return dgx_ge_rooms_at(g->rooms, g->scene, col, row);
+}
+
+static bool ground_standing(const dgx_ge_actor_t *actor, int32_t x, int32_t y, int mask, dgx_ge_standing_t *out, void *ctx)
+{
+    const dgx_ge_ground_t *g = ctx;
+    const dgx_ge_rooms_t  *r = g->rooms;
+    out->grid = &g->grid, out->cell = ground_number;
+    return r->body_of ? r->body_of(actor, x, y, mask, &out->body, r->body_ctx) : dgx_ge_actor_body(actor, r->grid.tileset->pack, x, y, &out->body);
+}
+
+void dgx_ge_rooms_touch(dgx_ge_rooms_t *r, dgx_ge_body_fn body_of, void *ctx)
+{
+    r->body_of = body_of, r->body_ctx = ctx;
+    r->standing = ground_standing;
+    dgx_ge_touch_use();
+}
+
 void dgx_ge_rooms_ground(const dgx_ge_rooms_t *r, dgx_ge_ground_t *g, int scene, unsigned asking)
 {
     memset(g, 0, sizeof(*g));
@@ -187,7 +208,7 @@ void dgx_ge_rooms_ground(const dgx_ge_rooms_t *r, dgx_ge_ground_t *g, int scene,
     g->room   = room_of(r, scene);
     /* a window of no cells: every one is asked for */
     g->grid    = (dgx_ge_grid_t){.tileset = r->grid.tileset, .x = r->grid.x, .y = r->grid.y, .edge = r->grid.edge, .outside = ground_cell, .ctx = g};
-    g->terrain = (dgx_ge_terrain_t){.touches = ground_touches, .ctx = g};
+    g->terrain = (dgx_ge_terrain_t){.touches = ground_touches, .standing = r->standing, .ctx = g};
 }
 
 const dgx_ge_terrain_t *dgx_ge_rooms_terrain(int scene, void *rooms)

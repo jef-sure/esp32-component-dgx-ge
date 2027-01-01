@@ -214,6 +214,22 @@ command contact watch {m mask} {side enum inside below above left right beside f
     {-on event -1} {-off event -1} {-first int -1}
 command contact unwatch {m mask}
 
+# What a mask touches now, in a game that gives it (dgx_ge_touch.h; the rooms of a map do by one call); an error in one that
+# does not. They only ask; points are those of the scene. Solid are the bodies of the tiles, other actors are not seen.
+#
+# touch look: how many bodies the mask touches on the sides named, on any with none named, no farther than -within points,
+# 0..255, 1 is next to it. A body touched on two sides is two. -dx and -dy: as if the actor stood so many points forward and
+# down. A point of the mask inside a body touches no other body beside it. The touches are remembered till the next look,
+# whoever asks it, 12 at most.
+enum about {inside 1} {below 2} {above 4} {left 8} {right 16} {beside 24} {front 32} {back 64} {any 31}
+command touch look {m mask} {-within int 1} {-dx int 0} {-dy int 0} {sides args about}
+# Of the touch numbered n, from 0: the column and the row of its cell in the room of the actor, which may lie beyond it, and
+# its number, -1 beyond the map; its tile; its side, a word: inside below above left right. left right top bottom are the
+# first and the last point of the mask that touch so, solid_... those of the body touched.
+command touch get {n int} {what enum column row cell tile side left right top bottom solid_left solid_right solid_top solid_bottom}
+# where the mask itself is, its first or last point; -32768, the picture has none such
+command touch mask {m mask} {edge enum left right top bottom}
+
 # What the mask m does when it meets one of the masks on of another actor: -damage, -32768..32767, taken off that one,
 # and -event sent to it; -recoil, an event too, is sent to this actor. The hits said in one step go together, 4 at
 # most (DGX_GE_ANIM_HITS). They hold until a later step says a hit, until masks, or until the script ends.

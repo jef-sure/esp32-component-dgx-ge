@@ -33,6 +33,9 @@
 /* Is a step of this actor being made now, by itself or under a step of another its say has led to? */
 bool dgx_ge_actor_stepping(const dgx_ge_actor_t *actor);
 
+/* The side (DGX_GE_TOUCH_*) of the scene where what lies ahead (1) or behind (-1) of an actor is, as it faces. */
+unsigned dgx_ge_actor_side(const dgx_ge_actor_t *actor, int32_t ahead);
+
 /* The value a param of a kind begins with, by the number of the param, one the kind has. */
 int32_t dgx_ge_anim_initial(const dgx_ge_anim_t *kind, int param);
 

@@ -1,0 +1,311 @@
+/*
+ * What the masks of an actor touch, as its script asks it (dgx_ge_touch.h), with build/touch/touch.pack: two rooms of 4 x 3
+ * cells side by side, and one who feels about himself: a floor under his feet, a wall beside, one he is in, one in the room
+ * beside and one beyond the map; mirrored and turned; as if he stood elsewhere; more than there is place for; his masks
+ * themselves; what is an error, and what is nothing to touch.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "check.h"
+#include "pack_scripts.h"
+#include "dgx_ge_rooms.h"
+#include "dgx_ge_touch.h"
+#include "touch_pack.h"
+
+enum { COLS = 4, ROWS = 3, ROOM = COLS * ROWS };
+enum { WALL = TC_TILES_TILE_WALL, FLOOR = TC_TILES_TILE_FLOOR };
+enum { BODY = TC_MASK_BODY, FEET = TC_MASK_FEET, HAND = TC_MASK_HAND, WIDE = TC_MASK_WIDE };
+enum { INSIDE = DGX_GE_TOUCH_INSIDE, BELOW = DGX_GE_TOUCH_BELOW, ABOVE = DGX_GE_TOUCH_ABOVE, LEFT = DGX_GE_TOUCH_LEFT, RIGHT = DGX_GE_TOUCH_RIGHT, FRONT = 32, BACK = 64, ANY = 31 };
+enum { UNANSWERED = -7777 };
+#define CELL(room, col, row) (((room) - 1) * ROOM + (row) * COLS + (col))
+
+/* the top of the slab of a floor in the lowest row is at y 16; a wall fills its cell */
+static const uint8_t house[2 * ROOM] = {
+    /* 1 */ 0, 0, 0, 0,    0, 0, 0, WALL, FLOOR, FLOOR, FLOOR, FLOOR,
+    /* 2 */ WALL, 0, 0, 0, 0, 0, 0, 0,    FLOOR, 0, 0, 0,
+};
+
+static dgx_ge_graph_t  graph;
+static dgx_ge_rooms_t  rooms;
+static dgx_ge_kinds_t  kinds;
+static dgx_ge_ground_t ground[3]; /* of the rooms 1 and 2 */
+
+static uint8_t *read_file(const char *path, size_t *size)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    fseek(f, 0, SEEK_END);
+    *size = (size_t)ftell(f);
+    fseek(f, 0, SEEK_SET);
+    uint8_t *data = malloc(*size);
+    if (data && fread(data, 1, *size, f) != *size) free(data), data = NULL;
+    fclose(f);
+    return data;
+}
+
+/* one who feels, in a room at a point, his picture already drawn */
+static dgx_ge_actor_t stand(int room, int x, int y, bool flip, int turn)
+{
+    dgx_ge_actor_t a;
+    dgx_ge_actor_start(&a, dgx_ge_kind(&kinds, TC_BLOB_FEELER), 0, x, y, 0);
+    a.terrain = &ground[room].terrain;
+    a.flip = flip, a.turn = (uint8_t)turn;
+    dgx_ge_actor_advance(&a, 0, NULL, NULL);
+    return a;
+}
+
+/* told an event, his params as they were given before: what they are after it */
+static const int32_t *told(dgx_ge_actor_t *a, int event)
+{
+    dgx_ge_actor_event(a, event, 0, NULL, NULL);
+    dgx_ge_actor_advance(a, 0, NULL, NULL);
+    return a->params;
+}
+
+typedef struct {
+    int mask, within, ahead, down, sides;
+} look_t;
+
+/* how many touches a look finds; UNANSWERED after an error */
+static int looks(dgx_ge_actor_t *a, look_t l)
+{
+    const int32_t x = a->x, y = a->y;
+    const int32_t p[] = {l.mask, l.within, l.ahead, l.down, l.sides, 99, 0, UNANSWERED};
+    memcpy(a->params, p, sizeof p);
+    const int32_t *got = told(a, TC_EVENT_ASKS);
+    CHECK(a->x == x && a->y == y); /* it only asks */
+    return got[7] == UNANSWERED ? UNANSWERED : got[0];
+}
+
+enum { COLUMN, ROW, CELL_OF, TILE, SIDE, AT_LEFT, AT_RIGHT, AT_TOP, AT_BOTTOM, SOLID_LEFT, SOLID_RIGHT, SOLID_TOP, SOLID_BOTTOM, WHATS };
+
+/* is the touch numbered i of a look this one, every word of it? */
+static bool is(dgx_ge_actor_t *a, look_t l, int i, const int (*want)[WHATS])
+{
+    bool same = true;
+    for (int q = 0; q < WHATS; ++q) {
+        const int32_t p[] = {l.mask, l.within, l.ahead, l.down, l.sides, i, q, UNANSWERED};
+        memcpy(a->params, p, sizeof p);
+        const int got = told(a, TC_EVENT_ASKS)[7];
+        if (got != (*want)[q]) fprintf(stderr, "touch %d, word %d: %d, not %d\n", i, q, got, (*want)[q]), same = false;
+    }
+    return same;
+}
+#define IS(a, look, i, ...) is(a, look, i, &(const int[WHATS]){__VA_ARGS__})
+
+static void sides(void)
+{
+    /* feet on a slab; over the seam of two; a point over it, and within three */
+    dgx_ge_actor_t a = stand(1, 4, 15, false, 0);
+    const look_t   feet = {FEET, 1, 0, 0, BELOW};
+    CHECK(looks(&a, feet) == 1);
+    CHECK(IS(&a, feet, 0, 0, 2, CELL(1, 0, 2), FLOOR, BELOW, 3, 5, 15, 15, 0, 7, 16, 17));
+    a = stand(1, 8, 15, false, 0);
+    CHECK(looks(&a, feet) == 2);
+    CHECK(IS(&a, feet, 0, 0, 2, CELL(1, 0, 2), FLOOR, BELOW, 7, 7, 15, 15, 0, 7, 16, 17));
+    CHECK(IS(&a, feet, 1, 1, 2, CELL(1, 1, 2), FLOOR, BELOW, 8, 9, 15, 15, 8, 15, 16, 17));
+    a = stand(1, 4, 13, false, 0);
+    CHECK(looks(&a, feet) == 0 && looks(&a, (look_t){FEET, 2, 0, 0, BELOW}) == 0 && looks(&a, (look_t){FEET, 3, 0, 0, BELOW}) == 1);
+    /* in it: inside, and not below */
+    a = stand(1, 4, 16, false, 0);
+    CHECK(looks(&a, feet) == 0 && looks(&a, (look_t){FEET, 0, 0, 0, INSIDE}) == 1);
+    CHECK(IS(&a, ((look_t){FEET, 0, 0, 0, ANY}), 0, 0, 2, CELL(1, 0, 2), FLOOR, INSIDE, 3, 5, 16, 16, 0, 7, 16, 17));
+    /* a wall on the right, and the floor: in the order of the cells, row by row */
+    a = stand(1, 21, 15, false, 0);
+    const look_t any = {BODY, 1, 0, 0, ANY};
+    CHECK(looks(&a, any) == 2);
+    CHECK(IS(&a, any, 0, 3, 1, CELL(1, 3, 1), WALL, RIGHT, 23, 23, 12, 15, 24, 31, 8, 15));
+    CHECK(IS(&a, any, 1, 2, 2, CELL(1, 2, 2), FLOOR, BELOW, 19, 23, 15, 15, 16, 23, 16, 17));
+    CHECK(looks(&a, (look_t){BODY, 1, 0, 0, RIGHT}) == 1 && looks(&a, (look_t){BODY, 1, 0, 0, LEFT}) == 0 && looks(&a, (look_t){BODY, 1, 0, 0, LEFT | RIGHT}) == 1);
+    CHECK(looks(&a, (look_t){BODY, 1, 0, 0, ABOVE | LEFT | INSIDE}) == 0);
+    /* a step into it: in it and beside it, two touches of one wall */
+    a = stand(1, 22, 15, false, 0);
+    const look_t in = {BODY, 1, 0, 0, INSIDE | LEFT | RIGHT};
+    CHECK(looks(&a, in) == 2);
+    CHECK(IS(&a, in, 0, 3, 1, CELL(1, 3, 1), WALL, INSIDE, 24, 24, 12, 15, 24, 31, 8, 15));
+    CHECK(IS(&a, in, 1, 3, 1, CELL(1, 3, 1), WALL, RIGHT, 23, 23, 12, 15, 24, 31, 8, 15));
+}
+
+static void rooms_beside(void)
+{
+    /* the wall of room 1, from room 2: its column is beyond the edge, its cell the map's own */
+    dgx_ge_actor_t a    = stand(2, 2, 15, false, 0);
+    const look_t   left = {BODY, 1, 0, 0, LEFT};
+    CHECK(looks(&a, left) == 1);
+    CHECK(IS(&a, left, 0, -1, 1, CELL(1, 3, 1), WALL, LEFT, 0, 0, 12, 15, -8, -1, 8, 15));
+    /* a wall over the head, which goes as the map changes */
+    a = stand(2, 4, 11, false, 0);
+    const look_t over = {BODY, 1, 0, 0, ABOVE};
+    CHECK(IS(&a, over, 0, 0, 0, CELL(2, 0, 0), WALL, ABOVE, 2, 6, 8, 8, 0, 7, 0, 7));
+    dgx_ge_rooms_put(&rooms, CELL(2, 0, 0), 0, 0);
+    CHECK(looks(&a, over) == 0);
+    dgx_ge_rooms_put(&rooms, CELL(2, 0, 0), WALL, 0);
+    /* what stands beyond the map is no cell of it */
+    a = stand(1, 2, 15, false, 0);
+    CHECK(looks(&a, left) == 0);
+    rooms.solid[1][0] = WALL;
+    CHECK(looks(&a, left) == 1);
+    CHECK(IS(&a, left, 0, -1, 1, -1, WALL, LEFT, 0, 0, 12, 15, -8, -1, 8, 15));
+    rooms.solid[1][0] = 0;
+}
+
+static void the_way_he_faces(void)
+{
+    /* in front and behind: mirrored, the other side */
+    dgx_ge_actor_t a = stand(1, 21, 15, false, 0);
+    CHECK(looks(&a, (look_t){BODY, 1, 0, 0, FRONT}) == 1 && looks(&a, (look_t){BODY, 1, 0, 0, BACK}) == 0);
+    a = stand(1, 21, 15, true, 0);
+    CHECK(looks(&a, (look_t){BODY, 1, 0, 0, FRONT}) == 0 && looks(&a, (look_t){BODY, 1, 0, 0, BACK}) == 1);
+    /* the mask itself goes with the picture */
+    a = stand(1, 20, 15, false, 0);
+    CHECK(looks(&a, (look_t){HAND, 1, 0, 0, FRONT}) == 1);
+    a = stand(1, 20, 15, true, 0);
+    CHECK(looks(&a, (look_t){HAND, 1, 0, 0, ANY}) == 0);
+    /* turned a quarter clockwise he faces down, his hand 3 points below him and 2 to the right */
+    a = stand(1, 4, 12, false, 1);
+    const look_t hand = {HAND, 1, 0, 0, FRONT};
+    CHECK(looks(&a, hand) == 1);
+    CHECK(IS(&a, hand, 0, 0, 2, CELL(1, 0, 2), FLOOR, BELOW, 6, 6, 15, 15, 0, 7, 16, 17));
+}
+
+static void as_if_elsewhere(void)
+{
+    /* forward and down of him, whichever way he faces */
+    dgx_ge_actor_t a = stand(1, 4, 15, false, 0);
+    CHECK(looks(&a, (look_t){FEET, 1, 4, 0, BELOW}) == 2 && looks(&a, (look_t){FEET, 1, 0, -1, BELOW}) == 0);
+    CHECK(looks(&a, (look_t){FEET, 1, 0, 1, INSIDE}) == 1);
+    a = stand(1, 12, 15, true, 0);
+    CHECK(looks(&a, (look_t){FEET, 1, 4, 0, BELOW}) == 2 && looks(&a, (look_t){FEET, 1, -2, 0, BELOW}) == 1);
+    CHECK(IS(&a, ((look_t){FEET, 1, 4, 0, BELOW}), 0, 0, 2, CELL(1, 0, 2), FLOOR, BELOW, 7, 7, 15, 15, 0, 7, 16, 17));
+    a = stand(1, 4, 11, false, 1);
+    CHECK(looks(&a, (look_t){HAND, 1, 0, 0, BELOW}) == 0 && looks(&a, (look_t){HAND, 1, 1, 0, BELOW}) == 1);
+    /* a picture that stands beside the point of the actor: 3 forward, 1 up */
+    a = stand(1, 18, 16, false, 0);
+    told(&a, TC_EVENT_STANDS);
+    CHECK(looks(&a, (look_t){BODY, 1, 0, 0, BELOW | RIGHT}) == 2);
+    a = stand(1, 27, 16, true, 0);
+    told(&a, TC_EVENT_STANDS);
+    a.params[0] = HAND;
+    CHECK(told(&a, TC_EVENT_EDGES)[1] == 21 && a.params[3] == 13);
+}
+
+static void words(void)
+{
+    /* with nothing said: every side, next to it */
+    dgx_ge_actor_t a = stand(1, 21, 15, false, 0);
+    const int32_t *p = told(&a, TC_EVENT_PLAIN);
+    CHECK(p[0] == 1 && p[1] == 2 && p[2] == 1 && p[3] == 1);
+    a = stand(1, 12, 15, false, 0);
+    p = told(&a, TC_EVENT_PLAIN);
+    CHECK(p[0] == 1 && p[1] == 1 && p[2] == 0 && p[3] == 0);
+    p = told(&a, TC_EVENT_NAMED);
+    CHECK(p[0] == 1 && p[1] == 2 && p[2] == CELL(1, 1, 2) && p[3] == FLOOR && p[4] == 11 && p[5] == 15);
+
+    /* where a mask is: mirrored with its picture; none of that number, no picture with one */
+    a = stand(1, 20, 15, false, 0);
+    a.params[0] = HAND, p = told(&a, TC_EVENT_EDGES);
+    CHECK(p[1] == 23 && p[2] == 23 && p[3] == 13 && p[4] == 13);
+    a.params[0] = BODY, p = told(&a, TC_EVENT_EDGES);
+    CHECK(p[1] == 18 && p[2] == 22 && p[3] == 12 && p[4] == 15);
+    a.params[0] = 9, p = told(&a, TC_EVENT_EDGES);
+    CHECK(p[1] == -32768 && p[2] == -32768 && p[3] == -32768 && p[4] == -32768);
+    a = stand(1, 20, 15, true, 0);
+    a.params[0] = HAND, p = told(&a, TC_EVENT_EDGES);
+    CHECK(p[1] == 17 && p[2] == 17);
+}
+
+static void nothing_there(void)
+{
+    /* a mask the picture has not, a picture with none, nobody's ground: nothing is touched, and it is no error */
+    dgx_ge_actor_t a = stand(1, 4, 15, false, 0);
+    CHECK(looks(&a, (look_t){9, 1, 0, 0, ANY}) == 0);
+    a.terrain = NULL;
+    CHECK(looks(&a, (look_t){FEET, 1, 0, 0, BELOW}) == 0);
+    a.params[0] = FEET;
+    CHECK(told(&a, TC_EVENT_EDGES)[1] == -32768);
+    a = stand(1, 4, 15, false, 0);
+    told(&a, TC_EVENT_BARED);
+    memcpy(a.params, (int32_t[]){FEET, 1, 0, 0, BELOW, 99, 0, UNANSWERED}, 8 * sizeof(int32_t));
+    told(&a, TC_EVENT_ASKS);
+    CHECK(a.params[0] == 0 && a.params[7] == -1);
+}
+
+static void wrong(void)
+{
+    /* words that say nothing: an error of the script, which goes no further */
+    dgx_ge_actor_t a = stand(1, 4, 15, false, 0);
+    CHECK(looks(&a, (look_t){16, 1, 0, 0, ANY}) == UNANSWERED);
+    a = stand(1, 4, 15, false, 0);
+    CHECK(looks(&a, (look_t){FEET, 256, 0, 0, ANY}) == UNANSWERED);
+    a = stand(1, 4, 15, false, 0);
+    CHECK(looks(&a, (look_t){FEET, 1, 0, 0, 0}) == UNANSWERED);
+    /* a touch there was not */
+    a = stand(1, 4, 15, false, 0);
+    CHECK(looks(&a, (look_t){FEET, 1, 0, 0, BELOW}) == 1);
+    a.params[5] = 0;
+    CHECK(told(&a, TC_EVENT_LATE)[7] == FLOOR); /* remembered till the next look */
+    a.params[5] = 1, a.params[7] = UNANSWERED;
+    CHECK(told(&a, TC_EVENT_LATE)[7] == UNANSWERED && a.holding);
+    /* what another has looked for is not his */
+    a = stand(1, 4, 15, false, 0);
+    dgx_ge_actor_t b = stand(1, 21, 15, false, 0);
+    CHECK(looks(&a, (look_t){FEET, 1, 0, 0, BELOW}) == 1 && looks(&b, (look_t){BODY, 1, 0, 0, ANY}) == 2);
+    a.params[5] = 0, a.params[7] = UNANSWERED;
+    CHECK(told(&a, TC_EVENT_LATE)[7] == UNANSWERED);
+}
+
+static void too_many(void)
+{
+    for (int k = 0; k < 9; ++k) rooms.solid[k / 3][k % 3] = WALL;
+    dgx_ge_actor_t a    = stand(1, 16, 30, false, 0);
+    const look_t   wide = {WIDE, 1, 0, 0, INSIDE};
+    CHECK(looks(&a, wide) == DGX_GE_TOUCHES);
+    CHECK(IS(&a, wide, DGX_GE_TOUCHES - 1, DGX_GE_TOUCHES - 1 - 6, 3, -1, WALL, INSIDE, 40, 47, 30, 30, 40, 47, 24, 31));
+    memset(rooms.solid, 0, sizeof rooms.solid);
+}
+
+int main(int argc, char **argv)
+{
+    size_t        size = 0;
+    uint8_t      *data = read_file(argc > 1 ? argv[1] : "build/touch/touch.pack", &size);
+    dgx_ge_pack_t pack;
+    CHECK(data && dgx_ge_pack_open(&pack, data, size));
+    open_pack_scripts(&pack, TC_BLOB_SCRIPTS, -1);
+    CHECK(dgx_ge_kinds_init(&kinds, &pack, 2));
+    kinds.scripts = &pack_scripts;
+    size_t           bytes;
+    const void      *blob = dgx_ge_pack_blob(&pack, TC_BLOB_MAPS, &bytes);
+    dgx_ge_tileset_t tiles;
+    CHECK(dgx_ge_graph_open(&graph, blob, bytes));
+    blob = dgx_ge_pack_blob(&pack, TC_BLOB_TILES, &bytes);
+    CHECK(dgx_ge_tileset_open(&tiles, &pack, blob, bytes));
+    CHECK(dgx_ge_rooms_create(&rooms, &graph, 2, COLS, ROWS, false));
+    rooms.grid.tileset = &tiles;
+    rooms.first        = 1;
+    CHECK(dgx_ge_rooms_map(&rooms, 0, house, NULL));
+
+    /* a game that has not said it: an error of the script */
+    dgx_ge_rooms_ground(&rooms, &ground[1], dgx_ge_graph_find(&graph, 0, 1), 0);
+    dgx_ge_actor_t a = stand(1, 4, 15, false, 0);
+    CHECK(looks(&a, (look_t){FEET, 1, 0, 0, BELOW}) == UNANSWERED && a.holding);
+
+    dgx_ge_rooms_touch(&rooms, NULL, NULL);
+    for (int n = 1; n <= 2; ++n) dgx_ge_rooms_ground(&rooms, &ground[n], dgx_ge_graph_find(&graph, 0, n), 0);
+    sides();
+    rooms_beside();
+    the_way_he_faces();
+    as_if_elsewhere();
+    words();
+    nothing_there();
+    wrong();
+    too_many();
+
+    dgx_ge_rooms_destroy(&rooms);
+    dgx_ge_tileset_close(&tiles);
+    dgx_ge_kinds_free(&kinds);
+    close_pack_scripts();
+    free(data);
+    CHECK_DONE();
+}

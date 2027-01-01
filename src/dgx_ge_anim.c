@@ -748,7 +748,7 @@ static void go_steered(dgx_ge_actor_t *a, unsigned o, float vx, float vy)
 }
 
 /* The side (DGX_GE_TOUCH_*) of the scene where what lies ahead (1) or behind (-1) of the actor is, as it faces. */
-DGX_GE_STEP static unsigned side_toward(const dgx_ge_actor_t *a, int32_t ahead)
+DGX_GE_STEP unsigned dgx_ge_actor_side(const dgx_ge_actor_t *a, int32_t ahead)
 {
     int32_t x = ahead, y = 0;
     dgx_ge_orient_apply(dgx_ge_actor_orient(a), &x, &y);
@@ -768,8 +768,8 @@ DGX_GE_STEP static uint8_t sides_now(const dgx_ge_actor_t *a, int32_t x, int32_t
     if (!w || !w->sides) return 0;
     const uint8_t from   = a->contacts[i].from;
     unsigned      wanted = from & 31u;
-    if (from & 32u) wanted |= side_toward(a, 1);  /* in front of it */
-    if (from & 64u) wanted |= side_toward(a, -1); /* behind it */
+    if (from & 32u) wanted |= dgx_ge_actor_side(a, 1);  /* in front of it */
+    if (from & 64u) wanted |= dgx_ge_actor_side(a, -1); /* behind it */
     const unsigned sides = w->sides(a, x, y, a->contacts[i].mask, a->contacts[i].reach, w->ctx);
     if (sides == DGX_GE_TOUCH_INSIDE && wanted) return DGX_GE_TOUCH_INSIDE;
     return (uint8_t)(sides & wanted);

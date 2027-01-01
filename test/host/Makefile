@@ -12,7 +12,7 @@ CFLAGS  += -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare
 PYTHON  ?= python3
 BUILD   := build
 
-TESTS := test_pack test_scene test_frame test_anim test_mask test_tiles test_world test_save test_shots test_pockets test_cells test_graph test_timers test_show test_chase test_walk test_walk_bind test_dialog test_talk_tcl test_text test_label test_sounds test_music test_talk_view test_crowd test_input test_layout test_hits test_now test_now_2 test_glue test_freertos test_game_vars test_orient test_keys test_going test_board test_take test_things test_rooms test_roamers test_ticks test_course test_tcl_actor test_tcl_parity test_scripts
+TESTS := test_pack test_scene test_frame test_anim test_mask test_tiles test_world test_save test_shots test_pockets test_cells test_graph test_timers test_show test_chase test_walk test_walk_bind test_dialog test_talk_tcl test_text test_label test_sounds test_music test_talk_view test_crowd test_input test_layout test_hits test_now test_now_2 test_glue test_freertos test_game_vars test_orient test_keys test_going test_board test_take test_things test_rooms test_touch test_roamers test_ticks test_course test_tcl_actor test_tcl_parity test_scripts
 
 # what of DGX the engine stands on, as DGX gives it for a computer (DGX 0.8: host/dgx_host.mk, its sources by group, the
 # stubs of ESP-IDF); its fonts each test names
@@ -110,6 +110,9 @@ run-test_things: $(BUILD)/test_things $(BUILD)/test.pack
 
 run-test_rooms: $(BUILD)/test_rooms $(BUILD)/rooms/rooms.pack
 	./$(BUILD)/test_rooms $(BUILD)/rooms/rooms.pack
+
+run-test_touch: $(BUILD)/test_touch $(BUILD)/touch/touch.pack
+	./$(BUILD)/test_touch $(BUILD)/touch/touch.pack
 
 run-test_roamers: $(BUILD)/test_roamers $(BUILD)/rooms/rooms.pack
 	./$(BUILD)/test_roamers $(BUILD)/rooms/rooms.pack
@@ -269,6 +272,14 @@ $(BUILD)/test_rooms: test_rooms.c pack_scripts.h $(ENGINE_SRCS) $(SCRIPTED) $(BU
 
 $(BUILD)/test_roamers: test_roamers.c pack_scripts.h $(ENGINE_SRCS) $(SCRIPTED) $(BUILD)/rooms/rooms_pack.h $(HEADERS) | $(BUILD)
 	$(CC) $(CPPFLAGS) -I$(BUILD)/rooms $(CFLAGS) test_roamers.c $(SCRIPTED) $(ENGINE_SRCS) $(DGX_SRCS) -lm -o $@
+
+# what the masks of an actor touch, asked by its script (a pack of its own)
+$(BUILD)/touch/touch.pack $(BUILD)/touch/touch_pack.h &: make_touch_pack.py $(wildcard kinds/touch/*.tcl) $(wildcard $(ROOT)/tools/*.py) $(wildcard $(ROOT)/src/tcl/*.tcmd) | $(BUILD)
+	mkdir -p $(BUILD)/touch
+	$(TCL_PYTHON) -I make_touch_pack.py $(BUILD)/touch/touch.pack $(BUILD)/touch/touch_pack.h
+
+$(BUILD)/test_touch: test_touch.c pack_scripts.h $(ENGINE_SRCS) $(SCRIPTED) $(BUILD)/touch/touch_pack.h $(HEADERS) | $(BUILD)
+	$(CC) $(CPPFLAGS) -I$(BUILD)/touch $(CFLAGS) test_touch.c $(SCRIPTED) $(ENGINE_SRCS) $(DGX_SRCS) -lm -o $@
 
 # the course of a game (a pack of its own)
 $(BUILD)/course/course.pack $(BUILD)/course/course_pack.h &: make_course_pack.py $(wildcard kinds/course/*.tcl) $(wildcard $(ROOT)/tools/*.py) $(wildcard $(ROOT)/src/tcl/*.tcmd) | $(BUILD)

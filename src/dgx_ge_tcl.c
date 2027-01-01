@@ -11,6 +11,7 @@
  */
 
 #include <math.h>
+#include <string.h>
 
 #include "dgx_ge_actor_tcl.h"
 #include "dgx_ge_ask.h"
@@ -514,6 +515,74 @@ DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_contact_watch(dgx_tcl_call_t *call, int3
     return DGX_TCL_OK;
 }
 
+/* asked by one that is somewhere: an actor, not a dialog */
+static bool somewhere(dgx_tcl_call_t *call, const char *name)
+{
+    if (!in_talk(call)) return of_actor(call, name) && may_ask(call, name);
+    dgx_tcl_errorf(call, "%s: not in a dialog", name);
+    return false;
+}
+
+/* may this actor ask what its masks touch; false, the error of Tcl set, one that is none or in a game that does not give it */
+static bool may_touch(dgx_tcl_call_t *call, const char *name)
+{
+    if (!somewhere(call, name)) return false;
+    if (dgx_ge_ask_touch) return true;
+    dgx_tcl_errorf(call, "%s: the game has not given the scripts what is solid", name);
+    return false;
+}
+
+_Static_assert((int)DGX_GE_TCL_ABOUT_INSIDE == DGX_GE_TOUCH_INSIDE && (int)DGX_GE_TCL_ABOUT_BELOW == DGX_GE_TOUCH_BELOW &&
+                   (int)DGX_GE_TCL_ABOUT_ABOVE == DGX_GE_TOUCH_ABOVE && (int)DGX_GE_TCL_ABOUT_LEFT == DGX_GE_TOUCH_LEFT &&
+                   (int)DGX_GE_TCL_ABOUT_RIGHT == DGX_GE_TOUCH_RIGHT,
+               "the sides in the bits of dgx_ge_mask.h");
+
+/* the sides named, as bits DGX_GE_TOUCH_* of the scene; with none named every one */
+static bool sides_about(dgx_tcl_call_t *call, const char *name, dgx_tcl_ints_t words, unsigned *sides)
+{
+    const dgx_ge_actor_t *a = call->owner;
+    *sides = words.count ? 0 : DGX_GE_TCL_ABOUT_ANY;
+    for (uint32_t i = 0; i < words.count; ++i) {
+        if (!within(call, name, words.items[i], 1, 127)) return false;
+        *sides |= (unsigned)words.items[i];
+    }
+    if (*sides & DGX_GE_TCL_ABOUT_FRONT) *sides |= dgx_ge_actor_side(a, 1);
+    if (*sides & DGX_GE_TCL_ABOUT_BACK) *sides |= dgx_ge_actor_side(a, -1);
+    return true;
+}
+
+dgx_tcl_status_t dgx_ge_tcl_touch_look(dgx_tcl_call_t *call, int32_t m, int32_t reach, int32_t dx, int32_t dy, dgx_tcl_ints_t words)
+{
+    unsigned sides;
+    if (!may_touch(call, "touch look") || !within(call, "touch look: mask", m, 0, 15) || !within(call, "touch look: -within", reach, 0, 255) ||
+        !within(call, "touch look: -dx", dx, INT16_MIN, INT16_MAX) || !within(call, "touch look: -dy", dy, INT16_MIN, INT16_MAX) ||
+        !sides_about(call, "touch look: side", words, &sides))
+        return DGX_TCL_ERROR;
+    return dgx_tcl_return_int(call, dgx_ge_ask_touch->look(call->owner, m, sides, reach, dx, dy));
+}
+
+_Static_assert((int)DGX_GE_TCL_WHAT_SIDE == DGX_GE_ASK_TOUCHED_SIDE && (int)DGX_GE_TCL_WHAT_LEFT == DGX_GE_ASK_TOUCHED_AT &&
+                   (int)DGX_GE_TCL_WHAT_SOLID_LEFT == DGX_GE_ASK_TOUCHED_AT + DGX_GE_ASK_EDGES && (int)DGX_GE_TCL_EDGE_BOTTOM == DGX_GE_ASK_EDGE_BOTTOM,
+               "the words of touch get in the order of dgx_ge_ask.h");
+
+dgx_tcl_status_t dgx_ge_tcl_touch_get(dgx_tcl_call_t *call, int32_t n, dgx_ge_tcl_what_t what)
+{
+    if (!may_touch(call, "touch get")) return DGX_TCL_ERROR;
+    const int count = dgx_ge_ask_touch->touches(call->owner);
+    if (count < 0) return dgx_tcl_errorf(call, "touch get: the last look was another's");
+    if (n < 0 || n >= count) return dgx_tcl_errorf(call, "touch get: no touch %d, the last look found %d", (int)n, count);
+    const int32_t v = dgx_ge_ask_touch->get(n, (dgx_ge_ask_touched_t)what);
+    if (what != DGX_GE_TCL_WHAT_SIDE) return dgx_tcl_return_int(call, v);
+    const char *word = v == DGX_GE_TOUCH_INSIDE ? "inside" : v == DGX_GE_TOUCH_BELOW ? "below" : v == DGX_GE_TOUCH_ABOVE ? "above" : v == DGX_GE_TOUCH_LEFT ? "left" : "right";
+    return dgx_tcl_return_str(call, word, strlen(word));
+}
+
+dgx_tcl_status_t dgx_ge_tcl_touch_mask(dgx_tcl_call_t *call, int32_t m, dgx_ge_tcl_edge_t edge)
+{
+    if (!may_touch(call, "touch mask") || !within(call, "touch mask", m, 0, 15)) return DGX_TCL_ERROR;
+    return dgx_tcl_return_int(call, dgx_ge_ask_touch->mask_edge(call->owner, m, (dgx_ge_ask_edge_t)edge));
+}
+
 DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_contact_unwatch(dgx_tcl_call_t *call, int32_t m)
 {
     dgx_tcl_status_t end;
@@ -680,14 +749,6 @@ static int own_scene(const dgx_tcl_call_t *call)
     const int cell = own_cell(call);
     if (cell < 0) return ((const dgx_ge_actor_t *)call->owner)->scene;
     return dgx_ge_ask_rooms.asks ? dgx_ge_ask_rooms.asks(dgx_ge_ask_rooms.ctx, DGX_GE_ASK_CELL_SCENE, cell, 0, 0) : -1;
-}
-
-/* asked by one that is somewhere: an actor, not a dialog */
-static bool somewhere(dgx_tcl_call_t *call, const char *name)
-{
-    if (!in_talk(call)) return of_actor(call, name) && may_ask(call, name);
-    dgx_tcl_errorf(call, "%s: not in a dialog", name);
-    return false;
 }
 
 dgx_tcl_status_t dgx_ge_tcl_cell_here(dgx_tcl_call_t *call)
