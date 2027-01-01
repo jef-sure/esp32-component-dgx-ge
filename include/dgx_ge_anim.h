@@ -171,6 +171,13 @@ typedef struct {
     int16_t  event, recoil;
 } dgx_ge_hit_t;
 
+/* The tiles alone that count (-only of touch gap, touch out, contact watch): the numbers of them, count 0 every one. */
+#define DGX_GE_ONLY_TILES 8
+typedef struct {
+    uint8_t  count;
+    uint16_t tiles[DGX_GE_ONLY_TILES];
+} dgx_ge_only_t;
+
 /* What an actor is: where it is, what it shows, what its script has set. */
 typedef struct dgx_ge_actor {
     const dgx_ge_anim_t *anim;
@@ -253,11 +260,12 @@ typedef struct dgx_ge_actor {
     /* masks watched for touching (contact <mask> <side> on/off): what, on which sides, how near; whether it touched at the last look */
     struct {
         uint8_t mask;  /* 0xFF: nothing watched here */
-        uint8_t from;  /* DGX_GE_TOUCH_* bits; 32 front, 64 back, by the way it faces */
+        uint8_t from;  /* DGX_GE_TOUCH_* bits; 32 front, 64 back, by the way it faces; 128 of the row it stands in alone */
         uint8_t reach; /* points */
         uint8_t on, off; /* the events, 0xFF none */
         uint8_t was;     /* the sides it touched on at the last look; 0xFF not looked yet (no terrain then) */
         uint8_t first;   /* begun with nothing within so many points: lost at once (at its first look with a terrain); 0 none */
+        dgx_ge_only_t only; /* the tiles that count */
     } contacts[DGX_GE_ANIM_CONTACTS];
     struct dgx_ge_pockets *pockets; /* what it has besides its hands (dgx_ge_pockets.h), NULL none; set by the game after the start */
     /*
@@ -316,13 +324,6 @@ typedef struct {
 
 struct dgx_ge_standing;
 
-/* The tiles alone that count (-only of touch gap, touch out, contact watch): the numbers of them, count 0 every one. */
-#define DGX_GE_ONLY_TILES 8
-typedef struct {
-    uint8_t  count;
-    uint16_t tiles[DGX_GE_ONLY_TILES];
-} dgx_ge_only_t;
-
 struct dgx_ge_terrain {
     /*
      * Does the actor, put at x, y (1/256 of a point), touch anything solid? If
@@ -338,8 +339,9 @@ struct dgx_ge_terrain {
      * at x, y (1/256 of a point), touches anything solid on, within reach
      * points: a floor below its feet, a wall at its side, water around it. A
      * grid of tiles and the registry of bodies answer it (dgx_ge_grid_touch_sides,
-     * dgx_ge_collisions_touch_sides); the game puts them together. NULL: masks are
-     * not watched (contact <mask> ... in a script does nothing).
+     * dgx_ge_collisions_touch_sides); the game puts them together. NULL: the
+     * tiles alone, by standing below; with neither masks are not watched
+     * (contact watch in a script does nothing).
      */
     uint8_t (*sides)(const dgx_ge_actor_t *actor, int32_t x, int32_t y, int mask, int reach, void *ctx);
     /*
@@ -358,7 +360,7 @@ struct dgx_ge_terrain {
     int (*sight)(int x0, int y0, int x1, int y1, int radius, void *ctx);
     /*
      * Where the actor, put at x, y (1/256 of a point), stands among what is solid, for a mask of it: the grid and its body in
-     * it (dgx_ge_touch.h). What touch ... asks of in a script. False, NULL: nowhere, and it touches nothing.
+     * it (dgx_ge_touch.h). What touch ... in a script asks of, and contact watch of some tiles. False, NULL: nowhere, it touches nothing.
      */
     bool (*standing)(const dgx_ge_actor_t *actor, int32_t x, int32_t y, int mask, struct dgx_ge_standing *out, void *ctx);
     void *ctx;

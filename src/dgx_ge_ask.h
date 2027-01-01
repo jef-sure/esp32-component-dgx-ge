@@ -77,6 +77,8 @@ typedef struct {
     int32_t (*gap)(const dgx_ge_actor_t *actor, int mask, unsigned sides, int reach, int32_t dx, int32_t dy, const dgx_ge_only_t *only);
     /* points to the right (left below 0) out of what the mask is in, by way -1 left, 1 right, 0 the nearer; 0 in none, or no way within so many */
     int32_t (*out)(const dgx_ge_actor_t *actor, int mask, int way, int most, const dgx_ge_only_t *only);
+    /* the sides (DGX_GE_TOUCH_*) a mask of the actor put at x, y (1/256 of a point) touches such tiles on; row: of the row it stands in alone */
+    unsigned (*sides)(const dgx_ge_actor_t *actor, int32_t x, int32_t y, int mask, int reach, const dgx_ge_only_t *only, bool row);
 } dgx_ge_ask_touch_t;
 extern const dgx_ge_ask_touch_t *dgx_ge_ask_touch;
 

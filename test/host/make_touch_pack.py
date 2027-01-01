@@ -1,7 +1,7 @@
 """
 The pack of test_touch.c: a room of 4 x 3 cells, 8 x 8 points each, and another on its right; a wall, a slab of a
 floor, a cloth, a post;
-one who feels what is solid about the masks of its picture.
+one who feels what is solid about the masks of its picture, and one who watches for touching it.
 """
 import os
 import sys
@@ -25,7 +25,7 @@ pack.add_mask(box, 3, 3, -2, 1, 1, [1])           # a point in front of it, wher
 pack.add_mask(box, 4, -60, 0, 121, 1, [1] * 121)  # over many cells
 
 here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kinds", "touch")
-pack.add_kinds([(name, os.path.join(here, name + ".tcl")) for name in ("FEELER",)])
+pack.add_kinds([(name, os.path.join(here, name + ".tcl")) for name in ("FEELER", "WATCHER")])
 
 pack.add_tileset("TILES", 8, 8, [
     {"name": "wall", "bodies": [{"dx": 0, "dy": 0, "w": 8, "h": 8}], "pieces": [{"image": brick, "slot": 0}]},

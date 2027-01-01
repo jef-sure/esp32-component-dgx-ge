@@ -5,6 +5,7 @@
 #include <limits.h>
 
 #include "dgx_ge_ask.h"
+#include "dgx_ge_step.h"
 #include "dgx_ge_touch.h"
 #include "esp_log.h"
 
@@ -40,22 +41,29 @@ bool dgx_ge_actor_body(const dgx_ge_actor_t *a, const dgx_ge_pack_t *pack, int32
     return true;
 }
 
-bool dgx_ge_only_has(const dgx_ge_only_t *only, int tile)
+DGX_GE_STEP bool dgx_ge_only_has(const dgx_ge_only_t *only, int tile)
 {
     for (int i = 0; i < only->count; ++i)
         if (only->tiles[i] == tile) return true;
     return !only->count;
 }
 
-/* where the actor would stand so many points forward and down, with this mask alone; false: nowhere anything is known to be solid, or it has no body */
-static bool stands(const dgx_ge_actor_t *a, int mask, int32_t dx, int32_t dy, dgx_ge_standing_t *s)
+/* where the actor put at x, y stands, with this mask alone; false: nowhere anything is known to be solid, or it has no body */
+DGX_GE_STEP static bool stands_at(const dgx_ge_actor_t *a, int32_t x, int32_t y, int mask, dgx_ge_standing_t *s)
 {
     const dgx_ge_terrain_t *t = a->terrain;
     *s                        = (dgx_ge_standing_t){0};
-    if (!t || !t->standing || !t->standing(a, a->x, a->y, mask, s, t->ctx)) return false;
+    if (!t || !t->standing || !t->standing(a, x, y, mask, s, t->ctx)) return false;
+    s->body.active = (uint16_t)(1u << mask);
+    return true;
+}
+
+/* where it would stand now, so many points forward and down */
+static bool stands(const dgx_ge_actor_t *a, int mask, int32_t dx, int32_t dy, dgx_ge_standing_t *s)
+{
+    if (!stands_at(a, a->x, a->y, mask, s)) return false;
     dgx_ge_orient_apply(dgx_ge_actor_orient(a), &dx, &dy);
     s->body.x += dx, s->body.y += dy;
-    s->body.active = (uint16_t)(1u << mask);
     return true;
 }
 
@@ -197,8 +205,35 @@ static int32_t out(const dgx_ge_actor_t *a, int mask, int way, int most, const d
     return right && (!left || right < left) ? right : -left;
 }
 
+typedef struct {
+    const dgx_ge_only_t *only;
+    unsigned             met;
+    int                  row; /* this one alone; INT_MIN any */
+} met_t;
+
+DGX_GE_STEP static void meet(const dgx_ge_touch_t *t, void *ctx)
+{
+    met_t *m = ctx;
+    if ((m->row == INT_MIN || t->row == m->row) && dgx_ge_only_has(m->only, t->tile)) m->met |= t->from;
+}
+
+static int floor_div(int a, int b)
+{
+    return a >= 0 ? a / b : -((-a + b - 1) / b);
+}
+
+DGX_GE_STEP static unsigned sides_at(const dgx_ge_actor_t *a, int32_t x, int32_t y, int mask, int reach, const dgx_ge_only_t *only, bool row)
+{
+    dgx_ge_standing_t s;
+    met_t             m = {.only = only, .row = INT_MIN};
+    if (!stands_at(a, x, y, mask, &s) || !s.grid->tileset) return 0;
+    if (row) m.row = floor_div((int)(y >> 8) - s.grid->y, s.grid->tileset->cell_h);
+    dgx_ge_grid_touching(s.grid, &s.body, mask, reach, meet, &m);
+    return m.met;
+}
+
 void dgx_ge_touch_use(void)
 {
-    static const dgx_ge_ask_touch_t answers = {.look = look, .touches = touches, .get = get, .mask_edge = mask_edge, .gap = gap, .out = out};
+    static const dgx_ge_ask_touch_t answers = {.look = look, .touches = touches, .get = get, .mask_edge = mask_edge, .gap = gap, .out = out, .sides = sides_at};
     dgx_ge_ask_touch = &answers;
 }

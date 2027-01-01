@@ -371,6 +371,45 @@ static void outs(void)
     CHECK(gap(&a, (gap_t){BODY, G_RIGHT, 64, 0, 0, WALL, 70000}) == UNANSWERED);
 }
 
+/* ---- watched ---- */
+
+/* one who goes from a point after an event, looked at every 7 ms for a while: how many times it was told of a touch, and where the last one was */
+static int watched(int x, int y, int event, int only, int or, int *at_x, int *at_y)
+{
+    dgx_ge_actor_t a;
+    dgx_ge_actor_start(&a, dgx_ge_kind(&kinds, TC_BLOB_WATCHER), 0, x, y, 0);
+    a.terrain = &ground[1].terrain;
+    dgx_ge_actor_advance(&a, 0, NULL, NULL);
+    a.params[2] = only, a.params[3] = or;
+    dgx_ge_actor_event(&a, event, 0, NULL, NULL);
+    for (uint32_t ms = 0; ms <= 400; ms += 7) dgx_ge_actor_advance(&a, ms, NULL, NULL);
+    *at_x = a.params[1] / 100, *at_y = a.params[1] % 100;
+    return a.params[0];
+}
+#define MET(x, y, event, only, or, where_x, where_y) (watched(x, y, event, only, or, &at_x, &at_y) == 1 && at_x == (where_x) && at_y == (where_y))
+
+static void watches(void)
+{
+    int at_x, at_y;
+    /* in the rooms a mask is watched with nothing more said: the floor under the feet, a wall in front */
+    CHECK(MET(4, 2, TC_EVENT_FALLS, 0, 0, 4, 15) && MET(3, 15, TC_EVENT_GOES, 0, 0, 21, 15));
+    /* only such tiles: a floor that is none, a post gone by */
+    CHECK(watched(4, 2, TC_EVENT_FALLS, WALL, POST, &at_x, &at_y) == 0 && MET(4, 2, TC_EVENT_FALLS, WALL, FLOOR, 4, 15));
+    dgx_ge_rooms_put(&rooms, CELL(1, 1, 1), POST, 0);
+    CHECK(MET(3, 15, TC_EVENT_GOES, 0, 0, 8, 15) && MET(3, 15, TC_EVENT_GOES, WALL, FLOOR, 21, 15));
+    /* begun anew for other tiles, touching already: no event */
+    CHECK(watched(8, 15, TC_EVENT_AGAIN, WALL, POST, &at_x, &at_y) == 0);
+    dgx_ge_rooms_put(&rooms, CELL(1, 1, 1), 0, 0);
+    /* a cloth is no wall, but wholly in it the body does not touch the wall till it is in that */
+    dgx_ge_rooms_put(&rooms, CELL(1, 2, 1), CLOTH, 0);
+    CHECK(MET(3, 15, TC_EVENT_GOES, WALL, WALL, 22, 15));
+    dgx_ge_rooms_put(&rooms, CELL(1, 2, 1), 0, 0);
+    /* its head is in the row above, where a post stands: only the row it stands in counts */
+    dgx_ge_rooms_put(&rooms, CELL(1, 1, 0), POST, 0);
+    CHECK(MET(3, 10, TC_EVENT_GOES, 0, 0, 8, 10) && MET(3, 10, TC_EVENT_ROWS, 0, 0, 21, 10));
+    dgx_ge_rooms_put(&rooms, CELL(1, 1, 0), 0, 0);
+}
+
 int main(int argc, char **argv)
 {
     size_t        size = 0;
@@ -395,6 +434,9 @@ int main(int argc, char **argv)
     dgx_ge_rooms_ground(&rooms, &ground[1], dgx_ge_graph_find(&graph, 0, 1), 0);
     dgx_ge_actor_t a = stand(1, 4, 15, false, 0);
     CHECK(looks(&a, (look_t){FEET, 1, 0, 0, BELOW}) == UNANSWERED && a.holding);
+    int at_x, at_y;
+    CHECK(watched(4, 2, TC_EVENT_FALLS, 0, 0, &at_x, &at_y) == 0); /* nothing to watch, and no error, as it was */
+    CHECK(watched(4, 2, TC_EVENT_FALLS, FLOOR, FLOOR, &at_x, &at_y) == 0 && watched(3, 10, TC_EVENT_ROWS, 0, 0, &at_x, &at_y) == 0);
 
     dgx_ge_rooms_touch(&rooms, NULL, NULL);
     for (int n = 1; n <= 2; ++n) dgx_ge_rooms_ground(&rooms, &ground[n], dgx_ge_graph_find(&graph, 0, n), 0);
@@ -408,6 +450,7 @@ int main(int argc, char **argv)
     too_many();
     gaps();
     outs();
+    watches();
 
     dgx_ge_rooms_destroy(&rooms);
     dgx_ge_tileset_close(&tiles);

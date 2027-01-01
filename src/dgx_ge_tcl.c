@@ -498,20 +498,41 @@ DGX_GE_STEP static uint8_t sides_of(dgx_ge_tcl_side_t side)
     return DGX_GE_TOUCH_INSIDE | DGX_GE_TOUCH_BELOW | DGX_GE_TOUCH_ABOVE | DGX_GE_TOUCH_LEFT | DGX_GE_TOUCH_RIGHT;
 }
 
-DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_contact_watch(dgx_tcl_call_t *call, int32_t m, dgx_ge_tcl_side_t side, int32_t reach, int32_t on, int32_t off, int32_t first)
+/* the numbers of the tiles that count, of -only; false, the error of Tcl set, there are too many or they are none */
+DGX_GE_STEP static bool only_of(dgx_tcl_call_t *call, const char *name, dgx_tcl_list_t list, dgx_ge_only_t *only)
+{
+    const size_t n = dgx_tcl_list_count(list);
+    *only          = (dgx_ge_only_t){0};
+    if (n > DGX_GE_ONLY_TILES) {
+        dgx_tcl_errorf(call, "%s: %d tiles, %d at most", name, (int)n, DGX_GE_ONLY_TILES);
+        return false;
+    }
+    for (size_t i = 0; i < n; ++i) {
+        int32_t tile;
+        if (dgx_tcl_list_int(call, list, i, &tile) != DGX_TCL_OK || !within(call, name, tile, 0, UINT16_MAX)) return false;
+        only->tiles[only->count++] = (uint16_t)tile;
+    }
+    return true;
+}
+
+DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_contact_watch(dgx_tcl_call_t *call, int32_t m, dgx_ge_tcl_side_t side, int32_t reach, int32_t on, int32_t off, int32_t first,
+                                                      dgx_tcl_list_t only, bool row)
 {
     static const char name[] = "contact watch";
     int32_t           on_event, off_event;
+    dgx_ge_only_t     tiles;
     dgx_tcl_status_t  end;
 
     if (!begins(call, name, &end)) return end;
     if (!within(call, "contact watch: mask", m, 0, 15) || !within(call, "contact watch: -within", reach, 0, 255) ||
         (first != -1 && !within(call, "contact watch: -first", first, 1, 255)) || !named_event(call, "contact watch: -on", on, &on_event) ||
-        !named_event(call, "contact watch: -off", off, &off_event))
+        !named_event(call, "contact watch: -off", off, &off_event) || !only_of(call, "contact watch: -only", only, &tiles))
         return DGX_TCL_ERROR;
     if (on_event < 0 && off_event < 0) return dgx_tcl_errorf(call, "%s: no event, neither -on nor -off", name);
     if (first != -1 && off_event < 0) return dgx_tcl_errorf(call, "%s: -first with no -off", name);
-    dgx_ge_actor_tcl_watch(call->owner, (uint8_t)m, sides_of(side), (uint8_t)reach, (uint8_t)on_event, (uint8_t)off_event, first == -1 ? 0 : (uint8_t)first);
+    if ((tiles.count || row) && !dgx_ge_ask_touch) return dgx_tcl_errorf(call, "%s: %s: the game has not given the scripts what is solid", name, row ? "-row" : "-only");
+    dgx_ge_actor_tcl_watch(call->owner, (uint8_t)m, (uint8_t)(sides_of(side) | (row ? 128 : 0)), (uint8_t)reach, (uint8_t)on_event, (uint8_t)off_event,
+                           first == -1 ? 0 : (uint8_t)first, &tiles);
     return DGX_TCL_OK;
 }
 
@@ -583,23 +604,6 @@ dgx_tcl_status_t dgx_ge_tcl_touch_mask(dgx_tcl_call_t *call, int32_t m, dgx_ge_t
     return dgx_tcl_return_int(call, dgx_ge_ask_touch->mask_edge(call->owner, m, (dgx_ge_ask_edge_t)edge));
 }
 
-/* the numbers of the tiles that count, of -only; false, the error of Tcl set, there are too many or they are none */
-static bool only_of(dgx_tcl_call_t *call, const char *name, dgx_tcl_list_t list, dgx_ge_only_t *only)
-{
-    const size_t n = dgx_tcl_list_count(list);
-    *only          = (dgx_ge_only_t){0};
-    if (n > DGX_GE_ONLY_TILES) {
-        dgx_tcl_errorf(call, "%s: %d tiles, %d at most", name, (int)n, DGX_GE_ONLY_TILES);
-        return false;
-    }
-    for (size_t i = 0; i < n; ++i) {
-        int32_t tile;
-        if (dgx_tcl_list_int(call, list, i, &tile) != DGX_TCL_OK || !within(call, name, tile, 0, UINT16_MAX)) return false;
-        only->tiles[only->count++] = (uint16_t)tile;
-    }
-    return true;
-}
-
 dgx_tcl_status_t dgx_ge_tcl_touch_gap(dgx_tcl_call_t *call, int32_t m, dgx_ge_tcl_toward_t toward, int32_t reach, int32_t dx, int32_t dy, dgx_tcl_list_t only)
 {
     dgx_ge_only_t tiles;
@@ -633,7 +637,7 @@ DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_contact_unwatch(dgx_tcl_call_t *call, in
     dgx_tcl_status_t end;
     if (!begins(call, "contact unwatch", &end)) return end;
     if (!within(call, "contact unwatch: mask", m, 0, 15)) return DGX_TCL_ERROR;
-    dgx_ge_actor_tcl_watch(call->owner, (uint8_t)m, 0, 0, 0xFF, 0xFF, 0);
+    dgx_ge_actor_tcl_watch(call->owner, (uint8_t)m, 0, 0, 0xFF, 0xFF, 0, &(dgx_ge_only_t){0});
     return DGX_TCL_OK;
 }
 

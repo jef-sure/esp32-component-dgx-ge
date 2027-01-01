@@ -755,22 +755,32 @@ DGX_GE_STEP unsigned dgx_ge_actor_side(const dgx_ge_actor_t *a, int32_t ahead)
     return x > 0 ? DGX_GE_TOUCH_RIGHT : x < 0 ? DGX_GE_TOUCH_LEFT : y > 0 ? DGX_GE_TOUCH_BELOW : DGX_GE_TOUCH_ABOVE;
 }
 
+/* Does a terrain say what masks touch: by itself, or where the actor stands among the tiles? */
+DGX_GE_STEP static bool felt(const dgx_ge_terrain_t *w)
+{
+    return w && (w->sides || (w->standing && dgx_ge_ask_touch));
+}
+
 /*
  * The sides a watched mask (contacts[i]) touches anything on, the actor put at x, y: as its terrain says, of those watched
  * (front and back by the way it faces, turned too). A mask wholly inside a solid (inside, and no side found within its
  * reach) touches it on every side: a step that took it in past the side watched (fast, or a thin one) is a touch all the
  * same, found at its first ms. One partly in touches it on the sides its points outside find it on (the edge it crossed),
- * and inside.
+ * and inside. Some tiles alone, or those of a row: of what it touches, these are taken; the others are there all the same.
  */
 DGX_GE_STEP static uint8_t sides_now(const dgx_ge_actor_t *a, int32_t x, int32_t y, int i)
 {
     const dgx_ge_terrain_t *w = a->terrain;
-    if (!w || !w->sides) return 0;
+    if (!felt(w)) return 0;
     const uint8_t from   = a->contacts[i].from;
     unsigned      wanted = from & 31u;
     if (from & 32u) wanted |= dgx_ge_actor_side(a, 1);  /* in front of it */
     if (from & 64u) wanted |= dgx_ge_actor_side(a, -1); /* behind it */
-    const unsigned sides = w->sides(a, x, y, a->contacts[i].mask, a->contacts[i].reach, w->ctx);
+    const dgx_ge_only_t *only = &a->contacts[i].only;
+    const bool           row  = from & 128u;
+    unsigned             sides = 0;
+    if (w->sides && !only->count && !row) sides = w->sides(a, x, y, a->contacts[i].mask, a->contacts[i].reach, w->ctx);
+    else if (dgx_ge_ask_touch) sides = dgx_ge_ask_touch->sides(a, x, y, a->contacts[i].mask, a->contacts[i].reach, only, row);
     if (sides == DGX_GE_TOUCH_INSIDE && wanted) return DGX_GE_TOUCH_INSIDE;
     return (uint8_t)(sides & wanted);
 }
@@ -788,12 +798,18 @@ DGX_GE_STEP static bool nothing_near(dgx_ge_actor_t *a, int i)
     return !near;
 }
 
+DGX_GE_STEP static bool same_tiles(const dgx_ge_only_t *a, const dgx_ge_only_t *b)
+{
+    return a->count == b->count && !memcmp(a->tiles, b->tiles, a->count * sizeof(a->tiles[0]));
+}
+
 /*
- * A mask watched for touching anything solid on these sides (from: DGX_GE_TOUCH_* bits, 32 front, 64 back; 0: watched
- * no more) within reach points, the events as it touches and as it lets go (0xFF none); first: begun with nothing within
+ * A mask watched for touching anything solid on these sides (from: DGX_GE_TOUCH_* bits, 32 front, 64 back, 128 with them
+ * of the row it stands in alone; 0: watched no more) within reach points, the events as it touches and as it lets go (0xFF none); first: begun with nothing within
  * so many points, it is lost at once (0: no matter). One more mask than an actor watches is passed by, the log told once.
  */
-DGX_GE_STEP static void watch_mask(dgx_ge_actor_t *a, uint8_t mask, uint8_t from, uint8_t reach, uint8_t on, uint8_t off, uint8_t first)
+DGX_GE_STEP static void watch_mask(dgx_ge_actor_t *a, uint8_t mask, uint8_t from, uint8_t reach, uint8_t on, uint8_t off, uint8_t first,
+                                   const dgx_ge_only_t *only)
 {
     int slot = -1, spare = -1;
     for (int i = 0; i < DGX_GE_ANIM_CONTACTS; ++i) {
@@ -805,7 +821,7 @@ DGX_GE_STEP static void watch_mask(dgx_ge_actor_t *a, uint8_t mask, uint8_t from
         return;
     }
     /* the same mask watched on the same sides as before (its events changed, a frame on): what it touched at the last look stands */
-    const bool same = slot >= 0 && a->contacts[slot].from == from && a->contacts[slot].reach == reach;
+    const bool same = slot >= 0 && a->contacts[slot].from == from && a->contacts[slot].reach == reach && same_tiles(&a->contacts[slot].only, only);
     if (slot < 0) slot = spare;
     if (slot < 0) {
         static bool told;
@@ -814,9 +830,10 @@ DGX_GE_STEP static void watch_mask(dgx_ge_actor_t *a, uint8_t mask, uint8_t from
         return;
     }
     a->contacts[slot].mask = mask, a->contacts[slot].from = from, a->contacts[slot].reach = reach;
+    a->contacts[slot].only = *only;
     a->contacts[slot].on = on, a->contacts[slot].off = off, a->contacts[slot].first = first;
     /* begun before the terrain was given (the game gives it after the start): the first look with one is its start, no event */
-    if (!same) a->contacts[slot].was = a->terrain && a->terrain->sides ? sides_now(a, a->x, a->y, slot) : 0xFF;
+    if (!same) a->contacts[slot].was = felt(a->terrain) ? sides_now(a, a->x, a->y, slot) : 0xFF;
     if (!same && first && a->contacts[slot].was == 0 && nothing_near(a, slot)) a->contacts[slot].was = 0x80;
 }
 
@@ -1039,9 +1056,10 @@ DGX_GE_STEP void dgx_ge_actor_tcl_contact(dgx_ge_actor_t *a, bool on, uint8_t ev
     look_for_contacts(a, on, event, beside);
 }
 
-DGX_GE_STEP void dgx_ge_actor_tcl_watch(dgx_ge_actor_t *a, uint8_t mask, uint8_t from, uint8_t reach, uint8_t on, uint8_t off, uint8_t first)
+DGX_GE_STEP void dgx_ge_actor_tcl_watch(dgx_ge_actor_t *a, uint8_t mask, uint8_t from, uint8_t reach, uint8_t on, uint8_t off, uint8_t first,
+                                        const dgx_ge_only_t *only)
 {
-    watch_mask(a, mask, from, reach, on, off, first);
+    watch_mask(a, mask, from, reach, on, off, first, only);
 }
 
 DGX_GE_STEP bool dgx_ge_actor_tcl_hit(dgx_ge_actor_t *a, const dgx_ge_hit_t *hit)
@@ -1363,7 +1381,7 @@ DGX_GE_STEP static bool look_point(dgx_ge_actor_t *a, seen_t *last, dgx_ge_anim_
  */
 DGX_GE_STEP static bool look_masks(dgx_ge_actor_t *a, dgx_ge_anim_say_fn say, void *ctx, bool rehearsal)
 {
-    if (!a->terrain || !a->terrain->sides) return false;
+    if (!felt(a->terrain)) return false;
     for (int i = 0; i < DGX_GE_ANIM_CONTACTS; ++i) {
         if (a->contacts[i].mask == 0xFF) continue;
         const uint8_t now = sides_now(a, a->x, a->y, i), was = a->contacts[i].was;
