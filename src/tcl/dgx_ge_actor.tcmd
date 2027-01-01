@@ -229,6 +229,14 @@ command touch look {m mask} {-within int 1} {-dx int 0} {-dy int 0} {sides args 
 command touch get {n int} {what enum column row cell tile side left right top bottom solid_left solid_right solid_top solid_bottom}
 # where the mask itself is, its first or last point; -32768, the picture has none such
 command touch mask {m mask} {edge enum left right top bottom}
+# How many points are between the mask and the nearest solid on a side: 0, it touches it or is in it, -1, there is none
+# within so many, counted as in touch look. left, right, above and below are sides of the scene. -only, the numbers of the
+# tiles that count, 8 at most; with {} all do. Those that do not are still there: a point inside one touches nothing beside.
+command touch gap {m mask} {toward enum below above left right front back} {-within int 64} {-dx int 0} {-dy int 0} {-only list {}}
+# How many points to the right, to the left below 0, take the mask out of what it is in, by the nearer way or the one
+# named; 0, it is in nothing, or no way out is within so many.
+enum way {near 0} {left 1} {right 2}
+command touch out {m mask} {by way 0} {-within int 32} {-only list {}}
 
 # What the mask m does when it meets one of the masks on of another actor: -damage, -32768..32767, taken off that one,
 # and -event sent to it; -recoil, an event too, is sent to this actor. The hits said in one step go together, 4 at

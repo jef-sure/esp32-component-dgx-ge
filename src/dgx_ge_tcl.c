@@ -583,6 +583,51 @@ dgx_tcl_status_t dgx_ge_tcl_touch_mask(dgx_tcl_call_t *call, int32_t m, dgx_ge_t
     return dgx_tcl_return_int(call, dgx_ge_ask_touch->mask_edge(call->owner, m, (dgx_ge_ask_edge_t)edge));
 }
 
+/* the numbers of the tiles that count, of -only; false, the error of Tcl set, there are too many or they are none */
+static bool only_of(dgx_tcl_call_t *call, const char *name, dgx_tcl_list_t list, dgx_ge_only_t *only)
+{
+    const size_t n = dgx_tcl_list_count(list);
+    *only          = (dgx_ge_only_t){0};
+    if (n > DGX_GE_ONLY_TILES) {
+        dgx_tcl_errorf(call, "%s: %d tiles, %d at most", name, (int)n, DGX_GE_ONLY_TILES);
+        return false;
+    }
+    for (size_t i = 0; i < n; ++i) {
+        int32_t tile;
+        if (dgx_tcl_list_int(call, list, i, &tile) != DGX_TCL_OK || !within(call, name, tile, 0, UINT16_MAX)) return false;
+        only->tiles[only->count++] = (uint16_t)tile;
+    }
+    return true;
+}
+
+dgx_tcl_status_t dgx_ge_tcl_touch_gap(dgx_tcl_call_t *call, int32_t m, dgx_ge_tcl_toward_t toward, int32_t reach, int32_t dx, int32_t dy, dgx_tcl_list_t only)
+{
+    dgx_ge_only_t tiles;
+    unsigned      side = 0;
+    if (!may_touch(call, "touch gap") || !within(call, "touch gap: mask", m, 0, 15) || !within(call, "touch gap: -within", reach, 0, 255) ||
+        !within(call, "touch gap: -dx", dx, INT16_MIN, INT16_MAX) || !within(call, "touch gap: -dy", dy, INT16_MIN, INT16_MAX) ||
+        !only_of(call, "touch gap: -only", only, &tiles))
+        return DGX_TCL_ERROR;
+    switch (toward) {
+    case DGX_GE_TCL_TOWARD_BELOW: side = DGX_GE_TOUCH_BELOW; break;
+    case DGX_GE_TCL_TOWARD_ABOVE: side = DGX_GE_TOUCH_ABOVE; break;
+    case DGX_GE_TCL_TOWARD_LEFT: side = DGX_GE_TOUCH_LEFT; break;
+    case DGX_GE_TCL_TOWARD_RIGHT: side = DGX_GE_TOUCH_RIGHT; break;
+    case DGX_GE_TCL_TOWARD_FRONT: side = dgx_ge_actor_side(call->owner, 1); break;
+    case DGX_GE_TCL_TOWARD_BACK: side = dgx_ge_actor_side(call->owner, -1); break;
+    }
+    return dgx_tcl_return_int(call, dgx_ge_ask_touch->gap(call->owner, m, side, reach, dx, dy, &tiles));
+}
+
+dgx_tcl_status_t dgx_ge_tcl_touch_out(dgx_tcl_call_t *call, int32_t m, int32_t way, int32_t most, dgx_tcl_list_t only)
+{
+    dgx_ge_only_t tiles;
+    if (!may_touch(call, "touch out") || !within(call, "touch out: mask", m, 0, 15) || !within(call, "touch out: way", way, 0, 2) ||
+        !within(call, "touch out: -within", most, 0, 255) || !only_of(call, "touch out: -only", only, &tiles))
+        return DGX_TCL_ERROR;
+    return dgx_tcl_return_int(call, dgx_ge_ask_touch->out(call->owner, m, way == DGX_GE_TCL_WAY_LEFT ? -1 : way == DGX_GE_TCL_WAY_RIGHT, most, &tiles));
+}
+
 DGX_GE_STEP dgx_tcl_status_t dgx_ge_tcl_contact_unwatch(dgx_tcl_call_t *call, int32_t m)
 {
     dgx_tcl_status_t end;

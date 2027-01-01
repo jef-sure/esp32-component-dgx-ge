@@ -11,7 +11,7 @@ extern "C" {
 #include "dgx_ge_tiles.h"
 
 /*
- * What the masks of an actor touch, asked by its script: touch look, touch get, touch mask. A script then rules by itself what
+ * What the masks of an actor touch, asked by its script: touch look, get, mask, gap, out. A script then rules by itself what
  * it does at a wall, at the edge of a floor, under a ceiling; here is only what is there. The bodies of the tiles are looked
  * at (bodies of a tile of Pack.add_tileset), not other actors.
  *
@@ -38,6 +38,9 @@ typedef struct dgx_ge_standing {
 
 /* The body of an actor as it is drawn by dgx_ge_scene_actor: its picture, of this pack, at x, y. False: no picture yet. */
 bool dgx_ge_actor_body(const dgx_ge_actor_t *actor, const dgx_ge_pack_t *pack, int32_t x, int32_t y, dgx_ge_body_t *body);
+
+/* Does a tile count (-only)? */
+bool dgx_ge_only_has(const dgx_ge_only_t *only, int tile);
 
 /* The scripts of this game may ask: for one that writes the standing of a terrain itself. */
 void dgx_ge_touch_use(void);

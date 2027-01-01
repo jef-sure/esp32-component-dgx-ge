@@ -1,5 +1,6 @@
 """
-The pack of test_touch.c: a room of 4 x 3 cells, 8 x 8 points each, and another on its right; a wall and a slab of a floor;
+The pack of test_touch.c: a room of 4 x 3 cells, 8 x 8 points each, and another on its right; a wall, a slab of a
+floor, a cloth, a post;
 one who feels what is solid about the masks of its picture.
 """
 import os
@@ -29,6 +30,9 @@ pack.add_kinds([(name, os.path.join(here, name + ".tcl")) for name in ("FEELER",
 pack.add_tileset("TILES", 8, 8, [
     {"name": "wall", "bodies": [{"dx": 0, "dy": 0, "w": 8, "h": 8}], "pieces": [{"image": brick, "slot": 0}]},
     {"name": "floor", "bodies": [{"dx": 0, "dy": -6, "w": 8, "h": 2}], "pieces": [{"image": bare, "dy": -6, "slot": 0}]},
+    # nobody is stopped by it, though it has a body
+    {"name": "cloth", "bodies": [{"dx": 0, "dy": 0, "w": 8, "h": 8}], "pieces": [{"image": brick, "slot": 0}]},
+    {"name": "post", "bodies": [{"dx": 3, "dy": 0, "w": 3, "h": 8}], "pieces": [{"image": bare, "dx": 3, "slot": 0}]},
 ], ["back"])
 
 graph = Graph("MAPS")

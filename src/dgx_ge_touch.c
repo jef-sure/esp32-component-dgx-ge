@@ -40,12 +40,21 @@ bool dgx_ge_actor_body(const dgx_ge_actor_t *a, const dgx_ge_pack_t *pack, int32
     return true;
 }
 
-/* where the actor stands as it is, with this mask alone; false: nowhere anything is known to be solid, or it has no body */
-static bool stands(const dgx_ge_actor_t *a, int mask, dgx_ge_standing_t *s)
+bool dgx_ge_only_has(const dgx_ge_only_t *only, int tile)
+{
+    for (int i = 0; i < only->count; ++i)
+        if (only->tiles[i] == tile) return true;
+    return !only->count;
+}
+
+/* where the actor would stand so many points forward and down, with this mask alone; false: nowhere anything is known to be solid, or it has no body */
+static bool stands(const dgx_ge_actor_t *a, int mask, int32_t dx, int32_t dy, dgx_ge_standing_t *s)
 {
     const dgx_ge_terrain_t *t = a->terrain;
     *s                        = (dgx_ge_standing_t){0};
     if (!t || !t->standing || !t->standing(a, a->x, a->y, mask, s, t->ctx)) return false;
+    dgx_ge_orient_apply(dgx_ge_actor_orient(a), &dx, &dy);
+    s->body.x += dx, s->body.y += dy;
     s->body.active = (uint16_t)(1u << mask);
     return true;
 }
@@ -73,9 +82,7 @@ static int look(const dgx_ge_actor_t *a, int mask, unsigned sides, int reach, in
 {
     dgx_ge_standing_t s;
     last.who = a, last.count = 0;
-    if (!stands(a, mask, &s)) return 0;
-    dgx_ge_orient_apply(dgx_ge_actor_orient(a), &dx, &dy);
-    s.body.x += dx, s.body.y += dy;
+    if (!stands(a, mask, dx, dy, &s)) return 0;
     looking_t l = {.s = &s, .ctx = a->terrain->ctx, .sides = sides};
     dgx_ge_grid_touching(s.grid, &s.body, mask, reach, keep, &l);
     static bool told;
@@ -119,15 +126,79 @@ static int32_t mask_edge(const dgx_ge_actor_t *a, int mask, dgx_ge_ask_edge_t ed
 {
     dgx_ge_standing_t s;
     dgx_ge_mask_t     masks[16];
-    if (!stands(a, mask, &s) || !s.body.pack) return INT16_MIN;
+    if (!stands(a, mask, 0, 0, &s) || !s.body.pack) return INT16_MIN;
     const int n = dgx_ge_pack_masks(s.body.pack, s.body.image, masks, 16);
     for (int i = 0; i < n && i < 16; ++i)
         if (masks[i].index == mask) return edge_of(dgx_ge_mask_place(&masks[i], s.body.x, s.body.y, s.body.flip), edge);
     return INT16_MIN;
 }
 
+typedef struct {
+    const dgx_ge_only_t *only;
+    unsigned             sides, met; /* asked for; those of all the touches that count */
+    int                  nearest;    /* -1 none */
+} gap_t;
+
+static void nearer(const dgx_ge_touch_t *t, void *ctx)
+{
+    gap_t *g = ctx;
+    if (!dgx_ge_only_has(g->only, t->tile)) return;
+    g->met |= t->from;
+    if (!(t->from & g->sides)) return;
+    const dgx_ge_rect_t a = t->area.box, s = t->solid;
+    const int           n = t->from == DGX_GE_TOUCH_BELOW   ? s.y - (a.y + a.h)
+                            : t->from == DGX_GE_TOUCH_ABOVE ? a.y - (s.y + s.h)
+                            : t->from == DGX_GE_TOUCH_LEFT  ? a.x - (s.x + s.w)
+                                                            : s.x - (a.x + a.w);
+    if (g->nearest < 0 || n < g->nearest) g->nearest = n;
+}
+
+static int32_t gap(const dgx_ge_actor_t *a, int mask, unsigned sides, int reach, int32_t dx, int32_t dy, const dgx_ge_only_t *only)
+{
+    dgx_ge_standing_t s;
+    gap_t             g = {.only = only, .sides = sides & ~(unsigned)DGX_GE_TOUCH_INSIDE, .nearest = -1};
+    if (!stands(a, mask, dx, dy, &s)) return -1;
+    dgx_ge_grid_touching(s.grid, &s.body, mask, reach, nearer, &g);
+    return g.met == DGX_GE_TOUCH_INSIDE ? 0 : g.nearest; /* wholly in something: it touches it on every side, as a mask watched does */
+}
+
+typedef struct {
+    const dgx_ge_only_t *only;
+    int                  far;
+} out_t;
+
+/* out of this one it is no nearer than the width of what is inside: its last point has to pass where the first is */
+static void farther(int col, int row, int tile, dgx_ge_rect_t in, void *ctx)
+{
+    (void)col, (void)row;
+    out_t *o = ctx;
+    if (dgx_ge_only_has(o->only, tile) && in.w > o->far) o->far = in.w;
+}
+
+/* how far one way out of everything that counts; 0, no way within so many points */
+static int way_out(const dgx_ge_standing_t *s, int way, int most, const dgx_ge_only_t *only)
+{
+    dgx_ge_body_t body = s->body;
+    for (int gone = 0; gone <= most;) {
+        out_t o = {.only = only};
+        dgx_ge_grid_overlap(s->grid, &body, farther, &o);
+        if (!o.far) return gone;
+        gone += o.far, body.x += way * o.far;
+    }
+    return 0;
+}
+
+static int32_t out(const dgx_ge_actor_t *a, int mask, int way, int most, const dgx_ge_only_t *only)
+{
+    dgx_ge_standing_t s;
+    if (!stands(a, mask, 0, 0, &s)) return 0;
+    const int left = way <= 0 ? way_out(&s, -1, most, only) : 0;
+    const int right = way >= 0 ? way_out(&s, 1, left ? left : most, only) : 0;
+    return right && (!left || right < left) ? right : -left;
+}
+
 void dgx_ge_touch_use(void)
 {
-    static const dgx_ge_ask_touch_t answers = {.look = look, .touches = touches, .get = get, .mask_edge = mask_edge};
+    static const dgx_ge_ask_touch_t answers = {.look = look, .touches = touches, .get = get, .mask_edge = mask_edge, .gap = gap, .out = out};
     dgx_ge_ask_touch = &answers;
 }

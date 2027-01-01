@@ -316,6 +316,13 @@ typedef struct {
 
 struct dgx_ge_standing;
 
+/* The tiles alone that count (-only of touch gap, touch out, contact watch): the numbers of them, count 0 every one. */
+#define DGX_GE_ONLY_TILES 8
+typedef struct {
+    uint8_t  count;
+    uint16_t tiles[DGX_GE_ONLY_TILES];
+} dgx_ge_only_t;
+
 struct dgx_ge_terrain {
     /*
      * Does the actor, put at x, y (1/256 of a point), touch anything solid? If

@@ -15,7 +15,7 @@
 #include "touch_pack.h"
 
 enum { COLS = 4, ROWS = 3, ROOM = COLS * ROWS };
-enum { WALL = TC_TILES_TILE_WALL, FLOOR = TC_TILES_TILE_FLOOR };
+enum { WALL = TC_TILES_TILE_WALL, FLOOR = TC_TILES_TILE_FLOOR, CLOTH = TC_TILES_TILE_CLOTH, POST = TC_TILES_TILE_POST };
 enum { BODY = TC_MASK_BODY, FEET = TC_MASK_FEET, HAND = TC_MASK_HAND, WIDE = TC_MASK_WIDE };
 enum { INSIDE = DGX_GE_TOUCH_INSIDE, BELOW = DGX_GE_TOUCH_BELOW, ABOVE = DGX_GE_TOUCH_ABOVE, LEFT = DGX_GE_TOUCH_LEFT, RIGHT = DGX_GE_TOUCH_RIGHT, FRONT = 32, BACK = 64, ANY = 31 };
 enum { UNANSWERED = -7777 };
@@ -266,6 +266,111 @@ static void too_many(void)
     memset(rooms.solid, 0, sizeof rooms.solid);
 }
 
+/* ---- how far ---- */
+
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers" /* what is not said of a gap is 0 */
+
+enum { G_BELOW, G_ABOVE, G_LEFT, G_RIGHT, G_FRONT, G_BACK };
+enum { NEAR, TO_LEFT, TO_RIGHT };
+
+typedef struct {
+    int mask, side, within, ahead, down, only, or;
+} gap_t;
+
+static int gap(dgx_ge_actor_t *a, gap_t g)
+{
+    memcpy(a->params, (int32_t[]){g.mask, g.within, g.ahead, g.down, g.side, g.only, g.or, UNANSWERED}, 8 * sizeof(int32_t));
+    return told(a, TC_EVENT_GAPS)[7];
+}
+
+static int out(dgx_ge_actor_t *a, int mask, int way, int within, int only, int or)
+{
+    memcpy(a->params, (int32_t[]){mask, within, 0, 0, way, only, or, UNANSWERED}, 8 * sizeof(int32_t));
+    return told(a, TC_EVENT_OUTS)[7];
+}
+
+static void gaps(void)
+{
+    /* the points between the mask and the nearest solid on that side: none as it touches; within counts as of a look, 1 is next to it */
+    dgx_ge_actor_t a = stand(1, 11, 15, false, 0);
+    CHECK(gap(&a, (gap_t){BODY, G_RIGHT, 64}) == 10 && gap(&a, (gap_t){BODY, G_RIGHT, 11}) == 10 && gap(&a, (gap_t){BODY, G_RIGHT, 10}) == -1);
+    CHECK(gap(&a, (gap_t){BODY, G_FRONT, 64}) == 10 && gap(&a, (gap_t){BODY, G_BACK, 64}) == -1 && gap(&a, (gap_t){BODY, G_LEFT, 64}) == -1);
+    CHECK(gap(&a, (gap_t){BODY, G_BELOW, 64}) == 0 && gap(&a, (gap_t){BODY, G_ABOVE, 64}) == -1);
+    CHECK(gap(&a, (gap_t){BODY, G_FRONT, 64, 10}) == 0 && gap(&a, (gap_t){BODY, G_FRONT, 64, -3}) == 13 && gap(&a, (gap_t){FEET, G_BELOW, 9, 0, -5}) == 5);
+    a = stand(1, 11, 15, true, 0);
+    CHECK(gap(&a, (gap_t){BODY, G_FRONT, 64}) == -1 && gap(&a, (gap_t){BODY, G_BACK, 64}) == 10 && gap(&a, (gap_t){BODY, G_BACK, 64, 3}) == 13);
+    a = stand(2, 4, 11, false, 0);
+    CHECK(gap(&a, (gap_t){BODY, G_ABOVE, 64}) == 0 && gap(&a, (gap_t){BODY, G_ABOVE, 64, 0, 3}) == 3 && gap(&a, (gap_t){BODY, G_BELOW, 64}) == 4);
+    CHECK(gap(&a, (gap_t){BODY, G_LEFT, 64}) == 2); /* in the room beside */
+    /* partly in the wall it touches it; standing in the floor to the ankles it is as far from the wall as it is */
+    a = stand(1, 23, 15, false, 0);
+    CHECK(gap(&a, (gap_t){BODY, G_RIGHT, 64}) == 0);
+    a = stand(1, 11, 17, false, 0);
+    CHECK(gap(&a, (gap_t){BODY, G_RIGHT, 64}) == 10 && gap(&a, (gap_t){BODY, G_LEFT, 64}) == -1);
+    /* wholly in it: it touches it on every side */
+    a = stand(1, 28, 13, false, 0);
+    CHECK(gap(&a, (gap_t){BODY, G_RIGHT, 64}) == 0 && gap(&a, (gap_t){BODY, G_LEFT, 64}) == 0 && gap(&a, (gap_t){BODY, G_ABOVE, 64}) == 0);
+    /* only such tiles */
+    a = stand(1, 11, 15, false, 0);
+    CHECK(gap(&a, (gap_t){BODY, G_RIGHT, 64, 0, 0, FLOOR, POST}) == -1 && gap(&a, (gap_t){BODY, G_RIGHT, 64, 0, 0, POST, WALL}) == 10);
+    CHECK(gap(&a, (gap_t){BODY, G_BELOW, 64, 0, 0, FLOOR, FLOOR}) == 0 && gap(&a, (gap_t){BODY, G_BELOW, 64, 0, 0, WALL, WALL}) == -1);
+    /* the nearer of two */
+    dgx_ge_rooms_put(&rooms, CELL(1, 2, 1), POST, 0);
+    CHECK(gap(&a, (gap_t){BODY, G_RIGHT, 64}) == 5 && gap(&a, (gap_t){BODY, G_RIGHT, 64, 0, 0, WALL, WALL}) == 10);
+    /*
+     * A cloth stops nobody, but one wholly in it does not touch the wall behind: only takes of what is touched, it does not
+     * take the cloth away. From before the cloth the wall is seen through it.
+     */
+    dgx_ge_rooms_put(&rooms, CELL(1, 2, 1), CLOTH, 0);
+    a = stand(1, 21, 14, false, 0);
+    CHECK(gap(&a, (gap_t){BODY, G_RIGHT, 64}) == 0 && gap(&a, (gap_t){BODY, G_RIGHT, 64, 0, 0, WALL, WALL}) == -1);
+    a = stand(1, 15, 15, false, 0);
+    CHECK(gap(&a, (gap_t){BODY, G_RIGHT, 64, 0, 0, WALL, WALL}) == 8);
+    dgx_ge_rooms_put(&rooms, CELL(1, 2, 1), 0, 0);
+}
+
+static void outs(void)
+{
+    /* in none; in a wall by two points, out to the left, or through it to the right, into the room beside */
+    dgx_ge_actor_t a = stand(1, 21, 15, false, 0);
+    CHECK(out(&a, BODY, NEAR, 32, 0, 0) == 0);
+    a = stand(1, 23, 15, false, 0);
+    CHECK(out(&a, BODY, NEAR, 32, 0, 0) == -2 && out(&a, BODY, TO_LEFT, 32, 0, 0) == -2 && out(&a, BODY, TO_RIGHT, 32, 0, 0) == 11);
+    CHECK(out(&a, BODY, TO_RIGHT, 11, 0, 0) == 11 && out(&a, BODY, TO_RIGHT, 10, 0, 0) == 0); /* no way out within so many */
+    a = stand(1, 31, 15, true, 0);
+    CHECK(out(&a, BODY, NEAR, 32, 0, 0) == 3); /* right is that of the scene, whichever way he faces */
+    /* as far one way as the other: to the left */
+    dgx_ge_rooms_put(&rooms, CELL(1, 1, 1), POST, 0); /* x 11..13 */
+    a = stand(1, 12, 15, false, 0);
+    CHECK(out(&a, BODY, NEAR, 32, 0, 0) == -4 && out(&a, BODY, TO_RIGHT, 32, 0, 0) == 4);
+    a = stand(1, 13, 15, false, 0);
+    CHECK(out(&a, BODY, NEAR, 32, 0, 0) == 3);
+    /* out of one and into the next: out of both */
+    dgx_ge_rooms_put(&rooms, CELL(1, 2, 1), POST, 0); /* x 19..21 */
+    a = stand(1, 18, 15, false, 0);
+    CHECK(out(&a, BODY, NEAR, 32, 0, 0) == -2 && out(&a, BODY, TO_RIGHT, 32, 0, 0) == 16);
+    dgx_ge_rooms_put(&rooms, CELL(1, 1, 1), 0, 0), dgx_ge_rooms_put(&rooms, CELL(1, 2, 1), CLOTH, 0);
+    /* only such tiles: a cloth and the wall behind it */
+    a = stand(1, 23, 15, false, 0);
+    CHECK(out(&a, BODY, NEAR, 32, 0, 0) == -10 && out(&a, BODY, NEAR, 32, WALL, WALL) == -2 && out(&a, BODY, NEAR, 32, FLOOR, FLOOR) == 0);
+    dgx_ge_rooms_put(&rooms, CELL(1, 2, 1), 0, 0);
+
+    /* in words, with nothing said */
+    a = stand(1, 23, 15, false, 0);
+    const int32_t *p = told(&a, TC_EVENT_BRIEF);
+    CHECK(p[0] == 0 && p[1] == -2 && p[2] == -2 && p[3] == 11);
+    /* nothing there */
+    a.terrain = NULL;
+    CHECK(gap(&a, (gap_t){BODY, G_RIGHT, 64}) == -1 && out(&a, BODY, NEAR, 32, 0, 0) == 0);
+    /* wrong words */
+    a = stand(1, 23, 15, false, 0);
+    CHECK(out(&a, BODY, 3, 32, 0, 0) == UNANSWERED);
+    a = stand(1, 23, 15, false, 0);
+    CHECK(gap(&a, (gap_t){BODY, G_RIGHT, 300}) == UNANSWERED);
+    a = stand(1, 23, 15, false, 0);
+    CHECK(gap(&a, (gap_t){BODY, G_RIGHT, 64, 0, 0, WALL, 70000}) == UNANSWERED);
+}
+
 int main(int argc, char **argv)
 {
     size_t        size = 0;
@@ -301,6 +406,8 @@ int main(int argc, char **argv)
     nothing_there();
     wrong();
     too_many();
+    gaps();
+    outs();
 
     dgx_ge_rooms_destroy(&rooms);
     dgx_ge_tileset_close(&tiles);

@@ -73,6 +73,10 @@ typedef struct {
     int (*touches)(const dgx_ge_actor_t *actor);                                                            /* of the last look; -1, it was another's */
     int32_t (*get)(int i, dgx_ge_ask_touched_t what);                                                       /* i below that */
     int32_t (*mask_edge)(const dgx_ge_actor_t *actor, int mask, dgx_ge_ask_edge_t edge);                    /* -32768 it has no such mask now */
+    /* the points between the mask and the nearest solid on these sides; 0 it touches it, -1 none within reach */
+    int32_t (*gap)(const dgx_ge_actor_t *actor, int mask, unsigned sides, int reach, int32_t dx, int32_t dy, const dgx_ge_only_t *only);
+    /* points to the right (left below 0) out of what the mask is in, by way -1 left, 1 right, 0 the nearer; 0 in none, or no way within so many */
+    int32_t (*out)(const dgx_ge_actor_t *actor, int mask, int way, int most, const dgx_ge_only_t *only);
 } dgx_ge_ask_touch_t;
 extern const dgx_ge_ask_touch_t *dgx_ge_ask_touch;
 
