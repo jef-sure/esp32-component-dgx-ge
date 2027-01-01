@@ -10,6 +10,7 @@
 
 #include "check.h"
 #include "pack_scripts.h"
+#include "dgx_ge_crowd.h"
 #include "dgx_ge_rooms.h"
 #include "dgx_ge_touch.h"
 #include "touch_pack.h"
@@ -410,6 +411,64 @@ static void watches(void)
     dgx_ge_rooms_put(&rooms, CELL(1, 1, 0), 0, 0);
 }
 
+/* a game whose actors count their x in halves of a point, and whose hands touch nothing */
+static bool halves(const dgx_ge_actor_t *actor, int32_t x, int32_t y, int mask, dgx_ge_body_t *body, void *ctx)
+{
+    ++*(int *)ctx;
+    return mask != HAND && dgx_ge_actor_body(actor, rooms.grid.tileset->pack, x / 2, y, body);
+}
+
+static void its_own_bodies(void)
+{
+    int asked = 0, at_x, at_y;
+    dgx_ge_rooms_touch(&rooms, halves, &asked);
+    dgx_ge_rooms_ground(&rooms, &ground[1], dgx_ge_graph_find(&graph, 0, 1), 0);
+    dgx_ge_actor_t a = stand(1, 42, 15, false, 0);
+    const look_t   right = {BODY, 1, 0, 0, RIGHT};
+    CHECK(IS(&a, right, 0, 3, 1, CELL(1, 3, 1), WALL, RIGHT, 23, 23, 12, 15, 24, 31, 8, 15) && asked == WHATS);
+    CHECK(looks(&a, (look_t){BODY, 1, 1, 0, INSIDE}) == 1); /* -dx is in points all the same */
+    CHECK(looks(&a, (look_t){HAND, 9, 0, 0, ANY}) == 0);
+    CHECK(MET(32, 15, TC_EVENT_GOES, 0, 0, 42, 15));
+    dgx_ge_rooms_touch(&rooms, NULL, NULL);
+    dgx_ge_rooms_ground(&rooms, &ground[1], dgx_ge_graph_find(&graph, 0, 1), 0);
+}
+
+/* a game with a grid of its own, and a crowd on one: the same questions */
+static void other_grounds(const dgx_ge_pack_t *pack, const dgx_ge_tileset_t *tiles)
+{
+    static uint16_t cells[ROOM];
+    for (int k = 0; k < ROOM; ++k) cells[k] = house[k];
+    const dgx_ge_grid_t    grid    = {.tileset = tiles, .cells = cells, .cols = COLS, .rows = ROWS};
+    const dgx_ge_terrain_t terrain = {.touches = dgx_ge_grid_touches, .standing = dgx_ge_grid_standing, .ctx = (void *)&grid};
+    const look_t           feet = {FEET, 1, 0, 0, BELOW}, any = {BODY, 1, 0, 0, ANY};
+    dgx_ge_actor_t         a = stand(1, 21, 15, false, 0);
+    a.terrain = &terrain;
+    CHECK(looks(&a, any) == 2 && IS(&a, any, 0, 3, 1, 7, WALL, RIGHT, 23, 23, 12, 15, 24, 31, 8, 15));
+    dgx_ge_actor_start(&a, dgx_ge_kind(&kinds, TC_BLOB_WATCHER), 0, 4, 2, 0);
+    a.terrain = &terrain;
+    dgx_ge_actor_advance(&a, 0, NULL, NULL);
+    dgx_ge_actor_event(&a, TC_EVENT_FALLS, 0, NULL, NULL);
+    for (uint32_t ms = 0; ms <= 400; ms += 7) dgx_ge_actor_advance(&a, ms, NULL, NULL);
+    CHECK(a.params[0] == 1 && a.params[1] == 415);
+
+    dgx_ge_crowd_t c;
+    size_t         bytes;
+    const void    *blob = dgx_ge_pack_blob(pack, TC_BLOB_CROWD, &bytes);
+    CHECK(dgx_ge_crowd_open(&c, blob, bytes));
+    dgx_ge_crowd_touch(&c);
+    CHECK(dgx_ge_crowd_start(&c, pack, &kinds, &grid, 0));
+    CHECK(looks(&c.members[0].actor, feet) == 1 && IS(&c.members[0].actor, feet, 0, 0, 2, 8, FLOOR, BELOW, 3, 5, 15, 15, 0, 7, 16, 17));
+    dgx_ge_actor_t *w = &c.members[1].actor;
+    w->params[2] = w->params[3] = FLOOR;
+    dgx_ge_actor_event(w, TC_EVENT_FALLS, 0, NULL, NULL);
+    for (uint32_t ms = 0; ms <= 400; ms += 7) dgx_ge_crowd_play(&c, ms, NULL, NULL);
+    CHECK(w->params[0] == 1 && w->params[1] == 415);
+    dgx_ge_crowd_stop(&c);
+    /* of no grid: nothing to touch */
+    CHECK(dgx_ge_crowd_start(&c, pack, &kinds, NULL, 0) && looks(&c.members[0].actor, feet) == 0);
+    dgx_ge_crowd_stop(&c);
+}
+
 int main(int argc, char **argv)
 {
     size_t        size = 0;
@@ -451,6 +510,8 @@ int main(int argc, char **argv)
     gaps();
     outs();
     watches();
+    its_own_bodies();
+    other_grounds(&pack, &tiles);
 
     dgx_ge_rooms_destroy(&rooms);
     dgx_ge_tileset_close(&tiles);

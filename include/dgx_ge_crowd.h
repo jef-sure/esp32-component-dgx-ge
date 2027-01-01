@@ -13,6 +13,7 @@ extern "C" {
 #include "dgx_ge_pockets.h"
 #include "dgx_ge_scene.h"
 #include "dgx_ge_tiles.h"
+#include "dgx_ge_touch.h"
 
 /*
  * A crowd: actors of kinds that live in a scene by their scripts alone, a
@@ -80,6 +81,7 @@ typedef struct {
     dgx_ge_member_t     *members;
     dgx_ge_collisions_t *bodies;
     dgx_ge_terrain_t     terrain;
+    bool (*standing)(const dgx_ge_actor_t *actor, int32_t x, int32_t y, int mask, dgx_ge_standing_t *out, void *ctx); /* dgx_ge_crowd_touch */
     /* during a play: what the crowd does not do itself goes to the game */
     dgx_ge_anim_say_fn say;
     void              *say_ctx;
@@ -89,6 +91,12 @@ typedef struct {
 
 /* Take the blob of a crowd; false when it is not one. */
 bool dgx_ge_crowd_open(dgx_ge_crowd_t *crowd, const void *data, size_t size);
+
+/*
+ * Its scripts may ask what their masks touch among the tiles of its grid (touch ..., contact watch of some tiles): said
+ * after the open, before the start. The bounds are no tiles: contact on and contact watch alone feel them.
+ */
+void dgx_ge_crowd_touch(dgx_ge_crowd_t *crowd);
 
 /*
  * It begins at a moment: its places, its registry (the pack's meets), its groups strewn and started in their scripts,

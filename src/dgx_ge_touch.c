@@ -31,7 +31,7 @@ typedef struct {
     bool                     over;
 } looking_t;
 
-bool dgx_ge_actor_body(const dgx_ge_actor_t *a, const dgx_ge_pack_t *pack, int32_t x, int32_t y, dgx_ge_body_t *body)
+DGX_GE_STEP bool dgx_ge_actor_body(const dgx_ge_actor_t *a, const dgx_ge_pack_t *pack, int32_t x, int32_t y, dgx_ge_body_t *body)
 {
     if (a->image < 0 || !pack) return false;
     const unsigned orient = dgx_ge_actor_orient(a);
@@ -39,6 +39,13 @@ bool dgx_ge_actor_body(const dgx_ge_actor_t *a, const dgx_ge_pack_t *pack, int32
     dgx_ge_orient_apply(orient, &dx, &dy);
     *body = (dgx_ge_body_t){.pack = pack, .image = a->image, .x = (x >> 8) + dx, .y = (y >> 8) + dy, .flip = (uint8_t)orient};
     return true;
+}
+
+DGX_GE_STEP bool dgx_ge_grid_standing(const dgx_ge_actor_t *a, int32_t x, int32_t y, int mask, dgx_ge_standing_t *out, void *ctx)
+{
+    const dgx_ge_grid_t *g = ctx;
+    out->grid              = g;
+    return g->tileset && dgx_ge_actor_body(a, g->tileset->pack, x, y, &out->body);
 }
 
 DGX_GE_STEP bool dgx_ge_only_has(const dgx_ge_only_t *only, int tile)

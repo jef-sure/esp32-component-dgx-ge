@@ -16,7 +16,8 @@ extern "C" {
  * at (bodies of a tile of Pack.add_tileset), not other actors.
  *
  * The questions are answered by the terrain of the actor (standing of dgx_ge_terrain_t), which says where he stands: in what
- * grid, by what picture, at what point. The rooms of a map give it themselves when a game asks for it (dgx_ge_rooms_touch).
+ * grid, by what picture, at what point. The rooms of a map and a crowd give it themselves when a game asks for it
+ * (dgx_ge_rooms_touch, dgx_ge_crowd_touch); one with a grid of its own, dgx_ge_grid_standing.
  * Nothing of this is in a game that does not ask: there the commands are an error of the script.
  *
  * Memory: the touches of the last look, DGX_GE_TOUCHES of them, about 30 bytes each, one place for the whole game.
@@ -39,10 +40,17 @@ typedef struct dgx_ge_standing {
 /* The body of an actor as it is drawn by dgx_ge_scene_actor: its picture, of this pack, at x, y. False: no picture yet. */
 bool dgx_ge_actor_body(const dgx_ge_actor_t *actor, const dgx_ge_pack_t *pack, int32_t x, int32_t y, dgx_ge_body_t *body);
 
+/*
+ * The standing of a terrain whose ctx is a grid (as of dgx_ge_grid_touches): the actor by its picture, of the pack of the
+ * tiles, where it stands. A game with a grid of its own gives it beside the others and calls dgx_ge_touch_use() once;
+ * it needs no sides of its own then, the masks are watched by it too.
+ */
+bool dgx_ge_grid_standing(const dgx_ge_actor_t *actor, int32_t x, int32_t y, int mask, dgx_ge_standing_t *out, void *ctx);
+
 /* Does a tile count (-only)? */
 bool dgx_ge_only_has(const dgx_ge_only_t *only, int tile);
 
-/* The scripts of this game may ask: for one that writes the standing of a terrain itself. */
+/* The scripts of this game may ask: for one that gives the standing of a terrain itself. */
 void dgx_ge_touch_use(void);
 
 #ifdef __cplusplus

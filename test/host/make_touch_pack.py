@@ -35,6 +35,9 @@ pack.add_tileset("TILES", 8, 8, [
     {"name": "post", "bodies": [{"dx": 3, "dy": 0, "w": 3, "h": 8}], "pieces": [{"image": bare, "dx": 3, "slot": 0}]},
 ], ["back"])
 
+pack.add_crowd("CROWD", 4, (0, 0, 32, 24), [{"kind": "FEELER", "side": 1}, {"kind": "WATCHER", "side": 1}],
+               groups=[{"kind": "FEELER", "count": 1, "area": (4, 15, 1, 1)}, {"kind": "WATCHER", "count": 1, "area": (4, 2, 1, 1)}])
+
 graph = Graph("MAPS")
 graph.map("house")
 one, two = graph.scene("house", 1), graph.scene("house", 2)

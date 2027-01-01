@@ -138,6 +138,20 @@ static uint8_t sides(const dgx_ge_actor_t *a, int32_t x, int32_t y, int mask, in
     return (uint8_t)s;
 }
 
+static bool standing(const dgx_ge_actor_t *a, int32_t x, int32_t y, int mask, dgx_ge_standing_t *out, void *ctx)
+{
+    const dgx_ge_crowd_t *c = ctx;
+    (void)mask;
+    out->grid = c->grid;
+    return c->grid && dgx_ge_actor_body(a, c->pack, x, y, &out->body);
+}
+
+void dgx_ge_crowd_touch(dgx_ge_crowd_t *c)
+{
+    c->standing = standing;
+    dgx_ge_touch_use();
+}
+
 static int sight(int x0, int y0, int x1, int y1, int radius, void *ctx)
 {
     return dgx_ge_grid_sight(((const dgx_ge_crowd_t *)ctx)->grid, x0, y0, x1, y1, radius);
@@ -218,7 +232,7 @@ bool dgx_ge_crowd_start(dgx_ge_crowd_t *c, const dgx_ge_pack_t *pack, dgx_ge_kin
     c->grid      = grid;
     c->seed      = u32_at(c->base + 20);
     c->told_full = false;
-    c->terrain   = (dgx_ge_terrain_t){.touches = touches, .sides = sides, .sense = sense, .sight = grid ? sight : NULL, .ctx = c};
+    c->terrain   = (dgx_ge_terrain_t){.touches = touches, .sides = sides, .sense = sense, .sight = grid ? sight : NULL, .standing = c->standing, .ctx = c};
     /* the groups strewn over their rectangles by the dice of the seed */
     for (int g = 0; g < c->groups; ++g) {
         const uint8_t *r = group_at(c, g);
